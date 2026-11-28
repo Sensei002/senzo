@@ -165,15 +165,9 @@ export component PillButton inherits ButtonSurface {
     drop-shadow-blur: root.primary ? 0.8 * root.unit : 0px;
     drop-shadow-offset-y: root.primary ? 0.18 * root.unit : 0px;
     drop-shadow-color: root.primary ? Theme.primary-accent.with-alpha(0.28) : transparent;
-
-    animate background, opacity {
-        duration: 180ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    animate border-color {
-        duration: 90ms;
-        easing: ease-out;
-    }
+    // ButtonSurface owns the hover animation. Re-declaring background here
+    // started a second animation on the same property and flashed dark for a
+    // frame when the pointer left a pill.
 
     HorizontalLayout {
         alignment: center;
@@ -249,11 +243,7 @@ export component MenuButton inherits ButtonSurface {
         : (root.has-hover ? root.hover-color : transparent);
     opacity: root.enabled ? 1.0 : 0.4;
     accessible-name: root.label;
-
-    animate background, opacity {
-        duration: 180ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-    }
+    // ButtonSurface owns hover animation; see PillButton.
 
     HorizontalLayout {
         width: parent.width;
