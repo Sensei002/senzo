@@ -101,6 +101,7 @@ export component BoardPage inherits Rectangle {
     callback open-server-settings;
 
     in property <length> unit: Theme.root-font-size;
+    in property <bool> window-active: true;
     // Console mode is the keyboard-first living-room layout. It is an overlay
     // on the same board model, not a second page, so search, mouse clicks and
     // every existing catalogue keep working.
@@ -337,6 +338,7 @@ export component BoardPage inherits Rectangle {
                 height: root.hero-height;
                 unit: root.unit;
                 slides: root.hero-slides;
+                window-active: root.window-active;
                 console-focused: root.console-mode && root.focus-active && root.focus-row == index;
                 console-step-token: root.hero-step-token;
                 console-step-dx: root.hero-step-dx;

@@ -607,6 +607,7 @@ export component DetailsPage inherits Rectangle {
     callback episode-changed(int, string);
     callback toggle-episode-watched(string);
     callback episode-search-changed(string);
+    callback poster-requested(string);
     callback copy-stream-link(string);
     callback copy-magnet-link(string);
     callback copy-download-link(string);
@@ -952,6 +953,8 @@ export component DetailsPage inherits Rectangle {
                     title: episode.title;
                     released: episode.released;
                     thumbnail: episode.thumbnail;
+                    thumbnail-url: episode.thumbnail-url;
+                    poster-requested(url) => { root.poster-requested(url); }
                     episode-number: episode.episode-num;
                     upcoming: episode.is-upcoming;
                     watched: episode.is-watched;

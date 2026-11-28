@@ -69,7 +69,7 @@ fn has_word(haystack: &str, word: &str) -> bool {
 
 pub(crate) fn project_stream_selection_views(
     ui: &MainWindow,
-    ui_weak: &slint::Weak<MainWindow>,
+    _ui_weak: &slint::Weak<MainWindow>,
     stream_selection_views: Vec<crate::playback::StreamSelectionView>,
 ) {
     let mut stream_links: Vec<StreamLink> = stream_selection_views
@@ -77,6 +77,7 @@ pub(crate) fn project_stream_selection_views(
         .map(|link| {
             let score_summary = link.score_reasons.join(", ");
             let quality = stream_quality(&link.name, &link.description, &link.provider);
+            let thumbnail_url = link.thumbnail.unwrap_or_default();
             StreamLink {
                 id: link.id.into(),
                 name: link.name.into(),
@@ -84,13 +85,10 @@ pub(crate) fn project_stream_selection_views(
                 provider: link.provider.into(),
                 quality: quality.into(),
                 source_system: link.source_system.into(),
-                thumbnail: link
-                    .thumbnail
-                    .as_deref()
-                    .and_then(|thumbnail| url::Url::parse(thumbnail).ok())
-                    .map(|thumbnail| image_cache::get_poster_image(&Some(thumbnail), ui_weak))
-                    .unwrap_or_default(),
-                thumbnail_url: link.thumbnail.unwrap_or_default().into(),
+                // Stream artwork is not rendered by the source or player rows.
+                // Keep the URL for future UI, but never fetch or decode it.
+                thumbnail: image_cache::get_cached_image_url(&thumbnail_url),
+                thumbnail_url: thumbnail_url.into(),
                 progress: link.progress,
                 score: link.score,
                 score_reasons: ModelRc::new(slint::VecModel::from(

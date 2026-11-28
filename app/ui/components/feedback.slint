@@ -4,19 +4,24 @@ export component SkeletonBlock inherits Rectangle {
     in property <length> radius: Theme.border-radius;
     in property <color> base-color: Theme.skeleton-base;
     property <bool> shimmer: false;
+    // One settle animation instead of an infinite pulse. Loading shelves can
+    // contain dozens of placeholders, and a perpetual animation kept asking
+    // the compositor for frames long after the page had nothing else to draw.
+    property <float> reveal-opacity: 0.4;
 
-    init => { root.shimmer = true; }
+    init => {
+        root.shimmer = true;
+        root.reveal-opacity = 0.78;
+    }
 
     border-radius: root.radius;
     background: root.base-color;
-    opacity: root.shimmer ? 0.4 : 0.85;
+    opacity: root.shimmer ? root.reveal-opacity : 0.85;
     clip: true;
 
-    animate opacity {
+    animate reveal-opacity {
         duration: 900ms;
-        easing: ease-in-out;
-        iteration-count: -1;
-        direction: alternate;
+        easing: ease-out;
     }
 }
 

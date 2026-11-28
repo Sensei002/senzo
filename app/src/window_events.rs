@@ -42,14 +42,26 @@ pub fn install(
     navigation: NavigationController,
 ) {
     let last_focus_sync = Cell::new(Instant::now());
+    let focused = Cell::new(true);
+    let occluded = Cell::new(false);
     let ui_weak = ui.as_weak();
     crate::window_hooks::register(ui, move |_window, event| {
         match event {
-            winit::event::WindowEvent::Focused(true)
-                if last_focus_sync.get().elapsed() >= FOCUS_SYNC_DEBOUNCE =>
-            {
-                last_focus_sync.set(Instant::now());
-                dispatch_focus_sync(&runtime);
+            winit::event::WindowEvent::Focused(is_focused) => {
+                focused.set(*is_focused);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_window_active(focused.get() && !occluded.get());
+                }
+                if *is_focused && last_focus_sync.get().elapsed() >= FOCUS_SYNC_DEBOUNCE {
+                    last_focus_sync.set(Instant::now());
+                    dispatch_focus_sync(&runtime);
+                }
+            }
+            winit::event::WindowEvent::Occluded(is_occluded) => {
+                occluded.set(*is_occluded);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_window_active(focused.get() && !occluded.get());
+                }
             }
             winit::event::WindowEvent::DroppedFile(path) if is_torrent(path) => {
                 if let Some(ui) = ui_weak.upgrade() {

@@ -1191,7 +1191,10 @@ pub fn sync(
                     .thumbnail
                     .as_ref()
                     .and_then(|url_str| url::Url::parse(url_str).ok());
-                let thumb_img = crate::image_cache::get_poster_image(&thumb_url, ui_weak);
+                // Defer the fetch to the virtualized episode delegate. The
+                // season list can hold hundreds of episodes; eagerly requesting
+                // every thumbnail competes with the posters on the visible page.
+                let thumb_img = crate::image_cache::get_cached_image(&thumb_url);
 
                 episode_fingerprint.str(&video.id);
                 episode_fingerprint.str(&video.title);
