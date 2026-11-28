@@ -1,5 +1,7 @@
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use slint::ComponentHandle;
+
 use crate::MainWindow;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -311,6 +313,10 @@ impl NavigationController {
         ui.set_show_details(state.show_details());
         ui.set_show_player(state.show_player());
         ui.set_addon_details_open(state.show_addon_details());
+        // Route changes replace the page tree in the same UI transaction.
+        // Ask the backend for a fresh frame immediately instead of waiting for
+        // an unrelated animation or input event to schedule one.
+        ui.window().request_redraw();
     }
 
     fn read_state(&self) -> RwLockReadGuard<'_, NavigationSnapshot> {

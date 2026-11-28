@@ -22,6 +22,9 @@ export component HeroCarousel inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
     in-out property <int> active-index: 0;
     in property <bool> console-focused: false;
+    // Automatic advance is a background activity: do not keep repainting the
+    // full-bleed artwork while the app is unfocused or minimized.
+    in property <bool> window-active: true;
     // Token properties let the board drive the carousel without reaching into
     // a repeated delegate by id. Increment the token, then read the payload.
     in-out property <int> console-step-token: 0;
@@ -92,7 +95,8 @@ export component HeroCarousel inherits Rectangle {
     // the home page keeps moving for someone who never touches the dots.
     advance-timer := Timer {
         interval: 8s;
-        running: root.slides.length > 1 && !root.fading && !root.console-focused;
+        running: root.slides.length > 1 && !root.fading && !root.console-focused
+            && root.window-active;
         triggered => {
             root.next-index = Math.mod(root.active-index + 1, root.slides.length);
             root.fading = true;

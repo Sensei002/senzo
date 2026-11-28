@@ -390,6 +390,9 @@ export component MainWindow inherits Window {
     // Cold-start cover. It hides as soon as the first identity is projected,
     // or after a bounded fallback when the user is signed out.
     in-out property <bool> boot-loading: true;
+    // False while the native window is unfocused or occluded. Background
+    // animation and hero autoplay use this to avoid needless repaints.
+    in-out property <bool> window-active: true;
     private property <float> boot-opacity: 1.0;
     animate boot-opacity { duration: 420ms; easing: ease-out; }
     changed boot-loading => {
@@ -473,14 +476,12 @@ export component MainWindow inherits Window {
     in-out property <bool> plugins-busy: false;
     in-out property <bool> plugins-installing: false;
     in-out property <bool> plugins-refreshing-all: false;
-    // The routed page currently painted. It trails effective-active-tab by one
-    // short fade so a tab change reads as a transition instead of a hard cut.
+    // The routed page currently painted. Tab changes swap it immediately so
+    // input feedback and page construction never wait on a decorative fade;
+    // the short settle animation below only softens the handoff.
     in-out property <int> routed-tab: 0;
     private property <float> route-opacity: 1;
-    // The outgoing page fades out faster than the incoming page fades in, and
-    // a short hold at zero lets the new page produce its first frame before
-    // the compositor reveals it.
-    private property <duration> route-fade-duration: 170ms;
+    private property <duration> route-fade-duration: 70ms;
     in-out property <string> plugins-status: "";
     in-out property <bool> plugins-status-error: false;
     in-out property <[PluginRepositoryCard]> plugin-repositories: [];
@@ -2015,6 +2016,7 @@ export component MainWindow inherits Window {
                         height: parent.height;
                         unit: root.console-shell-active ? root.ui-unit * 1.12 : root.ui-unit;
                         console-mode: root.console-shell-active;
+                        window-active: root.window-active;
                         console-move-token: root.console-move-token;
                         console-move-dx: root.console-move-dx;
                         console-move-dy: root.console-move-dy;
@@ -2658,6 +2660,7 @@ export component MainWindow inherits Window {
             loading: root.debug-preview-enabled && root.debug-preview-page == 7
                 ? root.debug-preview-state == "details-loading"
                 : details-loading;
+            poster-requested(url) => { request-poster(url); }
             username: root.username;
             avatar-image: root.avatar-image;
             has-avatar-image: root.has-avatar-image;
@@ -3359,32 +3362,23 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Fade the outgoing page out completely, swap at zero, hold one short beat
-    // so the incoming page has a frame to paint, then fade it in. Swapping and
-    // immediately restoring opacity let the previous page's frame survive for
-    // a frame on the new route.
+    // Swap the route in the same UI transaction as the active-tab change. The
+    // incoming page starts almost fully opaque, then settles to 100% over one
+    // short animation. This keeps navigation responsive while avoiding the
+    // blank/old-frame handoff that a hard cut can expose on some drivers.
     changed effective-active-tab => {
-        route-transition-timer.stop();
-        route-hold-timer.stop();
-        root.route-fade-duration = 110ms;
-        root.route-opacity = 0;
-        route-transition-timer.start();
+        route-reveal-timer.stop();
+        root.routed-tab = root.effective-active-tab;
+        root.route-fade-duration = 70ms;
+        root.route-opacity = 0.88;
+        route-reveal-timer.start();
     }
 
-    route-transition-timer := Timer {
-        interval: 110ms;
+    route-reveal-timer := Timer {
+        interval: 1ms;
         running: false;
         triggered => {
-            root.routed-tab = root.effective-active-tab;
-            root.route-fade-duration = 170ms;
-            route-hold-timer.start();
-        }
-    }
-
-    route-hold-timer := Timer {
-        interval: 32ms;
-        running: false;
-        triggered => {
+            route-reveal-timer.stop();
             root.route-opacity = 1;
         }
     }

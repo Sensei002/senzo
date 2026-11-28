@@ -16,8 +16,7 @@ export component HorizontalNavButton inherits ButtonSurface {
     background: root.has-hover || root.has-focus || root.active
         ? Theme.overlay-color
         : transparent;
-
-    animate background, opacity { duration: Theme.motion-fast; }
+    // ButtonSurface owns the hover animation.
 
     Image {
         x: (parent.width - self.width) / 2;

@@ -298,12 +298,15 @@ export component EpisodeRow inherits Rectangle {
     in property <string> title;
     in property <string> released;
     in property <image> thumbnail;
+    in property <string> thumbnail-url: "";
     in property <int> episode-number;
     in property <bool> upcoming: false;
     in property <bool> watched: false;
     in property <bool> season-watched: false;
     in property <bool> scheduled: false;
-    in property <bool> has-thumbnail: root.thumbnail.width > 0;
+    // Reserve the artwork slot as soon as a URL is known so the row does not
+    // reflow when the asynchronously requested thumbnail arrives.
+    in property <bool> has-thumbnail: root.thumbnail.width > 0 || root.thumbnail-url != "";
     in property <float> progress: 0;
     in property <bool> show-progress: root.progress > 0;
     in property <bool> blur-spoiler: false;
@@ -314,12 +317,27 @@ export component EpisodeRow inherits Rectangle {
     callback toggle-watched;
     callback toggle-season-watched;
     callback context-requested;
+    callback poster-requested(string);
 
     // 6rem of row plus the web's `margin-bottom: 0.5rem`, so consecutive rows
     // in a ListView are separated the way `.video-container` is.
     height: 6.5 * root.unit;
     background: transparent;
     private property <bool> selection-highlight: false;
+
+    // The model carries only cached artwork. A delegate requests its thumbnail
+    // when it is actually instantiated by the ListView.
+    init => {
+        if (root.thumbnail-url != "" && root.thumbnail.width == 0) {
+            root.poster-requested(root.thumbnail-url);
+        }
+    }
+
+    changed thumbnail-url => {
+        if (root.thumbnail-url != "" && root.thumbnail.width == 0) {
+            root.poster-requested(root.thumbnail-url);
+        }
+    }
 
     changed selected-row => {
         if (root.selected-row) {
