@@ -304,7 +304,9 @@ export component EpisodeRow inherits Rectangle {
     in property <bool> watched: false;
     in property <bool> season-watched: false;
     in property <bool> scheduled: false;
-    in property <bool> has-thumbnail: root.thumbnail.width > 0;
+    // Reserve the artwork slot as soon as a URL is known so the row does not
+    // reflow when the asynchronously requested thumbnail arrives.
+    in property <bool> has-thumbnail: root.thumbnail.width > 0 || root.thumbnail-url != "";
     in property <float> progress: 0;
     in property <bool> show-progress: root.progress > 0;
     in property <bool> blur-spoiler: false;

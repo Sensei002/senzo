@@ -77,7 +77,6 @@ mod single_instance;
 mod taskbar_media;
 mod theme_studio;
 mod thumbnail_preview;
-mod timer_resolution;
 mod torrent_cache_cleanup;
 mod torrent_file;
 mod tray;
@@ -105,11 +104,6 @@ fn main() -> anyhow::Result<()> {
     if crash_handler::run_helper_from_args()? {
         return Ok(());
     }
-
-    // The winit backend schedules animation frames with a 10 ms timer on a
-    // 99 Hz display; without 1 ms granularity Windows rounds that wait up and
-    // the UI presents at ~64 Hz. Keep the guard alive for the whole process.
-    let _timer_resolution = timer_resolution::HighResolutionTimer::acquire();
 
     run_application()
 }
