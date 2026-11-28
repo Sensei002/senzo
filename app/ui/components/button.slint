@@ -28,7 +28,9 @@ export component ButtonSurface inherits Rectangle {
     opacity: root.enabled ? 1 : 0.5;
     border-width: root.has-focus ? root.focus-outline-size : 0px;
     border-color: Theme.surface-light;
-    background: transparent;
+    // Rectangle is transparent by default. Do not bind background here: a base
+    // binding competing with a derived button's background made the animation
+    // fade through transparent and flash dark for one frame on hover-out.
     accessible-role: button;
     accessible-label: root.accessible-name;
     accessible-enabled: root.enabled;
