@@ -47,6 +47,7 @@ class SenzoApi(private val client: OkHttpClient = Http.client) {
             AuthRequest(
                 email = email.trim(),
                 password = password,
+                emailRedirectTo = BuildConfig.SENZO_WEB_URL.trimEnd('/') + "/auth/callback?next=/login",
                 data = mapOf(
                     "source" to "senzo-android",
                     "terms_accepted_at" to java.time.Instant.now().toString(),
@@ -127,7 +128,7 @@ class SenzoApi(private val client: OkHttpClient = Http.client) {
         val body = json.encodeToString(
             ResetRequest(
                 email = email.trim(),
-                redirectTo = BuildConfig.SENZO_WEB_URL.trimEnd('/') + "/reset-password",
+                redirectTo = BuildConfig.SENZO_WEB_URL.trimEnd('/') + "/auth/callback?next=/reset-password",
             ),
         )
         request(url = "$base/auth/v1/recover", method = "POST", body = body)
@@ -204,6 +205,7 @@ class SenzoApi(private val client: OkHttpClient = Http.client) {
     private data class AuthRequest(
         val email: String,
         val password: String,
+        @SerialName("email_redirect_to") val emailRedirectTo: String? = null,
         val data: Map<String, String>? = null,
     )
 

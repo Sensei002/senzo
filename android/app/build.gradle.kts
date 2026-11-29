@@ -44,7 +44,7 @@ fun buildConfigString(environment: String, fallback: String): String {
 
 val senzoSupabaseUrl = buildConfigString("SENZO_SUPABASE_URL", "")
 val senzoSupabaseAnonKey = buildConfigString("SENZO_SUPABASE_ANON_KEY", "")
-val senzoWebUrl = buildConfigString("SENZO_WEB_URL", "https://senzo.vercel.app")
+val senzoWebUrl = buildConfigString("SENZO_WEB_URL", "https://senzo-zeta.vercel.app")
 
 val keystoreProperties = Properties().apply {
     val file = file("keystore.properties")

@@ -42,7 +42,7 @@ pub fn web_url() -> &'static str {
     option_env!("SENZO_WEB_URL")
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or("https://senzo.vercel.app")
+        .unwrap_or("https://senzo-zeta.vercel.app")
 }
 
 pub fn is_configured() -> bool {
@@ -529,7 +529,11 @@ pub async fn sign_up(
                 "marketing_opt_in": marketing,
                 "terms_accepted_at": Utc::now().to_rfc3339(),
                 "privacy_accepted_at": Utc::now().to_rfc3339(),
-            }
+            },
+            "email_redirect_to": format!(
+                "{}/auth/callback?next=/login",
+                web_url().trim_end_matches('/')
+            ),
         }))
         .send()
         .await
@@ -606,7 +610,10 @@ pub async fn request_password_reset(email: &str) -> Result<(), String> {
         .headers(reqwest_headers())
         .json(&serde_json::json!({
             "email": email.trim(),
-            "redirect_to": format!("{}/reset-password", web_url().trim_end_matches('/')),
+            "redirect_to": format!(
+                "{}/auth/callback?next=/reset-password",
+                web_url().trim_end_matches('/')
+            ),
         }))
         .send()
         .await
