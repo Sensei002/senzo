@@ -75,8 +75,8 @@ export component MediaCard inherits Rectangle {
         : (root.poster-shape == "square"
             ? root.poster-width
             : root.poster-width * Theme.poster-shape-ratio);
-    property <bool> highlighted: card-button.has-hover || card-button.has-focus
-        || root.selected || root.menu-open || root.console-focused;
+    property <bool> highlighted: card-button.has-hover || close-button.has-hover
+        || card-button.has-focus || root.selected || root.menu-open || root.console-focused;
 
     background: transparent;
     height: root.poster-height + 6 * root.unit;
@@ -192,7 +192,8 @@ export component MediaCard inherits Rectangle {
             }
         }
 
-        if (root.show-close-button) : close-button := ButtonSurface {
+        close-button := ButtonSurface {
+            visible: root.show-close-button;
             x: 0.5 * root.unit;
             y: 0.5 * root.unit;
             width: 1.5 * root.unit;

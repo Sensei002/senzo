@@ -561,7 +561,7 @@ export component OnboardingModal inherits Rectangle {
 
                     Rectangle {
                         width: (parent.width - 12px) / 2;
-                        height: 68px;
+                        height: 80px;
                         border-radius: 10px;
                         background: Theme.card-background;
                         border-width: 1px;
@@ -569,17 +569,20 @@ export component OnboardingModal inherits Rectangle {
 
                         HorizontalLayout {
                             padding: 12px;
+                            spacing: 8px;
                             alignment: space-between;
 
                             VerticalLayout {
+                                horizontal-stretch: 1;
                                 alignment: center;
                                 spacing: 2px;
 
                                 Text { text: @tr("Discord Rich Presence"); color: Theme.primary-foreground; font-size: 13px; font-weight: 600; }
-                                Text { text: @tr("Share the title and playback status you are watching with Discord. Nothing else is shared."); color: Theme.text-muted; font-size: 11px; }
+                                Text { text: @tr("Share the title and playback status you are watching with Discord. Nothing else is shared."); color: Theme.text-muted; font-size: 11px; wrap: word-wrap; }
                             }
 
                             ToggleSwitch {
+                                horizontal-stretch: 0;
                                 checked <=> root.discord-rpc-enabled;
                                 toggled => { root.toggle-discord-rpc(root.discord-rpc-enabled); }
                             }
@@ -588,7 +591,7 @@ export component OnboardingModal inherits Rectangle {
 
                     Rectangle {
                         width: (parent.width - 12px) / 2;
-                        height: 68px;
+                        height: 80px;
                         border-radius: 10px;
                         background: Theme.card-background;
                         border-width: 1px;
@@ -620,7 +623,7 @@ export component OnboardingModal inherits Rectangle {
 
                     Rectangle {
                         width: (parent.width - 12px) / 2;
-                        height: 68px;
+                        height: 80px;
                         border-radius: 10px;
                         background: Theme.card-background;
                         border-width: 1px;
@@ -647,7 +650,7 @@ export component OnboardingModal inherits Rectangle {
 
                     Rectangle {
                         width: (parent.width - 12px) / 2;
-                        height: 68px;
+                        height: 80px;
                         border-radius: 10px;
                         background: Theme.card-background;
                         border-width: 1px;
