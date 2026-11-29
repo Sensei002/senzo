@@ -306,7 +306,9 @@ async fn process_fetch(job: FetchJob) {
                     "poster image became available"
                 );
             } else if image_number == MAX_DIAGNOSTIC_IMAGE_LOGS + 1 {
-                tracing::info!("additional successful poster image logs suppressed for this session");
+                tracing::info!(
+                    "additional successful poster image logs suppressed for this session"
+                );
             }
 
             required_image_cache().insert(job.url.clone(), buffer.clone());
@@ -398,11 +400,7 @@ async fn download_with_retry(url: &str) -> Result<Vec<u8>, String> {
             Ok(response) => response,
             Err(error) => {
                 let error = error.without_url();
-                last_error = format!(
-                    "{}; {}",
-                    error,
-                    core_env::describe_reqwest_error(&error)
-                );
+                last_error = format!("{}; {}", error, core_env::describe_reqwest_error(&error));
                 continue;
             }
         };

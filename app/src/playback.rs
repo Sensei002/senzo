@@ -10,9 +10,7 @@ use stremio_core::{
     models::{common::Loadable, meta_details::MetaDetails, player::Selected},
     types::{
         addon::{Descriptor, ResourcePath, ResourceRequest},
-        resource::{
-            Stream, StreamBehaviorHints, StreamProxyHeaders, StreamSource, Subtitles,
-        },
+        resource::{Stream, StreamBehaviorHints, StreamProxyHeaders, StreamSource, Subtitles},
     },
 };
 
@@ -358,13 +356,14 @@ impl PlaybackSelections {
                         },
                     })
             });
-            let headers = selection.headers.iter().fold(
-                HashMap::new(),
-                |mut headers, (name, value)| {
-                    headers.insert(name.clone(), value.clone());
-                    headers
-                },
-            );
+            let headers =
+                selection
+                    .headers
+                    .iter()
+                    .fold(HashMap::new(), |mut headers, (name, value)| {
+                        headers.insert(name.clone(), value.clone());
+                        headers
+                    });
             let stream = Stream {
                 source: StreamSource::Url { url },
                 name: Some(selection.title.clone()),
@@ -432,18 +431,23 @@ impl PlaybackSelections {
                     announce: magnet_trackers(selection.url.as_deref()),
                     file_must_include: Vec::new(),
                 }
-            } else if let Some(url) = selection.url.as_deref().and_then(|url| url::Url::parse(url).ok()) {
+            } else if let Some(url) = selection
+                .url
+                .as_deref()
+                .and_then(|url| url::Url::parse(url).ok())
+            {
                 StreamSource::Url { url }
             } else {
                 continue;
             };
-            let headers = selection.headers.iter().fold(
-                HashMap::new(),
-                |mut headers, (name, value)| {
-                    headers.insert(name.clone(), value.clone());
-                    headers
-                },
-            );
+            let headers =
+                selection
+                    .headers
+                    .iter()
+                    .fold(HashMap::new(), |mut headers, (name, value)| {
+                        headers.insert(name.clone(), value.clone());
+                        headers
+                    });
             let stream_request = selection.video_id.as_ref().and_then(|video_id| {
                 let meta_request = meta_request.as_ref()?;
                 Some(ResourceRequest {
@@ -658,7 +662,11 @@ fn magnet_trackers(value: Option<&str>) -> Vec<String> {
     url::form_urlencoded::parse(value.as_bytes())
         .filter(|(key, _)| key.as_ref() == "tr")
         .map(|(_, value)| value.into_owned())
-        .filter(|tracker| tracker.starts_with("http://") || tracker.starts_with("https://") || tracker.starts_with("udp://"))
+        .filter(|tracker| {
+            tracker.starts_with("http://")
+                || tracker.starts_with("https://")
+                || tracker.starts_with("udp://")
+        })
         .take(32)
         .collect()
 }

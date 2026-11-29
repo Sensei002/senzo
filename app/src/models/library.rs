@@ -364,7 +364,8 @@ pub fn sync<F: LibraryFilter>(
         .map(|q| q.clone())
         .unwrap_or_default();
     let normalized_query = query.to_lowercase();
-    let (authenticated, notification_counts, saved_stream_keys) = runtime
+    let authenticated = crate::senzo_account::is_signed_in();
+    let (notification_counts, saved_stream_keys) = runtime
         .model()
         .ok()
         .map(|model| {
@@ -382,7 +383,7 @@ pub fn sync<F: LibraryFilter>(
                 .keys()
                 .cloned()
                 .collect::<std::collections::HashSet<_>>();
-            (model.ctx.profile.auth.is_some(), counts, saved_stream_keys)
+            (counts, saved_stream_keys)
         })
         .unwrap_or_default();
     ui.set_library_authenticated(authenticated);

@@ -2,6 +2,13 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.1.6 - 2026-11-30
+
+### Fixes
+
+- Desktop: the Continue Watching remove button now receives the click instead of the poster, so the title is removed without opening its details. The shared Slint card fixes Windows, macOS and Linux together.
+- Desktop: the Discord Rich Presence toggle is no longer squeezed out of its onboarding card. Long descriptions wrap, the toggle keeps its width, and the integration cards have a consistent height.
+
 ## 0.1.5 - 2026-11-28
 
 ### Playback

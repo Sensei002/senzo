@@ -763,8 +763,7 @@ export component MainWindow inherits Window {
     in-out property <color> settings-subtitles-text-color: #ffffffff;
     in-out property <color> settings-subtitles-background-color: #00000000;
     in-out property <color> settings-subtitles-outline-color: #000000ff;
-    in-out property <string> settings-user-id: "";
-    in-out property <bool> settings-trakt-authenticated: false;
+    in-out property <string> account-web-url: "";
     in-out property <[string]> settings-streaming-server-urls: [];
     in-out property <string> settings-streaming-https-endpoint: "Disabled";
     in-out property <string> settings-streaming-transcode-profile: "Disabled";
@@ -847,7 +846,6 @@ export component MainWindow inherits Window {
     callback settings-change-lsd-enabled(bool);
     callback settings-refresh-logs();
     callback settings-open-logs-folder();
-    callback settings-export-data();
     callback settings-update-action();
     callback update-install();
     callback update-dismiss();
@@ -880,7 +878,6 @@ export component MainWindow inherits Window {
     callback settings-change-subtitles-text-color(color);
     callback settings-change-subtitles-background-color(color);
     callback settings-change-subtitles-outline-color(color);
-    callback settings-toggle-trakt();
     callback settings-add-streaming-server-url(string);
     callback settings-delete-streaming-server-url(string);
     callback settings-copy-remote-url(string);
@@ -903,8 +900,6 @@ export component MainWindow inherits Window {
     in property <IconData> mail-icon;
     in property <IconData> lock-icon;
     in property <IconData> search-icon;
-    in property <IconData> facebook-icon;
-    in property <IconData> apple-icon;
     in property <IconData> icon-link;
     in property <IconData> icon-magnet;
     in property <IconData> icon-download;
@@ -936,8 +931,6 @@ export component MainWindow inherits Window {
     callback open-external-url(string);
     callback submit-login(string, string);
     callback submit-register(string, string, bool, bool, bool);
-    callback facebook-login();
-    callback apple-login();
     callback cancel-auth();
     callback request-password-reset(string);
     callback guest-login();
@@ -1316,14 +1309,12 @@ export component MainWindow inherits Window {
                 : loading;
             register-mode: root.debug-preview-enabled && root.debug-preview-page == -1
                 && root.debug-preview-state == "register";
+            account-url: account-web-url;
             mail-icon: mail-icon;
             lock-icon: lock-icon;
-            facebook-icon: facebook-icon;
-            apple-icon: apple-icon;
+            open-web-page(url) => { root.open-external-url(url); }
             submit-login(email, pass) => { submit-login(email, pass); }
             submit-register(email, pass, tos, priv, mkt) => { submit-register(email, pass, tos, priv, mkt); }
-            facebook-login => { facebook-login(); }
-            apple-login => { apple-login(); }
             cancel-auth => { cancel-auth(); }
             request-password-reset(email) => { request-password-reset(email); }
             guest-login => { guest-login(); }
@@ -1832,6 +1823,7 @@ export component MainWindow inherits Window {
                             show-icon: false;
                             clicked => {
                                 root.profile-menu-open = false;
+                                root.open-external-url(account-web-url + "/terms");
                             }
                         }
                         MenuButton {
@@ -1840,6 +1832,7 @@ export component MainWindow inherits Window {
                             show-icon: false;
                             clicked => {
                                 root.profile-menu-open = false;
+                                root.open-external-url(account-web-url + "/privacy");
                             }
                         }
                         if (username != "" && username != "Guest") : MenuButton {
@@ -1848,7 +1841,7 @@ export component MainWindow inherits Window {
                             show-icon: false;
                             clicked => {
                                 root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/acc-settings");
+                                root.open-external-url(account-web-url + "/account");
                             }
                         }
                     }
@@ -2351,13 +2344,12 @@ export component MainWindow inherits Window {
                         subtitles-background-color: settings-subtitles-background-color;
                         subtitles-outline-color: settings-subtitles-outline-color;
                         user-email: root.username;
-                        user-id: settings-user-id;
+                        account-url: account-web-url;
                         user-avatar: root.avatar-image;
                         anonymous-avatar: root.anonymous-icon;
                         default-avatar: root.default-avatar-icon;
                         has-avatar: root.has-avatar-image;
                         authenticated: root.username != "" && root.username != "Guest";
-                        trakt-authenticated: settings-trakt-authenticated;
                         pause-on-minimize: settings-pause-on-minimize;
                         quit-on-close: settings-quit-on-close;
                         living-room-mode: settings-living-room-mode;
@@ -2438,7 +2430,6 @@ export component MainWindow inherits Window {
                         change-lsd-enabled(val) => { settings-change-lsd-enabled(val); }
                         refresh-logs => { settings-refresh-logs(); }
                         open-logs-folder => { settings-open-logs-folder(); }
-                        export-data => { settings-export-data(); }
                         update-action => { settings-update-action(); }
                         change-binge-watching(val) => { settings-change-binge-watching(val); }
                         change-discord-rpc-enabled(val) => { settings-change-discord-rpc-enabled(val); }
@@ -2469,7 +2460,7 @@ export component MainWindow inherits Window {
                         change-subtitles-text-color(val) => { settings-change-subtitles-text-color(val); }
                         change-subtitles-background-color(val) => { settings-change-subtitles-background-color(val); }
                         change-subtitles-outline-color(val) => { settings-change-subtitles-outline-color(val); }
-                        toggle-trakt => { settings-toggle-trakt(); }
+                        request-password-reset(email) => { root.request-password-reset(email); }
                         logout => { root.logout(); }
                         add-streaming-server-url(url) => { settings-add-streaming-server-url(url); }
                         delete-streaming-server-url(url) => { settings-delete-streaming-server-url(url); }

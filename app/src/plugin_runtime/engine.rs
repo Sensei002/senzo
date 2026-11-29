@@ -15,8 +15,7 @@ use rquickjs::{Context, Ctx, Function, Runtime};
 use serde_json::{Value, json};
 
 use super::{
-    PluginStream,
-    crypto,
+    PluginStream, crypto,
     dom::{self, DomStore},
     net::{FetchRequest, SafeHttp},
 };
@@ -95,7 +94,8 @@ pub(super) fn execute(
 pub(super) fn validate(provider_key: &str, script: &str, settings: &str) -> Result<(), String> {
     let logs = Rc::new(RefCell::new(Vec::<String>::new()));
     let runtime = build_runtime()?;
-    let context = Context::full(&runtime).map_err(|_| "Could not create the plugin runtime.".to_owned())?;
+    let context =
+        Context::full(&runtime).map_err(|_| "Could not create the plugin runtime.".to_owned())?;
     context.with(|ctx| {
         install(
             &ctx,
@@ -134,8 +134,8 @@ fn run(
     logs: Rc<RefCell<Vec<String>>>,
 ) -> Result<Vec<PluginStream>, String> {
     let runtime = build_runtime()?;
-    let context = Context::full(&runtime)
-        .map_err(|_| "Could not create the plugin runtime.".to_owned())?;
+    let context =
+        Context::full(&runtime).map_err(|_| "Could not create the plugin runtime.".to_owned())?;
     context.with(|ctx| {
         let captured = Rc::new(RefCell::new(None::<String>));
         let captured_error = Rc::new(RefCell::new(None::<String>));
@@ -271,12 +271,25 @@ fn install<'js>(
     globals
         .set(
             "__senzo_fetch",
-            Function::new(ctx.clone(), move |request: String| -> rquickjs::Result<String> {
-                let request = serde_json::from_str::<FetchRequest>(&request)
-                    .map_err(|_| rquickjs::Error::new_from_js_message("plugin", "fetch", "The provider sent an invalid fetch request."))?;
-                serde_json::to_string(&fetch_http.fetch(request))
-                    .map_err(|_| rquickjs::Error::new_from_js_message("plugin", "fetch", "Could not encode the fetch response."))
-            })
+            Function::new(
+                ctx.clone(),
+                move |request: String| -> rquickjs::Result<String> {
+                    let request = serde_json::from_str::<FetchRequest>(&request).map_err(|_| {
+                        rquickjs::Error::new_from_js_message(
+                            "plugin",
+                            "fetch",
+                            "The provider sent an invalid fetch request.",
+                        )
+                    })?;
+                    serde_json::to_string(&fetch_http.fetch(request)).map_err(|_| {
+                        rquickjs::Error::new_from_js_message(
+                            "plugin",
+                            "fetch",
+                            "Could not encode the fetch response.",
+                        )
+                    })
+                },
+            )
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
         )
         .map_err(|_| "Could not install the plugin bridge.".to_owned())?;
@@ -317,12 +330,17 @@ fn install<'js>(
     globals
         .set(
             "__crypto_digest_hex",
-            Function::new(ctx.clone(), |hash: String, data: String| -> rquickjs::Result<String> {
-                let bytes = hex::decode(data).unwrap_or_default();
-                crypto::digest(&hash, &bytes)
-                    .map(hex::encode)
-                    .map_err(|message| rquickjs::Error::new_from_js_message("plugin", "crypto", message))
-            })
+            Function::new(
+                ctx.clone(),
+                |hash: String, data: String| -> rquickjs::Result<String> {
+                    let bytes = hex::decode(data).unwrap_or_default();
+                    crypto::digest(&hash, &bytes)
+                        .map(hex::encode)
+                        .map_err(|message| {
+                            rquickjs::Error::new_from_js_message("plugin", "crypto", message)
+                        })
+                },
+            )
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
         )
         .map_err(|_| "Could not install the plugin bridge.".to_owned())?;
@@ -336,7 +354,9 @@ fn install<'js>(
                     let data = hex::decode(data).unwrap_or_default();
                     crypto::hmac(&hash, &key, &data)
                         .map(hex::encode)
-                        .map_err(|message| rquickjs::Error::new_from_js_message("plugin", "crypto", message))
+                        .map_err(|message| {
+                            rquickjs::Error::new_from_js_message("plugin", "crypto", message)
+                        })
                 },
             )
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
@@ -347,12 +367,19 @@ fn install<'js>(
             "__crypto_pbkdf2_hex",
             Function::new(
                 ctx.clone(),
-                |password: String, salt: String, iterations: u32, bits: u32, hash: String| -> rquickjs::Result<String> {
+                |password: String,
+                 salt: String,
+                 iterations: u32,
+                 bits: u32,
+                 hash: String|
+                 -> rquickjs::Result<String> {
                     let password = hex::decode(password).unwrap_or_default();
                     let salt = hex::decode(salt).unwrap_or_default();
                     crypto::pbkdf2(&password, &salt, iterations, bits, &hash)
                         .map(hex::encode)
-                        .map_err(|message| rquickjs::Error::new_from_js_message("plugin", "crypto", message))
+                        .map_err(|message| {
+                            rquickjs::Error::new_from_js_message("plugin", "crypto", message)
+                        })
                 },
             )
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
@@ -369,7 +396,9 @@ fn install<'js>(
                     let data = hex::decode(data).unwrap_or_default();
                     crypto::aes(true, &mode, &key, &iv, &data)
                         .map(hex::encode)
-                        .map_err(|message| rquickjs::Error::new_from_js_message("plugin", "crypto", message))
+                        .map_err(|message| {
+                            rquickjs::Error::new_from_js_message("plugin", "crypto", message)
+                        })
                 },
             )
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
@@ -386,7 +415,9 @@ fn install<'js>(
                     let data = hex::decode(data).unwrap_or_default();
                     crypto::aes(false, &mode, &key, &iv, &data)
                         .map(hex::encode)
-                        .map_err(|message| rquickjs::Error::new_from_js_message("plugin", "crypto", message))
+                        .map_err(|message| {
+                            rquickjs::Error::new_from_js_message("plugin", "crypto", message)
+                        })
                 },
             )
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
@@ -395,8 +426,10 @@ fn install<'js>(
     globals
         .set(
             "__crypto_random_hex",
-            Function::new(ctx.clone(), |length: usize| hex::encode(crypto::random_bytes(length)))
-                .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
+            Function::new(ctx.clone(), |length: usize| {
+                hex::encode(crypto::random_bytes(length))
+            })
+            .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
         )
         .map_err(|_| "Could not install the plugin bridge.".to_owned())?;
 
@@ -405,7 +438,9 @@ fn install<'js>(
     ctx.eval::<(), _>(PRELUDE)
         .map_err(|_| "Could not initialize the provider module scope.".to_owned())?;
     ctx.eval::<(), _>(include_str!("polyfills.js"))
-        .map_err(|error| format!("Could not initialize the provider compatibility layer: {error}"))?;
+        .map_err(|error| {
+            format!("Could not initialize the provider compatibility layer: {error}")
+        })?;
     ctx.eval::<(), _>(include_str!("polyfills_crypto.js"))
         .map_err(|error| format!("Could not initialize the provider crypto layer: {error}"))?;
     ctx.eval::<(), _>(include_str!("polyfills_dom.js"))
@@ -433,9 +468,10 @@ fn install_dom<'js>(ctx: &Ctx<'js>, store: Rc<DomStore>) -> Result<(), String> {
     let load_store = store.clone();
     install!("__cheerio_load", move |html: String| load_store.load(&html));
     let select_store = store.clone();
-    install!("__cheerio_select", move |document: usize, selector: String| {
-        select_store.select(document, &selector)
-    });
+    install!(
+        "__cheerio_select",
+        move |document: usize, selector: String| { select_store.select(document, &selector) }
+    );
     let find_store = store.clone();
     install!(
         "__cheerio_find",
@@ -487,12 +523,15 @@ fn install_dom<'js>(ctx: &Ctx<'js>, store: Rc<DomStore>) -> Result<(), String> {
             .unwrap_or_else(|| "__NONE__".to_owned())
     });
     let parent_store = store.clone();
-    install!("__cheerio_parent", move |document: usize, element: usize| {
-        parent_store
-            .parent(document, element)
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "__NONE__".to_owned())
-    });
+    install!(
+        "__cheerio_parent",
+        move |document: usize, element: usize| {
+            parent_store
+                .parent(document, element)
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "__NONE__".to_owned())
+        }
+    );
     let is_store = store.clone();
     install!(
         "__cheerio_is",
@@ -513,7 +552,11 @@ fn install_dom<'js>(ctx: &Ctx<'js>, store: Rc<DomStore>) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_streams(provider_key: &str, provider_name: &str, raw: &str) -> Result<Vec<PluginStream>, String> {
+fn parse_streams(
+    provider_key: &str,
+    provider_name: &str,
+    raw: &str,
+) -> Result<Vec<PluginStream>, String> {
     let value: Value = serde_json::from_str(raw)
         .map_err(|_| "The provider returned malformed JSON.".to_owned())?;
     let items = value
@@ -527,15 +570,13 @@ fn parse_streams(provider_key: &str, provider_name: &str, raw: &str) -> Result<V
         };
         let name = string_field(object, &["name", "provider", "source"]);
         let title = string_field(object, &["title", "description", "name"]);
-        let url = string_field(object, &["url", "externalUrl", "link"])
-            .or_else(|| first_magnet(object));
+        let url =
+            string_field(object, &["url", "externalUrl", "link"]).or_else(|| first_magnet(object));
         let mut info_hash = string_field(object, &["infoHash", "info_hash", "hash"]);
         if info_hash.is_none() {
             info_hash = url.as_deref().and_then(magnet_hash);
         }
-        let has_valid_hash = info_hash
-            .as_deref()
-            .is_some_and(is_info_hash);
+        let has_valid_hash = info_hash.as_deref().is_some_and(is_info_hash);
         let has_valid_url = url.as_deref().is_some_and(|url| {
             url.starts_with("http://")
                 || url.starts_with("https://")
@@ -556,7 +597,9 @@ fn parse_streams(provider_key: &str, provider_name: &str, raw: &str) -> Result<V
         let subtitles = subtitle_list(object);
         let quality = string_field(object, &["quality", "resolution"]);
         let display_name = match (quality, name) {
-            (Some(quality), Some(name)) if !name.contains(&quality) => format!("{name} · {quality}"),
+            (Some(quality), Some(name)) if !name.contains(&quality) => {
+                format!("{name} · {quality}")
+            }
             (_, Some(name)) => name,
             (Some(quality), None) => quality,
             _ => "Plugin source".to_owned(),
@@ -668,9 +711,22 @@ fn header_map(object: &serde_json::Map<String, Value>) -> Vec<(String, String)> 
     let source = object
         .get("headers")
         .and_then(Value::as_object)
-        .or_else(|| hints.and_then(|value| value.get("proxyHeaders")).and_then(|value| value.get("request")).and_then(Value::as_object))
-        .or_else(|| hints.and_then(|value| value.get("headers")).and_then(Value::as_object))
-        .or_else(|| hints.and_then(|value| value.get("proxyHeaders")).and_then(Value::as_object));
+        .or_else(|| {
+            hints
+                .and_then(|value| value.get("proxyHeaders"))
+                .and_then(|value| value.get("request"))
+                .and_then(Value::as_object)
+        })
+        .or_else(|| {
+            hints
+                .and_then(|value| value.get("headers"))
+                .and_then(Value::as_object)
+        })
+        .or_else(|| {
+            hints
+                .and_then(|value| value.get("proxyHeaders"))
+                .and_then(Value::as_object)
+        });
     let Some(source) = source else {
         return Vec::new();
     };
@@ -680,9 +736,9 @@ fn header_map(object: &serde_json::Map<String, Value>) -> Vec<(String, String)> 
             let name = name.trim().to_ascii_lowercase();
             if name.is_empty()
                 || name.len() > 64
-                || !name
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+                || !name.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || character == '-' || character == '_'
+                })
                 || matches!(name.as_str(), "host" | "content-length" | "connection")
             {
                 return None;
@@ -727,7 +783,9 @@ fn redact_log(value: &str) -> String {
         let mut search = 0usize;
         while let Some(relative) = output[search..].find(key) {
             let start = search + relative;
-            let Some(equals) = output[start..].find('=') else { break; };
+            let Some(equals) = output[start..].find('=') else {
+                break;
+            };
             let value_start = start + equals + 1;
             let value_end = output[value_start..]
                 .find(['&', ' ', '"'])
@@ -737,7 +795,9 @@ fn redact_log(value: &str) -> String {
                 output.replace_range(value_start..value_end, "[redacted]");
             }
             search = value_start + "[redacted]".len();
-            if search >= output.len() { break; }
+            if search >= output.len() {
+                break;
+            }
         }
     }
     output
@@ -776,7 +836,12 @@ mod tests {
 
     #[test]
     fn rejects_invalid_results() {
-        let streams = parse_streams("provider", "Provider", r#"[{"name":"bad","url":"javascript:alert(1)"}]"#).unwrap();
+        let streams = parse_streams(
+            "provider",
+            "Provider",
+            r#"[{"name":"bad","url":"javascript:alert(1)"}]"#,
+        )
+        .unwrap();
         assert!(streams.is_empty());
     }
 
@@ -806,12 +871,9 @@ module.exports = { getStreams };
         assert_eq!(outcome.error, None);
         assert_eq!(outcome.streams.len(), 1);
         assert_eq!(outcome.streams[0].name, "900150983cd24fb0d6963f7d28e17f72");
-        assert!(outcome.streams[0]
-            .url
-            .as_deref()
-            .is_some_and(|url| url.ends_with(
-                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-            )));
+        assert!(outcome.streams[0].url.as_deref().is_some_and(|url| {
+            url.ends_with("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        }));
     }
 
     #[test]

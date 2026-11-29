@@ -168,10 +168,7 @@ fn generate_po_files(translations_src_dir: &Path, output_dir: &Path) -> std::io:
 
         let lc_messages_dir = output_dir.join(locale).join("LC_MESSAGES");
         std::fs::create_dir_all(&lc_messages_dir)?;
-        write_if_changed(
-            &lc_messages_dir.join("senzo.po"),
-            po_content.as_bytes(),
-        )?;
+        write_if_changed(&lc_messages_dir.join("senzo.po"), po_content.as_bytes())?;
     }
 
     Ok(())
@@ -244,9 +241,7 @@ fn update_channel() -> &'static str {
         Ok(value) if value.eq_ignore_ascii_case("stable") => "stable",
         Ok(value) if value.eq_ignore_ascii_case("development") => "development",
         Ok(value) if !value.trim().is_empty() => {
-            println!(
-                "cargo:warning=unknown SENZO_UPDATE_CHANNEL {value:?}; using development"
-            );
+            println!("cargo:warning=unknown SENZO_UPDATE_CHANNEL {value:?}; using development");
             "development"
         }
         _ => "development",
@@ -256,6 +251,9 @@ fn update_channel() -> &'static str {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=SENZO_BUILD_VERSION");
     println!("cargo:rerun-if-env-changed=SENZO_UPDATE_CHANNEL");
+    println!("cargo:rerun-if-env-changed=SENZO_SUPABASE_URL");
+    println!("cargo:rerun-if-env-changed=SENZO_SUPABASE_ANON_KEY");
+    println!("cargo:rerun-if-env-changed=SENZO_WEB_URL");
     println!("cargo:rerun-if-env-changed=GITHUB_SHA");
     println!("cargo:rerun-if-env-changed=CI_COMMIT_SHA");
     println!("cargo:rerun-if-changed=../.git/HEAD");

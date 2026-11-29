@@ -45,10 +45,13 @@ impl AppPaths {
         let legacy_root = platform_root.join("stremio-native");
         let new_root = platform_root.join("SENZO");
         if legacy_root.exists() && !new_root.exists() {
-            std::fs::rename(&legacy_root, &new_root).with_context(|| format!(
-                "failed to migrate legacy SENZO data from {} to {}",
-                legacy_root.display(), new_root.display()
-            ))?;
+            std::fs::rename(&legacy_root, &new_root).with_context(|| {
+                format!(
+                    "failed to migrate legacy SENZO data from {} to {}",
+                    legacy_root.display(),
+                    new_root.display()
+                )
+            })?;
         } else if legacy_root.exists() && new_root.exists() {
             copy_missing_entries(&legacy_root, &new_root)?;
         }
@@ -123,16 +126,17 @@ fn copy_missing_entries(source: &Path, destination: &Path) -> Result<()> {
     std::fs::create_dir_all(destination)
         .with_context(|| format!("failed to create {}", destination.display()))?;
     for entry in std::fs::read_dir(source)
-        .with_context(|| format!("failed to read legacy directory {}", source.display()))? {
+        .with_context(|| format!("failed to read legacy directory {}", source.display()))?
+    {
         let entry = entry?;
         let source_path = entry.path();
         let destination_path = destination.join(entry.file_name());
         if source_path.is_dir() {
             copy_missing_entries(&source_path, &destination_path)?;
         } else if !destination_path.exists() {
-            std::fs::copy(&source_path, &destination_path).with_context(|| format!(
-                "failed to preserve legacy file {}", source_path.display()
-            ))?;
+            std::fs::copy(&source_path, &destination_path).with_context(|| {
+                format!("failed to preserve legacy file {}", source_path.display())
+            })?;
         }
     }
     Ok(())
@@ -152,12 +156,19 @@ fn migrate_legacy_cache_root(new_root: &Path, legacy_root: &Path) -> Result<()> 
             return Ok(());
         }
     };
-    let Some(cache_root) = settings.get("cacheRoot").and_then(serde_json::Value::as_str) else {
+    let Some(cache_root) = settings
+        .get("cacheRoot")
+        .and_then(serde_json::Value::as_str)
+    else {
         return Ok(());
     };
     let old_cache_root = PathBuf::from(cache_root);
     if let Ok(relative) = old_cache_root.strip_prefix(legacy_root) {
-        settings["cacheRoot"] = new_root.join(relative).to_string_lossy().into_owned().into();
+        settings["cacheRoot"] = new_root
+            .join(relative)
+            .to_string_lossy()
+            .into_owned()
+            .into();
         let serialized = serde_json::to_vec_pretty(&settings)?;
         std::fs::write(&settings_path, serialized)
             .with_context(|| format!("failed to update {}", settings_path.display()))?;

@@ -131,7 +131,6 @@ fn get_http_client() -> &'static reqwest::Client {
     })
 }
 
-
 /// Returns structured, URL-safe diagnostics for a Reqwest transport error.
 ///
 /// Callers should remove the request URL first because Stremio add-on URLs may
@@ -294,19 +293,7 @@ impl DesktopEnv {
 
         let url_str = parts.uri.to_string();
         let log_url = sanitized_url_for_log(&url_str);
-        let is_auth_api = matches!(
-            parts.uri.path(),
-            "/api/login"
-                | "/api/loginWithToken"
-                | "/api/authWithFacebook"
-                | "/api/authWithApple"
-                | "/api/register"
-        );
-        if is_auth_api {
-            tracing::info!(method = ?parts.method, url = %log_url, "Stremio authentication request started");
-        } else {
-            tracing::debug!(method = ?parts.method, url = %log_url, "Sending Core API request");
-        }
+        tracing::debug!(method = ?parts.method, url = %log_url, "Sending Core API request");
 
         let mut req_builder = client.request(method, &url_str);
 
@@ -333,14 +320,7 @@ impl DesktopEnv {
 
         let elapsed = start.elapsed().as_millis();
         let response_status = resp.status();
-        if is_auth_api {
-            tracing::info!(
-                url = %log_url,
-                status = %response_status,
-                elapsed_ms = elapsed,
-                "Stremio authentication HTTP response received"
-            );
-        } else if elapsed > 300 {
+        if elapsed > 300 {
             tracing::warn!(
                 url = %log_url,
                 status = %response_status,
@@ -356,18 +336,10 @@ impl DesktopEnv {
             );
         }
 
-        let val: OUT = resp.json().await.map_err(|error| {
-            let error = error.without_url();
-            if is_auth_api {
-                tracing::error!(
-                    url = %log_url,
-                    status = %response_status,
-                    error = %error,
-                    "Stremio authentication response could not be decoded"
-                );
-            }
-            EnvError::Fetch(error.to_string())
-        })?;
+        let val: OUT = resp
+            .json()
+            .await
+            .map_err(|error| EnvError::Fetch(error.without_url().to_string()))?;
 
         Ok(val)
     }
@@ -549,8 +521,7 @@ async fn rehydrate_profile_from_vault(
     profile_id: &str,
     raw: &mut serde_json::Value,
 ) -> Result<(), EnvError> {
-    let Some(stored_key) =
-        profile_auth_key(raw).and_then(|key| key.as_str().map(str::to_owned))
+    let Some(stored_key) = profile_auth_key(raw).and_then(|key| key.as_str().map(str::to_owned))
     else {
         return Ok(());
     };

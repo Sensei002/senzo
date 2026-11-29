@@ -368,7 +368,10 @@ mod tests {
     use super::*;
     use stremio_core::{
         models::common::ResourceLoadable,
-        types::{addon::{ResourcePath, ResourceRequest}, resource::MetaItemPreview},
+        types::{
+            addon::{ResourcePath, ResourceRequest},
+            resource::MetaItemPreview,
+        },
     };
 
     fn request() -> ResourceRequest {
@@ -394,7 +397,12 @@ mod tests {
             }),
             catalogs: contents
                 .into_iter()
-                .map(|content| vec![ResourceLoadable { request: request(), content }])
+                .map(|content| {
+                    vec![ResourceLoadable {
+                        request: request(),
+                        content,
+                    }]
+                })
                 .collect(),
         }
     }

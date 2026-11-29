@@ -10,7 +10,7 @@ use server_connector::{AppServerConnector, ServerConnector};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 use stremio_core::{
-    models::{common::Loadable, data_export::DataExport},
+    models::common::Loadable,
     runtime::{
         Runtime, RuntimeAction,
         msg::{Action, ActionCtx, ActionLoad, ActionStreamingServer},
@@ -1151,34 +1151,6 @@ pub fn setup(
         }
     });
 
-    ui.on_settings_export_data({
-        let runtime = runtime.clone();
-        let ui_weak = ui.as_weak();
-        move || {
-            let authenticated = runtime
-                .model()
-                .ok()
-                .is_some_and(|model| model.ctx.profile.auth.is_some());
-            if !authenticated {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_settings_export_loading(false);
-                    ui.set_settings_export_state(1);
-                    ui.set_settings_export_detail("".into());
-                }
-                return;
-            }
-            if let Some(ui) = ui_weak.upgrade() {
-                ui.set_settings_export_loading(true);
-                ui.set_settings_export_state(2);
-                ui.set_settings_export_detail("".into());
-            }
-            runtime.dispatch(RuntimeAction {
-                field: Some(AppModelField::DataExport),
-                action: Action::Load(ActionLoad::DataExport),
-            });
-        }
-    });
-
     ui.on_settings_change_binge_watching({
         let runtime = runtime.clone();
         move |value| update_profile_settings(&runtime, |settings| settings.binge_watching = value)
@@ -1449,28 +1421,6 @@ pub fn setup(
             });
         }
     });
-    ui.on_settings_toggle_trakt({
-        let runtime = runtime.clone();
-        move || {
-            let trakt_state = runtime.model().ok().and_then(|model| {
-                let user_id = model.ctx.profile.auth.as_ref()?.user.id.0.clone();
-                Some((model.ctx.profile.has_trakt::<DesktopEnv>(), user_id))
-            });
-            let Some((has_trakt, user_id)) = trakt_state else {
-                return;
-            };
-            if has_trakt {
-                runtime.dispatch(RuntimeAction {
-                    field: Some(AppModelField::Ctx),
-                    action: Action::Ctx(ActionCtx::LogoutTrakt),
-                });
-            } else if let Err(error) =
-                open::that(format!("https://www.strem.io/trakt/auth/{user_id}"))
-            {
-                tracing::warn!(%error, "failed to open Trakt authentication");
-            }
-        }
-    });
     ui.on_settings_add_streaming_server_url({
         let runtime = runtime.clone();
         move |value| {
@@ -1679,8 +1629,6 @@ pub fn setup(
 pub fn sync(
     ui: &MainWindow,
     settings: &ProfileSettings,
-    user_id: &str,
-    trakt_authenticated: bool,
     server_urls: &ServerUrlsBucket,
     streaming_settings: Option<&StreamingServerSettings>,
 ) {
@@ -1739,8 +1687,6 @@ pub fn sync(
     if let Some(color) = crate::config::parse_color(&settings.subtitles_outline_color) {
         ui.set_settings_subtitles_outline_color(color);
     }
-    ui.set_settings_user_id(user_id.into());
-    ui.set_settings_trakt_authenticated(trakt_authenticated);
 
     let mut urls = server_urls
         .items
@@ -1777,46 +1723,4 @@ pub fn sync(
     ui.set_player_seek_step_seconds(settings.seek_time_duration as f32 / 1_000.0);
     ui.set_player_subtitle_size_percent(f32::from(settings.subtitles_size));
     ui.set_player_subtitle_offset_percent(f32::from(settings.subtitles_offset));
-}
-
-#[tracing::instrument(skip_all)]
-pub fn sync_data_export(
-    ui: &MainWindow,
-    data_export: &DataExport,
-    runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
-) {
-    let _span = tracing::info_span!("apply_data_export_state").entered();
-    match data_export.export_url.as_ref().map(|(_, value)| value) {
-        None => {
-            ui.set_settings_export_loading(false);
-        }
-        Some(Loadable::Loading) => {
-            ui.set_settings_export_loading(true);
-            ui.set_settings_export_state(2);
-            ui.set_settings_export_detail("".into());
-        }
-        Some(Loadable::Ready(url)) => {
-            ui.set_settings_export_loading(false);
-            match open::that(url.as_str()) {
-                Ok(()) => {
-                    ui.set_settings_export_state(3);
-                    ui.set_settings_export_detail("".into());
-                }
-                Err(error) => {
-                    tracing::error!(%error, %url, "failed to open data export");
-                    ui.set_settings_export_state(4);
-                    ui.set_settings_export_detail(url.as_str().into());
-                }
-            }
-            runtime.dispatch(RuntimeAction {
-                field: Some(AppModelField::DataExport),
-                action: Action::Unload,
-            });
-        }
-        Some(Loadable::Err(error)) => {
-            ui.set_settings_export_loading(false);
-            ui.set_settings_export_state(5);
-            ui.set_settings_export_detail(format!("{error:?}").into());
-        }
-    }
 }

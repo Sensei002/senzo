@@ -4,61 +4,10 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
-/** Errors the UI can show as-is. */
-class ApiException(message: String) : IOException(message)
-
-/**
- * The account API: sign in and the addon collection of the signed-in account.
- */
-class StremioApi(private val client: OkHttpClient = Http.client) {
-    private val json = Http.json
-    private val mediaType = "application/json; charset=utf-8".toMediaType()
-
-    suspend fun login(email: String, password: String): Session = withContext(Dispatchers.IO) {
-        val body = json.encodeToString(LoginRequest(email = email, password = password))
-        val envelope: ApiEnvelope<LoginResult> =
-            json.decodeFromString(post("$API_URL/login", body))
-        envelope.error?.message?.let { throw ApiException(it) }
-        val authKey = envelope.result?.authKey?.takeIf { it.isNotBlank() }
-            ?: throw ApiException("This account did not return a sign-in key.")
-        Session(authKey = authKey, email = envelope.result?.user?.email ?: email)
-    }
-
-    suspend fun addons(authKey: String): List<AddonDescriptor> = withContext(Dispatchers.IO) {
-        val body = json.encodeToString(AddonCollectionRequest(authKey = authKey))
-        val envelope: ApiEnvelope<AddonCollectionResult> =
-            json.decodeFromString(post("$API_URL/addonCollectionGet", body))
-        envelope.error?.message?.let { throw ApiException(it) }
-        envelope.result?.addons.orEmpty()
-    }
-
-    private fun post(url: String, body: String): String {
-        val request = Request.Builder()
-            .url(url)
-            .post(body.toRequestBody(mediaType))
-            .header("Accept", "application/json")
-            .build()
-        client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw ApiException("The server answered HTTP ${response.code}.")
-            }
-            return text
-        }
-    }
-
-    private companion object {
-        const val API_URL = "https://api.strem.io/api"
-    }
-}
-
-/** Addon requests: catalogues, metadata and streams. */
+/** Add-on requests: catalogues, metadata and streams. */
 class AddonClient(private val client: OkHttpClient = Http.client) {
     private val json = Http.json
 

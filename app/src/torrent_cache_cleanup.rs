@@ -10,7 +10,10 @@
 //! This keeps large cache deletion and NTFS directory traversal off the startup path.
 
 use std::path::{Path, PathBuf};
-use std::{fs, io, thread, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    fs, io, thread,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, anyhow};
 
@@ -21,18 +24,29 @@ pub(crate) fn prepare_stale_torrent_cache() -> anyhow::Result<Vec<PathBuf>> {
 }
 
 fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let canonical_cache_root = fs::canonicalize(cache_root)
-        .with_context(|| format!("could not resolve stream-server cache root: {}", cache_root.display()))?;
+    let canonical_cache_root = fs::canonicalize(cache_root).with_context(|| {
+        format!(
+            "could not resolve stream-server cache root: {}",
+            cache_root.display()
+        )
+    })?;
     let torrent_cache = canonical_cache_root.join("torrent-cache");
 
     // Retry cleanup trees left behind if the application was terminated while a
     // previous background cleanup was running.
     let mut stale_paths = Vec::new();
-    for entry in fs::read_dir(&canonical_cache_root)
-        .with_context(|| format!("could not read stream-server cache root: {}", canonical_cache_root.display()))?
-    {
+    for entry in fs::read_dir(&canonical_cache_root).with_context(|| {
+        format!(
+            "could not read stream-server cache root: {}",
+            canonical_cache_root.display()
+        )
+    })? {
         let entry = entry?;
-        if !entry.file_name().to_string_lossy().starts_with(STALE_CACHE_PREFIX) {
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(STALE_CACHE_PREFIX)
+        {
             continue;
         }
         let path = entry.path();
@@ -48,7 +62,10 @@ fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(stale_paths),
         Err(error) => {
             return Err(error).with_context(|| {
-                format!("could not inspect torrent cache: {}", torrent_cache.display())
+                format!(
+                    "could not inspect torrent cache: {}",
+                    torrent_cache.display()
+                )
             });
         }
     };
@@ -67,8 +84,12 @@ fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>
         ));
     }
 
-    let canonical_torrent_cache = fs::canonicalize(&torrent_cache)
-        .with_context(|| format!("could not resolve torrent cache: {}", torrent_cache.display()))?;
+    let canonical_torrent_cache = fs::canonicalize(&torrent_cache).with_context(|| {
+        format!(
+            "could not resolve torrent cache: {}",
+            torrent_cache.display()
+        )
+    })?;
     if canonical_torrent_cache.parent() != Some(canonical_cache_root.as_path()) {
         return Err(anyhow!(
             "refusing to rotate torrent cache outside the expected directory: {}",
@@ -79,14 +100,21 @@ fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>
     let stale_cache = unique_stale_cache_path(&canonical_cache_root)?;
     // This rename is a same-volume metadata operation. If Windows reports that a
     // file is still open, leave the original cache intact and let startup continue.
-    fs::rename(&torrent_cache, &stale_cache)
-        .with_context(|| format!("could not detach stale torrent cache: {}", torrent_cache.display()))?;
+    fs::rename(&torrent_cache, &stale_cache).with_context(|| {
+        format!(
+            "could not detach stale torrent cache: {}",
+            torrent_cache.display()
+        )
+    })?;
 
     if let Err(error) = fs::create_dir(&torrent_cache) {
         let restore_result = fs::rename(&stale_cache, &torrent_cache);
         return match restore_result {
             Ok(()) => Err(error).with_context(|| {
-                format!("could not recreate torrent cache: {}", torrent_cache.display())
+                format!(
+                    "could not recreate torrent cache: {}",
+                    torrent_cache.display()
+                )
             }),
             Err(restore_error) => Err(anyhow!(
                 "could not recreate torrent cache {} ({error}); restoring previous cache also failed ({restore_error})",
@@ -115,13 +143,18 @@ fn unique_stale_cache_path(cache_root: &Path) -> anyhow::Result<PathBuf> {
             Ok(_) => continue,
             Err(error) => {
                 return Err(error).with_context(|| {
-                    format!("could not inspect stale cache destination: {}", candidate.display())
+                    format!(
+                        "could not inspect stale cache destination: {}",
+                        candidate.display()
+                    )
                 });
             }
         }
     }
 
-    Err(anyhow!("could not allocate a unique stale torrent-cache directory"))
+    Err(anyhow!(
+        "could not allocate a unique stale torrent-cache directory"
+    ))
 }
 
 fn remove_stale_path(path: &Path) -> io::Result<()> {
@@ -186,7 +219,10 @@ mod tests {
         fs::create_dir_all(&movie_dir)?;
         fs::write(movie_dir.join("episode.mkv"), b"temporary episode data")?;
         fs::create_dir_all(torrent_cache.join(".metadata"))?;
-        fs::write(torrent_cache.join(".metadata").join("old.torrent"), b"metadata")?;
+        fs::write(
+            torrent_cache.join(".metadata").join("old.torrent"),
+            b"metadata",
+        )?;
         let keep_file = cache_root.join("keep-settings.json");
         fs::write(&keep_file, b"preserve")?;
 

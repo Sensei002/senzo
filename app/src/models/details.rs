@@ -562,7 +562,6 @@ fn reload_stream_for_video(rt: &Arc<Runtime<DesktopEnv, AppModel>>, video_id: St
     }
 }
 
-
 /// Re-requests the streams for whatever the details page currently shows.
 /// The dedicated source page calls this from its reload button; a movie has
 /// no explicit video, so that path reloads the metadata route that owns the

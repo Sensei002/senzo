@@ -1,5 +1,6 @@
 package com.senzo.app
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.contentOrNull
@@ -88,6 +89,15 @@ data class AddonDescriptor(
     val transportUrl: String = "",
     val transportName: String? = null,
     val manifest: AddonManifest = AddonManifest(),
+    // Preserved across cloud sync so an Android edit does not strip the
+    // desktop client's official/protected markers from an addon.
+    val flags: AddonFlags = AddonFlags(),
+)
+
+@Serializable
+data class AddonFlags(
+    val official: Boolean = false,
+    val protected: Boolean = false,
 )
 
 @Serializable
@@ -216,49 +226,46 @@ data class MetaResponse(val meta: Meta? = null)
 @Serializable
 data class StreamResponse(val streams: List<Stream> = emptyList())
 
+/** A signed-in SENZO account. Tokens are kept in private preferences. */
 @Serializable
-data class LoginRequest(
+data class Session(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAt: Long,
     val email: String,
-    val password: String,
-    val authKey: String? = null,
-    val type: String = "Login",
+    val userId: String,
 )
 
+/**
+ * One portable cloud save. [library] and [plugins] stay as raw JSON so an
+ * Android build that does not understand a newer desktop field can send the
+ * snapshot back without erasing it.
+ */
 @Serializable
-data class LoginResult(val authKey: String? = null, val user: UserProfile? = null)
-
-@Serializable
-data class UserProfile(
-    val email: String? = null,
-    val fullname: String? = null,
-    val avatar: String? = null,
+data class CloudState(
+    val version: Int = 1,
+    val library: JsonElement? = null,
+    /** Null means the snapshot had no addon key; an empty list clears them. */
+    val addons: List<AddonDescriptor>? = null,
+    @SerialName("watch_progress") val watchProgress: List<CloudProgress> = emptyList(),
+    val plugins: JsonElement? = null,
 )
 
+/** The desktop snapshot's resume point, with optional display metadata. */
 @Serializable
-data class AddonCollectionRequest(
-    val type: String = "AddonCollectionGet",
-    val authKey: String,
-    val update: Boolean = true,
+data class CloudProgress(
+    @SerialName("meta_id") val metaId: String = "",
+    @SerialName("video_id") val videoId: String = "",
+    val position: Long = 0,
+    val duration: Long = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    val type: String = "",
+    val name: String = "",
+    val poster: String? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    @SerialName("episode_title") val episodeTitle: String? = null,
 )
-
-@Serializable
-data class AddonCollectionResult(val addons: List<AddonDescriptor> = emptyList())
-
-@Serializable
-data class ApiEnvelope<T>(
-    val result: T? = null,
-    val error: ApiErrorEnvelope? = null,
-)
-
-@Serializable
-data class ApiErrorEnvelope(
-    val message: String? = null,
-    val code: Int? = null,
-    val retryAfter: Int? = null,
-)
-
-/** A signed-in Stremio account. */
-data class Session(val authKey: String, val email: String)
 
 /** A playable stream, flattened from an addon response. */
 data class StreamItem(
