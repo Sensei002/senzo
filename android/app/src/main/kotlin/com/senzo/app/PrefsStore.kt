@@ -38,6 +38,10 @@ class PrefsStore(context: Context) {
         encode(KEY_PROGRESS, progress().filterNot { it.key == key })
     }
 
+    fun replaceProgress(entries: List<WatchProgress>) {
+        encode(KEY_PROGRESS, entries.sortedByDescending { it.updatedAt }.take(MAX_PROGRESS))
+    }
+
     fun clearProgress() {
         prefs.edit().remove(KEY_PROGRESS).apply()
     }
@@ -79,6 +83,18 @@ class PrefsStore(context: Context) {
 
     fun saveLocalAddons(addons: List<AddonDescriptor>) {
         encode(KEY_LOCAL, addons)
+    }
+
+    /** Drops data that belongs to the previous SENZO account, not the device. */
+    fun clearAccountData() {
+        prefs.edit()
+            .remove(KEY_LIBRARY)
+            .remove(KEY_PROGRESS)
+            .remove(KEY_LOCAL)
+            .remove(KEY_DISABLED)
+            .remove(KEY_ORDER)
+            .remove(KEY_SEARCHES)
+            .apply()
     }
 
     /**

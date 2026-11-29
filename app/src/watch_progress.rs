@@ -34,6 +34,18 @@ struct Entry {
     updated_at: i64,
 }
 
+/// The portable form of a resume point. The local ledger is keyed by profile,
+/// while SENZO cloud snapshots are already profile-scoped, so the profile id is
+/// deliberately not part of this type.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CloudProgress {
+    pub meta_id: String,
+    pub video_id: String,
+    pub position: i64,
+    pub duration: i64,
+    pub updated_at: i64,
+}
+
 struct Store {
     path: PathBuf,
     profile_id: String,
@@ -216,6 +228,75 @@ fn flush_locked(store: &mut Store) {
         }
         Err(error) => tracing::warn!(%error, "could not serialize local watch progress"),
     }
+}
+
+/// Export the active profile's resume points for a cloud snapshot.
+pub(crate) fn cloud_snapshot() -> Vec<CloudProgress> {
+    let Some(store) = STORE.get() else {
+        return Vec::new();
+    };
+    let Ok(store) = store.lock() else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = store
+        .entries
+        .iter()
+        .filter_map(|(key, entry)| {
+            let (profile_id, meta_id, video_id) = split_key(key)?;
+            (profile_id == store.profile_id).then(|| CloudProgress {
+                meta_id: meta_id.to_owned(),
+                video_id: video_id.to_owned(),
+                position: entry.position,
+                duration: entry.duration,
+                updated_at: entry.updated_at,
+            })
+        })
+        .collect();
+    entries.sort_unstable_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    entries
+}
+
+/// Replace the active profile's resume points with the cloud snapshot. Other
+/// local profiles in the shared ledger are left untouched.
+pub(crate) fn replace_from_cloud(entries: &[CloudProgress]) {
+    let Some(store) = STORE.get() else {
+        return;
+    };
+    let Ok(mut store) = store.lock() else {
+        return;
+    };
+    let profile_id = store.profile_id.clone();
+    store.entries.retain(|key, _| {
+        split_key(key).is_none_or(|(entry_profile, _, _)| entry_profile != profile_id)
+    });
+    for entry in entries {
+        if entry.meta_id.is_empty()
+            || entry.video_id.is_empty()
+            || entry.position <= 0
+            || entry.duration <= 0
+        {
+            continue;
+        }
+        store.entries.insert(
+            key(&profile_id, &entry.meta_id, &entry.video_id),
+            Entry {
+                position: entry.position,
+                duration: entry.duration,
+                updated_at: entry.updated_at,
+            },
+        );
+    }
+    store.dirty = true;
+    flush_locked(&mut store);
+}
+
+fn split_key(value: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = value.split('\u{1f}');
+    let profile = parts.next()?;
+    let meta = parts.next()?;
+    let video = parts.next()?;
+    (parts.next().is_none() && !profile.is_empty() && !meta.is_empty() && !video.is_empty())
+        .then_some((profile, meta, video))
 }
 
 #[cfg(test)]

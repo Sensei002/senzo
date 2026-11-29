@@ -258,7 +258,6 @@ pub fn start_event_loop(
         let mut last_discord_enabled: Option<bool> = None;
         let mut last_profile_catalogs_fingerprint = None;
         let mut last_profile_addons_fingerprint = None;
-        let mut last_auth_projection: Option<(String, Option<String>)> = None;
         let mut last_calendar_fingerprint = None;
         let mut last_details_projection_fingerprint = None;
         let last_stream_fingerprint = Arc::new(std::sync::Mutex::new(None));
@@ -365,30 +364,6 @@ pub fn start_event_loop(
                     } else {
                         false
                     };
-                    let auth_projection = profile_sync_needed.then(|| {
-                        let email = model
-                            .ctx
-                            .profile
-                            .auth
-                            .as_ref()
-                            .map(|auth| auth.user.email.clone())
-                            .unwrap_or_default();
-                        let avatar = model
-                            .ctx
-                            .profile
-                            .auth
-                            .as_ref()
-                            .and_then(|auth| auth.user.avatar.clone());
-                        (email, avatar)
-                    });
-                    let auth_update = auth_projection.and_then(|projection| {
-                        if last_auth_projection.as_ref() == Some(&projection) {
-                            None
-                        } else {
-                            last_auth_projection = Some(projection.clone());
-                            Some(projection)
-                        }
-                    });
                     let event_modal = profile_sync_needed.then(|| match &model.ctx.events.modal {
                         Loadable::Ready(Some(event)) => Some((
                             event.id.clone(),
@@ -554,8 +529,6 @@ pub fn start_event_loop(
                         || ((fields.contains(&AppModelField::Ctx)
                             || fields.contains(&AppModelField::StreamingServer))
                             && active_tab == 4);
-                    let data_export_sync_needed =
-                        fields.contains(&AppModelField::DataExport) && active_tab == 4;
                     let calendar_fingerprint_changed = if active_tab == 5
                         && (first_render
                             || fields.contains(&AppModelField::Calendar)
@@ -632,14 +605,6 @@ pub fn start_event_loop(
                     let settings_cloned = if settings_sync_needed {
                         Some((
                             model.ctx.profile.settings.clone(),
-                            model
-                                .ctx
-                                .profile
-                                .auth
-                                .as_ref()
-                                .map(|auth| auth.user.id.0.clone())
-                                .unwrap_or_default(),
-                            model.ctx.profile.has_trakt::<DesktopEnv>(),
                             model.ctx.streaming_server_urls.clone(),
                             match &model.streaming_server.settings {
                                 Loadable::Ready(settings) => Some(settings.clone()),
@@ -649,8 +614,6 @@ pub fn start_event_loop(
                     } else {
                         None
                     };
-                    let data_export_cloned =
-                        data_export_sync_needed.then(|| model.data_export.clone());
                     let calendar_cloned = if calendar_sync_needed {
                         Some(model.calendar.clone())
                     } else {
@@ -792,38 +755,6 @@ pub fn start_event_loop(
                         #[cfg(not(debug_assertions))]
                         let _ui_span = tracing::debug_span!("UI_Thread_Sync").entered();
                         if let Some(ui) = ui_weak_clone.upgrade() {
-                            if let Some((email, avatar_url)) = auth_update.as_ref() {
-                                let current_username = ui.get_username().to_string();
-                                if !email.is_empty() {
-                                    ui.set_username(email.as_str().into());
-                                    let avatar_letter = email
-                                        .chars()
-                                        .next()
-                                        .unwrap_or('U')
-                                        .to_string()
-                                        .to_uppercase();
-                                    ui.set_avatar_letter(avatar_letter.into());
-
-                                    if let Some(url_str) = avatar_url {
-                                        if let Ok(url) = url::Url::parse(url_str) {
-                                            let img = image_cache::get_poster_image(
-                                                &Some(url),
-                                                &ui_weak_for_sync,
-                                            );
-                                            ui.set_avatar_image(img);
-                                            ui.set_has_avatar_image(true);
-                                        } else {
-                                            ui.set_has_avatar_image(false);
-                                        }
-                                    } else {
-                                        ui.set_has_avatar_image(false);
-                                    }
-                                } else if current_username != "Guest" {
-                                    ui.set_username("".into());
-                                    ui.set_has_avatar_image(false);
-                                }
-                            }
-
                             if let Some(event) = event_modal {
                                 if let Some((
                                     id,
@@ -1100,30 +1031,14 @@ pub fn start_event_loop(
                             }
 
                             if settings_sync_needed
-                                && let Some((
-                                    settings,
-                                    user_id,
-                                    trakt_authenticated,
-                                    server_urls,
-                                    streaming_settings,
-                                )) = &settings_cloned
+                                && let Some((settings, server_urls, streaming_settings)) =
+                                    &settings_cloned
                             {
                                 models::settings::sync(
                                     &ui,
                                     settings,
-                                    user_id,
-                                    *trakt_authenticated,
                                     server_urls,
                                     streaming_settings.as_ref(),
-                                );
-                            }
-                            if data_export_sync_needed
-                                && let Some(data_export) = &data_export_cloned
-                            {
-                                models::settings::sync_data_export(
-                                    &ui,
-                                    data_export,
-                                    &runtime_for_sync,
                                 );
                             }
                         }

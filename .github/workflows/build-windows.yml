@@ -23,6 +23,12 @@ env:
   # Must be a SENZO-owned Discord application. Never use Stremio's app id.
   SENZO_DISCORD_APP_ID: ${{ vars.SENZO_DISCORD_APP_ID }}
   SENZO_DISCORD_FALLBACK_IMAGE: ${{ vars.SENZO_DISCORD_FALLBACK_IMAGE }}
+  # Public client configuration. The anon key is safe to embed in the app;
+  # the service-role key must never be used here. Repository variables are
+  # preferred, while repository secrets are accepted as a fallback.
+  SENZO_SUPABASE_URL: ${{ vars.SENZO_SUPABASE_URL || secrets.SENZO_SUPABASE_URL }}
+  SENZO_SUPABASE_ANON_KEY: ${{ vars.SENZO_SUPABASE_ANON_KEY || secrets.SENZO_SUPABASE_ANON_KEY }}
+  SENZO_WEB_URL: ${{ vars.SENZO_WEB_URL || secrets.SENZO_WEB_URL }}
 
 
 jobs:

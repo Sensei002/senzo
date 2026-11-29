@@ -20,10 +20,7 @@ use stremio_core::{
         Env, Runtime, RuntimeAction,
         msg::{Action, ActionCatalogWithFilters, ActionCtx, ActionLoad},
     },
-    types::{
-        addon::Descriptor,
-        api::{APIRequest, APIResult, SuccessResponse, fetch_api},
-    },
+    types::addon::Descriptor,
 };
 use url::Url;
 
@@ -34,19 +31,14 @@ const ADDON_ORDER_STORAGE_KEY: &str = "senzo-addon-order";
 const LEGACY_ADDON_ORDER_STORAGE_KEY: &str = "stremio-native-addon-order";
 
 fn parse_manifest_url(value: &str) -> Result<Url, String> {
-    let url = Url::parse(value.trim())
-        .map_err(|error| format!("Invalid manifest URL: {error}"))?;
+    let url = Url::parse(value.trim()).map_err(|error| format!("Invalid manifest URL: {error}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("Add-on manifest URLs must use HTTP or HTTPS.".to_owned());
     }
     Ok(url)
 }
 
-fn publish_install_feedback(
-    ui_weak: slint::Weak<MainWindow>,
-    message: String,
-    is_error: bool,
-) {
+fn publish_install_feedback(ui_weak: slint::Weak<MainWindow>, message: String, is_error: bool) {
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_loading(false);
@@ -254,11 +246,16 @@ pub fn setup(
         let runtime = runtime.clone();
         let ui_weak = ui_weak.clone();
         tokio::spawn(async move {
-            let order = match DesktopEnv::get_storage::<Vec<String>>(ADDON_ORDER_STORAGE_KEY).await {
+            let order = match DesktopEnv::get_storage::<Vec<String>>(ADDON_ORDER_STORAGE_KEY).await
+            {
                 Ok(Some(order)) => order,
-                _ => match DesktopEnv::get_storage::<Vec<String>>(LEGACY_ADDON_ORDER_STORAGE_KEY).await {
+                _ => match DesktopEnv::get_storage::<Vec<String>>(LEGACY_ADDON_ORDER_STORAGE_KEY)
+                    .await
+                {
                     Ok(Some(order)) => {
-                        if let Err(error) = DesktopEnv::set_storage(ADDON_ORDER_STORAGE_KEY, Some(&order)).await {
+                        if let Err(error) =
+                            DesktopEnv::set_storage(ADDON_ORDER_STORAGE_KEY, Some(&order)).await
+                        {
                             tracing::warn!(%error, "failed to migrate addon ordering to SENZO storage");
                         }
                         order
@@ -318,9 +315,8 @@ pub fn setup(
         }
     });
 
-    // Install an add-on manifest into the local profile. Stremio core persists
-    // this locally for unauthenticated users and syncs it only when an auth key
-    // exists; the guest path must not require sign-in.
+    // Install an add-on manifest into the local profile. SENZO cloud sync picks
+    // up the new list; there is no Stremio account collection involved.
     ui.on_install_addon({
         let runtime = runtime.clone();
         let ui_weak = ui_weak.clone();
@@ -358,7 +354,7 @@ pub fn setup(
                     };
                     if addons_locked {
                         return Err(
-                            "The add-on list is locked because its account sync failed. Re-enter Guest mode or sign in and retry."
+                            "The local add-on list is locked. Restart SENZO and try again."
                                 .to_owned(),
                         );
                     }
@@ -412,6 +408,7 @@ pub fn setup(
                                 set_community_install_flag(&ui, &installed_url, true);
                             }
                         });
+                        crate::senzo_account::request_sync();
                         Ok(name)
                     } else {
                         Err("SENZO could not add this manifest to the local add-on list.".to_owned())
@@ -456,9 +453,7 @@ pub fn setup(
                         .profile
                         .addons
                         .iter()
-                        .find(|a| {
-                            addon_matches(a.transport_url.as_str(), url.as_str())
-                        })
+                        .find(|a| addon_matches(a.transport_url.as_str(), url.as_str()))
                 {
                     let descriptor = descriptor.clone();
                     drop(model);
@@ -473,6 +468,7 @@ pub fn setup(
                         field: None,
                         action: Action::Ctx(ActionCtx::UninstallAddon(descriptor)),
                     });
+                    crate::senzo_account::request_sync();
                 }
             });
         }
@@ -510,8 +506,6 @@ pub fn setup(
                 sync(&ui, &remote_addons, &profile.addons, &ui_weak, &runtime);
             }
 
-            let runtime = runtime.clone();
-            let ui_weak = ui_weak.clone();
             tokio::spawn(async move {
                 let _reorder_guard = ADDON_REORDER_LOCK
                     .get_or_init(|| tokio::sync::Mutex::new(()))
@@ -529,59 +523,27 @@ pub fn setup(
                     tracing::error!(%error, "failed to persist addon order");
                 }
 
-                let Some(auth_key) = profile.auth_key().cloned() else {
-                    let stored_profile = DesktopEnv::get_storage::<
-                        stremio_core::types::profile::Profile,
-                    >(PROFILE_STORAGE_KEY)
+                let stored_profile =
+                    DesktopEnv::get_storage::<stremio_core::types::profile::Profile>(
+                        PROFILE_STORAGE_KEY,
+                    )
                     .await;
-                    let mut stored_profile = match stored_profile {
-                        Ok(Some(stored_profile)) => stored_profile,
-                        Ok(None) => profile,
-                        Err(error) => {
-                            tracing::error!(%error, "failed to read the local addon profile");
-                            return;
-                        }
-                    };
-                    apply_transport_order(&mut stored_profile.addons, &order);
-                    if let Err(error) =
-                        DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&stored_profile)).await
-                    {
-                        tracing::error!(%error, "failed to persist the local addon profile");
-                    }
-                    return;
-                };
-                let request = APIRequest::AddonCollectionSet {
-                    auth_key,
-                    addons: profile.addons,
-                };
-                match fetch_api::<DesktopEnv, _, _, SuccessResponse>(&request).await {
-                    Ok(APIResult::Ok(_)) => {
-                        runtime.dispatch(RuntimeAction {
-                            field: None,
-                            action: Action::Ctx(ActionCtx::PullAddonsFromAPI),
-                        });
-                    }
-                    Ok(APIResult::Err(error)) => {
-                        tracing::error!(?error, "addon order was rejected by the API");
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = ui_weak.upgrade() {
-                                ui.set_error_message(
-                                    "Could not sync the new addon order to your account.".into(),
-                                );
-                            }
-                        });
-                    }
+                let mut stored_profile = match stored_profile {
+                    Ok(Some(stored_profile)) => stored_profile,
+                    Ok(None) => profile,
                     Err(error) => {
-                        tracing::error!(%error, "failed to sync addon order");
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = ui_weak.upgrade() {
-                                ui.set_error_message(
-                                    "Could not sync the new addon order to your account.".into(),
-                                );
-                            }
-                        });
+                        tracing::error!(%error, "failed to read the local addon profile");
+                        return;
                     }
+                };
+                apply_transport_order(&mut stored_profile.addons, &order);
+                if let Err(error) =
+                    DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&stored_profile)).await
+                {
+                    tracing::error!(%error, "failed to persist the local addon profile");
+                    return;
                 }
+                crate::senzo_account::request_sync();
             });
         }
     });

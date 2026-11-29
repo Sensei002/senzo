@@ -670,10 +670,7 @@ mod tests {
 
     #[test]
     fn reporter_args_should_ignore_regular_application_launch() {
-        let args = [
-            OsString::from("senzo"),
-            OsString::from("stremio://movie"),
-        ];
+        let args = [OsString::from("senzo"), OsString::from("stremio://movie")];
 
         let result = reporter_args_from(args).expect("regular arguments should parse");
 

@@ -7,16 +7,14 @@ use stremio_core::{
         catalogs_with_extra::CatalogsWithExtra,
         continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
-        data_export::DataExport,
         installed_addons_with_filters::InstalledAddonsWithFilters,
         library_with_filters::{ContinueWatchingFilter, LibraryWithFilters, NotRemovedFilter},
-        link::Link,
         local_search::LocalSearch,
         meta_details::MetaDetails,
         player::Player,
         streaming_server::StreamingServer,
     },
-    types::{addon::Descriptor, api::LinkAuthKey, resource::MetaItemPreview},
+    types::{addon::Descriptor, resource::MetaItemPreview},
 };
 
 use core_env::DesktopEnv;
@@ -25,8 +23,6 @@ use core_env::DesktopEnv;
 #[model(DesktopEnv)]
 pub struct AppModel {
     pub ctx: Ctx,
-    pub auth_link: Link<LinkAuthKey>,
-    pub data_export: DataExport,
     pub continue_watching_preview: ContinueWatchingPreview,
     pub board: CatalogsWithExtra,
     pub discover: CatalogWithFilters<MetaItemPreview>,

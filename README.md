@@ -23,7 +23,7 @@
 
 **SENZO** is an independent, native media center built around content discovery, flexible playback, and a personal media library. It brings catalogs, community add-ons, provider plugins, media sources, local files, downloads, and playback tools together across desktop and Android.
 
-The desktop app is written in **Rust** with a **Slint** interface. The Android app is written in **Kotlin** with **Jetpack Compose**. Both clients use the same Stremio-compatible add-on ecosystem; signing in with the same Stremio account brings that account's add-on collection to either app.
+The desktop app is written in **Rust** with a **Slint** interface. The Android app is written in **Kotlin** with **Jetpack Compose**. Both clients use the same Stremio-compatible add-on ecosystem and the same SENZO account, so your library, watch progress, add-ons and settings follow you between them.
 
 > SENZO is actively developed. Features and platform support can change between development builds. See the [changelog](CHANGELOG.md) for current changes.
 
@@ -39,7 +39,7 @@ The desktop app is written in **Rust** with a **Slint** interface. The Android a
 | **Best for** | Full media-center setup, local library, downloads, themes, and advanced playback | Watching and browsing on a phone or tablet |
 | **Library source** | Stremio add-ons, Plugins, local folders, and torrent files | Stremio add-ons, Plugins, and torrent or HTTP streams |
 
-Both clients support guest use. Signing in with a Stremio account is optional; when you do sign in, the add-ons installed on that account are available in the app.
+Both clients support guest use. A SENZO account is optional; when you sign in, your library, resume points, add-ons, plugin settings and installed add-ons sync through SENZO's Supabase project.
 
 ---
 
@@ -107,9 +107,9 @@ If the portable binary reports missing libraries, install the matching package i
 On the welcome screen you can:
 
 - **Continue without signing in** to use a local guest profile.
-- **Sign in with Stremio** if you want the add-ons from that account to appear automatically.
+- **Sign in or create a SENZO account** to sync your library, resume points, add-ons and settings across devices.
 
-You can change this later in **Settings**. No separate SENZO cloud account is required.
+You can change this later in **Settings**. Guest data stays on the device until you sign in.
 
 #### 4. Install add-ons for something to watch
 
@@ -157,7 +157,7 @@ SENZO is distributed directly through GitHub Releases and is not currently on Go
 #### 3. Sign in or continue as a guest
 
 - **Continue without an account** starts with the official guest add-ons.
-- **Sign in** with the same Stremio account you use on desktop to load that account's add-on collection.
+- **Sign in** with the same SENZO account you use on desktop to load your library, resume points and add-ons.
 
 #### 4. Add catalogs and play
 
@@ -191,7 +191,7 @@ For playback bugs, include the platform, SENZO version, source type, and a playe
 ### Shared by desktop and Android
 
 - Stremio-compatible catalogs, metadata, and add-ons.
-- Guest mode with official add-ons, or optional Stremio account sign-in.
+- Guest mode with official add-ons, or optional SENZO account sync.
 - Provider plugins from Nuvio-compatible repositories, with per-provider controls.
 - Search, details, seasons, episodes, and ranked stream selection.
 - HTTP and torrent playback where the source supports it.
@@ -224,7 +224,7 @@ Feature availability depends on the installed add-on, provider, source, network,
 **You can use SENZO without signing in.** Choose **Continue without signing in** on desktop or **Continue without an account** on Android.
 
 - **Guest mode:** uses a local profile and locally stored application data. The Android guest profile starts with the official add-ons.
-- **Optional Stremio sign-in:** connects the Stremio account you already use. Account data and add-on synchronization are handled through Stremio's services.
+- **Optional SENZO sign-in:** creates or connects a SENZO account. Sign-in, account storage and cross-device sync are handled by SENZO's Supabase project; Stremio only supplies add-on manifests and resources.
 - **Add-on choice stays yours:** add-ons are managed by the user. SENZO does not bundle or silently enable Torrentio.
 - **Local application data:** desktop settings, logs, caches, and library data stay in the operating system's local application-data area under SENZO. Android data stays in the app's private storage.
 

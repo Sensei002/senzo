@@ -202,7 +202,8 @@ impl CommunityAddonClient {
         let page_number = filters.page;
         let started = std::time::Instant::now();
         let filters = filters.clone();
-        let result = self.cache
+        let result = self
+            .cache
             .try_get_with(cache_key, async move {
                 let request_started = std::time::Instant::now();
                 tracing::info!(
@@ -213,18 +214,13 @@ impl CommunityAddonClient {
                     page = page_number,
                     "Add-on directory request started"
                 );
-                let response = self
-                    .client
-                    .get(endpoint)
-                    .send()
-                    .await
-                    .map_err(|error| {
-                        tracing::error!(
-                            error = %error.without_url(),
-                            "Add-on directory request failed"
-                        );
-                        CommunityAddonError::Unavailable
-                    })?;
+                let response = self.client.get(endpoint).send().await.map_err(|error| {
+                    tracing::error!(
+                        error = %error.without_url(),
+                        "Add-on directory request failed"
+                    );
+                    CommunityAddonError::Unavailable
+                })?;
                 let status = response.status();
                 tracing::info!(
                     %status,
@@ -620,9 +616,7 @@ async fn fetch_and_project(
                 };
                 let installed = installed_items
                     .iter()
-                    .map(|item| {
-                        crate::models::addons::addon_identity(item.transport_url.as_str())
-                    })
+                    .map(|item| crate::models::addons::addon_identity(item.transport_url.as_str()))
                     .collect::<std::collections::HashSet<_>>();
                 let installed_hosts = installed_items
                     .iter()
@@ -631,9 +625,9 @@ async fn fetch_and_project(
                     .collect::<std::collections::HashSet<_>>();
                 items.extend(page.addons.iter().cloned().map(|addon| {
                     let host = crate::models::addons::addon_host(addon.manifest_url.as_str());
-                    let is_installed = installed.contains(
-                        &crate::models::addons::addon_identity(addon.manifest_url.as_str()),
-                    ) || (!host.is_empty() && installed_hosts.contains(&host));
+                    let is_installed = installed.contains(&crate::models::addons::addon_identity(
+                        addon.manifest_url.as_str(),
+                    )) || (!host.is_empty() && installed_hosts.contains(&host));
                     project_community_addon(addon, is_installed, &ui_weak)
                 }));
                 ui.set_addons_community_list(slint::ModelRc::new(slint::VecModel::from(items)));

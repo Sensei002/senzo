@@ -255,13 +255,12 @@ export component SettingsPage inherits Rectangle {
     in property <IconData> refresh-icon;
     in property <IconData> folder-icon;
     in property <string> user-email: "";
-    in property <string> user-id: "";
+    in property <string> account-url: "";
     in property <image> user-avatar;
     in property <image> anonymous-avatar;
     in property <image> default-avatar;
     in property <bool> has-avatar: false;
     in property <bool> authenticated: false;
-    in property <bool> trakt-authenticated: false;
     in-out property <color> subtitles-text-color: #ffffffff;
     in-out property <color> subtitles-background-color: #00000000;
     in-out property <color> subtitles-outline-color: #000000ff;
@@ -306,6 +305,7 @@ export component SettingsPage inherits Rectangle {
     callback change-hardware-acceleration(bool);
     callback change-thumbnail-previews(bool);
     callback clear-search-history;
+    callback request-password-reset(string);
     callback shutdown-server;
     callback change-seeding-enabled(bool);
     callback change-dht-enabled(bool);
@@ -336,7 +336,6 @@ export component SettingsPage inherits Rectangle {
     callback change-pause-on-minimize(bool);
     callback change-quit-on-close(bool);
     callback logout;
-    callback toggle-trakt;
     callback change-subtitles-text-color(color);
     callback change-subtitles-background-color(color);
     callback change-subtitles-outline-color(color);
@@ -670,11 +669,7 @@ export component SettingsPage inherits Rectangle {
                                         ? @tr("LOG_OUT" => "Log out")
                                         : @tr("LOG_IN_SIGN_UP" => "Log in / Sign up");
                                     clicked => {
-                                        if (root.authenticated) {
-                                            root.logout();
-                                        } else {
-                                            root.open-external-url("https://web.stremio.com/#/intro");
-                                        }
+                                        root.logout();
                                     }
                                 }
                             }
@@ -691,21 +686,6 @@ export component SettingsPage inherits Rectangle {
                             toggled => { root.change-discord-rpc-enabled(self.checked); }
                         }
                     }
-                    SettingsOption {
-                        unit: root.unit;
-                        label: @tr("SETTINGS_TRAKT" => "Trakt Scrobbling");
-                        PillButton {
-                            width: 16 * root.unit;
-                            unit: root.unit;
-                            label: root.trakt-authenticated
-                                ? @tr("LOG_OUT" => "Log out")
-                                : @tr("SETTINGS_TRAKT_AUTHENTICATE" => "Authenticate");
-                            outlined: true;
-                            enabled: root.authenticated;
-                            clicked => { root.toggle-trakt(); }
-                        }
-                    }
-
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Application updates") + " · v" + root.application-version;
@@ -734,29 +714,6 @@ export component SettingsPage inherits Rectangle {
 
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_DATA_EXPORT" => "Export user data");
-                        description: root.export-state == 1
-                            ? @tr("Sign in to export your data.")
-                            : (root.export-state == 2
-                                ? @tr("Preparing export…")
-                                : (root.export-state == 3
-                                    ? @tr("Export opened in your browser.")
-                                    : (root.export-state == 4
-                                        ? @tr("Export ready: {}", root.export-detail)
-                                        : (root.export-state == 5
-                                            ? @tr("Export failed: {}", root.export-detail)
-                                            : @tr("Download a backup of your library and settings.")))));
-                        PillButton {
-                            width: 16 * root.unit;
-                            unit: root.unit;
-                            label: root.export-loading ? @tr("Preparing…") : @tr("Export");
-                            outlined: true;
-                            enabled: !root.export-loading;
-                            clicked => { root.export-data(); }
-                        }
-                    }
-                    SettingsOption {
-                        unit: root.unit;
                         label: @tr("STREMIO_TV_SEARCH_HISTORY_CLEAR" => "Clear Search History");
                         description: @tr("Delete all recent search queries stored locally.");
                         PillButton {
@@ -768,31 +725,20 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    SettingsLink {
-                        unit: root.unit;
-                        label: @tr("SETTINGS_REQ_EXPORT" => "Request data export");
-                        clicked => { root.export-data(); }
-                    }
                     if (root.authenticated) : SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBSCRIBE_CALENDAR" => "Subscribe to calendar");
-                        clicked => {
-                            root.open-external-url("https://www.strem.io/calendar/" + root.user-id + ".ics");
-                        }
+                        label: @tr("SETTINGS_MANAGE_ACCOUNT" => "Manage SENZO account");
+                        clicked => { root.open-external-url(root.account-url + "/account"); }
                     }
                     if (root.authenticated) : SettingsLink {
                         unit: root.unit;
                         label: @tr("SETTINGS_CHANGE_PASSWORD" => "Change password");
-                        clicked => {
-                            root.open-external-url("https://www.strem.io/reset-password/" + root.user-email);
-                        }
+                        clicked => { root.request-password-reset(root.user-email); }
                     }
                     SettingsLink {
                         unit: root.unit;
                         label: @tr("SETTINGS_SUPPORT" => "Contact support");
-                        // Kept visible for layout parity with the original
-                        // Stremio surface; this SENZO build has no support desk.
-                        clicked => { }
+                        clicked => { root.open-external-url(root.account-url + "/support"); }
                     }
                     SettingsLink {
                         unit: root.unit;
@@ -802,17 +748,17 @@ export component SettingsPage inherits Rectangle {
                     SettingsLink {
                         unit: root.unit;
                         label: @tr("TERMS_OF_SERVICE" => "Terms of Service");
-                        clicked => { }
+                        clicked => { root.open-external-url(root.account-url + "/terms"); }
                     }
                     SettingsLink {
                         unit: root.unit;
                         label: @tr("PRIVACY_POLICY" => "Privacy Policy");
-                        clicked => { }
+                        clicked => { root.open-external-url(root.account-url + "/privacy"); }
                     }
-                    SettingsLink {
+                    if (root.authenticated) : SettingsLink {
                         unit: root.unit;
                         label: @tr("SETTINGS_ACC_DELETE" => "Request account deletion");
-                        clicked => { root.open-external-url("https://stremio.zendesk.com/hc/en-us/articles/360021428911-How-to-delete-my-account"); }
+                        clicked => { root.open-external-url(root.account-url + "/account/delete"); }
                     }
                 }
 

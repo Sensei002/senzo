@@ -4,31 +4,8 @@ use slint::{
     ComponentHandle,
     winit_030::{EventResult, winit},
 };
-use std::{
-    cell::Cell,
-    sync::Arc,
-    time::{Duration, Instant},
-};
-use stremio_core::runtime::{
-    Runtime, RuntimeAction,
-    msg::{Action, ActionCtx},
-};
-
-const FOCUS_SYNC_DEBOUNCE: Duration = Duration::from_secs(2);
-
-fn dispatch_focus_sync(runtime: &Runtime<DesktopEnv, AppModel>) {
-    for action in [
-        ActionCtx::PullAddonsFromAPI,
-        ActionCtx::PullUserFromAPI { token: None },
-        ActionCtx::SyncLibraryWithAPI,
-        ActionCtx::PullNotifications,
-    ] {
-        runtime.dispatch(RuntimeAction {
-            field: Some(AppModelField::Ctx),
-            action: Action::Ctx(action),
-        });
-    }
-}
+use std::{cell::Cell, sync::Arc};
+use stremio_core::runtime::Runtime;
 
 fn is_torrent(path: &std::path::Path) -> bool {
     path.extension()
@@ -41,7 +18,6 @@ pub fn install(
     runtime: Arc<Runtime<DesktopEnv, AppModel>>,
     navigation: NavigationController,
 ) {
-    let last_focus_sync = Cell::new(Instant::now());
     let focused = Cell::new(true);
     let occluded = Cell::new(false);
     let ui_weak = ui.as_weak();
@@ -51,10 +27,6 @@ pub fn install(
                 focused.set(*is_focused);
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_window_active(focused.get() && !occluded.get());
-                }
-                if *is_focused && last_focus_sync.get().elapsed() >= FOCUS_SYNC_DEBOUNCE {
-                    last_focus_sync.set(Instant::now());
-                    dispatch_focus_sync(&runtime);
                 }
             }
             winit::event::WindowEvent::Occluded(is_occluded) => {

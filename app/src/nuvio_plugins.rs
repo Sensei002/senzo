@@ -374,7 +374,11 @@ fn provider_matches_query(provider: &PluginProvider, query: &str) -> bool {
         haystack.push_str(part);
         haystack.push(' ');
     }
-    for part in provider.supported_types.iter().chain(provider.languages.iter()) {
+    for part in provider
+        .supported_types
+        .iter()
+        .chain(provider.languages.iter())
+    {
         haystack.push_str(part);
         haystack.push(' ');
     }
@@ -396,7 +400,6 @@ fn manifest_fallback_name(manifest_url: &str) -> String {
 fn default_settings() -> String {
     "{}".to_owned()
 }
-
 
 #[derive(Clone)]
 pub struct NuvioPlugins {
@@ -753,7 +756,10 @@ impl NuvioPlugins {
         ui.set_plugins_installing(busy.install);
         ui.set_plugins_refreshing_all(busy.refresh_all);
         ui.set_plugins_repository_filters(slint::ModelRc::new(slint::VecModel::from(
-            repository_options.into_iter().map(Into::into).collect::<Vec<slint::SharedString>>(),
+            repository_options
+                .into_iter()
+                .map(Into::into)
+                .collect::<Vec<slint::SharedString>>(),
         )));
         ui.set_plugins_repository_filter(
             if selected_repository.is_empty() {
@@ -987,14 +993,17 @@ impl NuvioPlugins {
     }
 
     fn update_provider_settings(&self, key: &str, settings: &str) {
-        if !serde_json::from_str::<serde_json::Value>(settings)
-            .is_ok_and(|value| value.is_object())
+        if !serde_json::from_str::<serde_json::Value>(settings).is_ok_and(|value| value.is_object())
         {
             self.set_message("Provider settings must be a JSON object.", true);
             return;
         }
         let mut config = self.config();
-        let Some(provider) = config.providers.iter_mut().find(|provider| provider.key == key) else {
+        let Some(provider) = config
+            .providers
+            .iter_mut()
+            .find(|provider| provider.key == key)
+        else {
             return;
         };
         provider.settings = settings.to_owned();
@@ -1349,7 +1358,10 @@ impl NuvioPlugins {
         if cache.len() >= 64 {
             cache.clear();
         }
-        cache.insert(provider.source_url.clone(), (Instant::now(), script.clone()));
+        cache.insert(
+            provider.source_url.clone(),
+            (Instant::now(), script.clone()),
+        );
         Ok(script)
     }
 
@@ -1379,7 +1391,8 @@ impl NuvioPlugins {
         // If the user configured the TMDB metadata integration, use it first:
         // it resolves IMDb ids without sending the title through search.
         if let Ok(profile_id) = crate::profiles::active_profile_id().await
-            && let Ok(providers) = crate::integrations::enabled_metadata_providers(profile_id.as_str()).await
+            && let Ok(providers) =
+                crate::integrations::enabled_metadata_providers(profile_id.as_str()).await
         {
             for provider in providers {
                 if provider.kind() != media_integrations::ProviderKind::Tmdb {
@@ -1395,7 +1408,11 @@ impl NuvioPlugins {
             }
         }
 
-        let gateway_type = if query.media_type == "tv" { "tv" } else { "movie" };
+        let gateway_type = if query.media_type == "tv" {
+            "tv"
+        } else {
+            "movie"
+        };
         let mut url = Url::parse("https://senzo-api.vercel.app/api/tmdb/search")
             .map_err(|_| "The metadata gateway URL is invalid.".to_owned())?;
         url.query_pairs_mut()
@@ -1413,9 +1430,13 @@ impl NuvioPlugins {
             .iter()
             .find(|result| {
                 let date = if gateway_type == "tv" {
-                    result.get("first_air_date").and_then(serde_json::Value::as_str)
+                    result
+                        .get("first_air_date")
+                        .and_then(serde_json::Value::as_str)
                 } else {
-                    result.get("release_date").and_then(serde_json::Value::as_str)
+                    result
+                        .get("release_date")
+                        .and_then(serde_json::Value::as_str)
                 };
                 year.is_some_and(|year| date.is_some_and(|date| date.starts_with(year)))
             })
@@ -1450,46 +1471,46 @@ impl NuvioPlugins {
     ) {
         let providers = self.enabled_providers(&query.media_type);
         if providers.is_empty() {
-            self.set_message("No enabled plugin providers support this media type.", false);
+            self.set_message(
+                "No enabled plugin providers support this media type.",
+                false,
+            );
             return;
         }
         self.begin_source_query();
         let _activity = SourceQueryActivity(self.clone());
         self.set_message("Resolving metadata for plugin providers…", false);
-        let tmdb_id = match tokio::time::timeout(
-            Duration::from_secs(15),
-            self.resolve_tmdb_id(&query),
-        )
-        .await
-        {
-            Ok(Ok(id)) => id,
-            Ok(Err(error)) => {
-                for provider in &providers {
-                    self.set_status(&provider.key, "No TMDB id", true);
+        let tmdb_id =
+            match tokio::time::timeout(Duration::from_secs(15), self.resolve_tmdb_id(&query)).await
+            {
+                Ok(Ok(id)) => id,
+                Ok(Err(error)) => {
+                    for provider in &providers {
+                        self.set_status(&provider.key, "No TMDB id", true);
+                    }
+                    // Name the failing stage: "plugin failed" was unhelpful when
+                    // the real cause was the shared metadata lookup.
+                    let message = if error.starts_with("No TMDB match") {
+                        error
+                    } else {
+                        format!("Metadata lookup failed: {error}")
+                    };
+                    self.set_message(&message, true);
+                    self.project();
+                    return;
                 }
-                // Name the failing stage: "plugin failed" was unhelpful when
-                // the real cause was the shared metadata lookup.
-                let message = if error.starts_with("No TMDB match") {
-                    error
-                } else {
-                    format!("Metadata lookup failed: {error}")
-                };
-                self.set_message(&message, true);
-                self.project();
-                return;
-            }
-            Err(_) => {
-                for provider in &providers {
-                    self.set_status(&provider.key, "Metadata timed out", true);
+                Err(_) => {
+                    for provider in &providers {
+                        self.set_status(&provider.key, "Metadata timed out", true);
+                    }
+                    self.set_message(
+                        "Metadata lookup timed out. Check this device's connection, then retry.",
+                        true,
+                    );
+                    self.project();
+                    return;
                 }
-                self.set_message(
-                    "Metadata lookup timed out. Check this device's connection, then retry.",
-                    true,
-                );
-                self.project();
-                return;
-            }
-        };
+            };
         if self.inner.generation.load(Ordering::Acquire) != generation {
             return;
         }
@@ -1511,7 +1532,10 @@ impl NuvioPlugins {
         if let Some(streams) = cached {
             let count = streams.len();
             self.apply_plugin_results(generation, streams, query.video_id.clone());
-            self.set_message(&format!("Plugin search complete: {count} cached source(s)"), false);
+            self.set_message(
+                &format!("Plugin search complete: {count} cached source(s)"),
+                false,
+            );
             return;
         }
 
@@ -1684,7 +1708,6 @@ fn truncate_message(value: &str, limit: usize) -> String {
     output
 }
 
-
 pub fn setup(
     ui: &MainWindow,
     config: &PluginsConfig,
@@ -1791,10 +1814,7 @@ pub fn setup(
             }
             let total = repositories.len();
             manager.update_busy(|busy| busy.refresh_all = true);
-            manager.set_message(
-                &format!("Refreshing {total} plugin repositories…"),
-                false,
-            );
+            manager.set_message(&format!("Refreshing {total} plugin repositories…"), false);
             manager.project();
             tokio::spawn(async move {
                 // Refreshing repositories one by one turned "Refresh all" into
@@ -1804,17 +1824,12 @@ pub fn setup(
                     .for_each_concurrent(REFRESH_CONCURRENCY, |repository| {
                         let manager = manager.clone();
                         async move {
-                            manager
-                                .refresh_repository(&repository.manifest_url)
-                                .await;
+                            manager.refresh_repository(&repository.manifest_url).await;
                         }
                     })
                     .await;
                 manager.update_busy(|busy| busy.refresh_all = false);
-                manager.set_message(
-                    &format!("Refreshed {total} plugin repositories."),
-                    false,
-                );
+                manager.set_message(&format!("Refreshed {total} plugin repositories."), false);
             });
         }
     });
@@ -1920,11 +1935,17 @@ struct FetchFailure {
 
 impl FetchFailure {
     fn permanent(message: impl Into<String>) -> Self {
-        Self { message: message.into(), retryable: false }
+        Self {
+            message: message.into(),
+            retryable: false,
+        }
     }
 
     fn transient(message: impl Into<String>) -> Self {
-        Self { message: message.into(), retryable: true }
+        Self {
+            message: message.into(),
+            retryable: true,
+        }
     }
 }
 
@@ -1959,10 +1980,7 @@ fn github_mirror(url: &Url) -> Option<Url> {
         return None;
     }
     let rest = segments[3..].join("/");
-    let path = format!(
-        "gh/{}/{}@{}/{rest}",
-        segments[0], segments[1], segments[2]
-    );
+    let path = format!("gh/{}/{}@{}/{rest}", segments[0], segments[1], segments[2]);
     let mut mirror = Url::parse(&format!("https://cdn.jsdelivr.net/{path}")).ok()?;
     mirror.set_query(url.query());
     Some(mirror)
@@ -2010,39 +2028,34 @@ async fn fetch_text_once(parsed: Url, limit: usize) -> Result<String, FetchFailu
         Ok(client) => client,
         Err(message) => return Err(FetchFailure::permanent(message)),
     };
-    let response = client
-        .get(parsed)
-        .send()
-        .await
-        .map_err(|error| {
-            let message = if error.is_timeout() {
-                "Plugin request timed out.".to_owned()
-            } else if error.is_connect() {
-                format!("Could not reach the plugin server: {error}")
-            } else {
-                format!("Plugin request failed: {error}")
-            };
-            if error.is_timeout() || error.is_connect() || error.is_request() || error.is_body() {
-                FetchFailure::transient(message)
-            } else {
-                FetchFailure::permanent(message)
-            }
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        let message = format!("Plugin server returned HTTP {status}.");
-        return Err(if status.is_server_error()
-            || status == reqwest::StatusCode::TOO_MANY_REQUESTS
-        {
+    let response = client.get(parsed).send().await.map_err(|error| {
+        let message = if error.is_timeout() {
+            "Plugin request timed out.".to_owned()
+        } else if error.is_connect() {
+            format!("Could not reach the plugin server: {error}")
+        } else {
+            format!("Plugin request failed: {error}")
+        };
+        if error.is_timeout() || error.is_connect() || error.is_request() || error.is_body() {
             FetchFailure::transient(message)
         } else {
             FetchFailure::permanent(message)
-        });
+        }
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        let message = format!("Plugin server returned HTTP {status}.");
+        return Err(
+            if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                FetchFailure::transient(message)
+            } else {
+                FetchFailure::permanent(message)
+            },
+        );
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| FetchFailure::transient(format!("Could not read plugin response: {error}")))?;
+    let bytes = response.bytes().await.map_err(|error| {
+        FetchFailure::transient(format!("Could not read plugin response: {error}"))
+    })?;
     if bytes.len() > limit {
         return Err(FetchFailure::permanent(
             "Plugin response is larger than the allowed limit.",
@@ -2223,7 +2236,10 @@ mod tests {
         assert_eq!(scraper.version, "11");
         assert_eq!(scraper.filename, "https://example.com/builds/Movie.cs3");
         assert_eq!(scraper.supported_types, vec!["movie", "tv"]);
-        assert_eq!(scraper.logo.as_deref(), Some("https://example.com/icon.png"));
+        assert_eq!(
+            scraper.logo.as_deref(),
+            Some("https://example.com/icon.png")
+        );
         assert_eq!(scraper.content_language, Some(vec!["hi".to_owned()]));
         assert!(scraper.enabled);
     }
@@ -2282,10 +2298,16 @@ mod tests {
             },
         ];
         let labels = repository_filter_labels(&repositories);
-        assert_eq!(labels[0], ("Community".to_owned(), repositories[0].manifest_url.clone()));
+        assert_eq!(
+            labels[0],
+            ("Community".to_owned(), repositories[0].manifest_url.clone())
+        );
         assert_eq!(
             labels[1],
-            ("Community (2)".to_owned(), repositories[1].manifest_url.clone())
+            (
+                "Community (2)".to_owned(),
+                repositories[1].manifest_url.clone()
+            )
         );
         assert_eq!(labels[2].0, "repo.json");
     }

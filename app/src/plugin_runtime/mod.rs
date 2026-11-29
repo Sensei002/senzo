@@ -71,8 +71,7 @@ impl PluginStream {
 
 fn has_media_extension(value: &str) -> bool {
     [
-        ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".m3u8", ".mpd",
-        ".flv", ".wmv",
+        ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".m3u8", ".mpd", ".flv", ".wmv",
     ]
     .iter()
     .any(|extension| value.contains(extension))
@@ -129,21 +128,21 @@ mod tests {
     #[test]
     fn only_playable_http_and_torrent_results_are_kept() {
         assert!(stream(Some("https://example.com/movie.mkv"), None).is_playable());
-        assert!(stream(
-            Some("https://example.com/download?filename=movie.mp4"),
-            None
-        )
-        .is_playable());
-        assert!(stream(
-            Some("https://bucket.r2.cloudflarestorage.com/hub/abc"),
-            None
-        )
-        .is_playable());
-        assert!(stream(
-            None,
-            Some("0123456789abcdef0123456789abcdef01234567")
-        )
-        .is_playable());
+        assert!(
+            stream(
+                Some("https://example.com/download?filename=movie.mp4"),
+                None
+            )
+            .is_playable()
+        );
+        assert!(
+            stream(
+                Some("https://bucket.r2.cloudflarestorage.com/hub/abc"),
+                None
+            )
+            .is_playable()
+        );
+        assert!(stream(None, Some("0123456789abcdef0123456789abcdef01234567")).is_playable());
         assert!(!stream(Some("https://pixel.hubcloud.mov/?id=abc"), None).is_playable());
         assert!(!stream(Some("https://example.com/download-page"), None).is_playable());
     }

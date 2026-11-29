@@ -123,6 +123,7 @@ private fun SenzoApp(viewModel: MainViewModel = viewModel()) {
             signingIn = state.signingIn,
             message = state.message,
             onSignIn = viewModel::signIn,
+            onSignUp = viewModel::signUp,
             onGuest = viewModel::continueAsGuest,
         )
 

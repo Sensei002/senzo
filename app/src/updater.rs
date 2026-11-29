@@ -556,7 +556,10 @@ fn clean_release_notes(body: &str) -> String {
     for raw in body.lines() {
         let line = raw.trim();
         let heading = line.trim_start_matches('#').trim();
-        let level = line.chars().take_while(|character| *character == '#').count();
+        let level = line
+            .chars()
+            .take_while(|character| *character == '#')
+            .count();
 
         // A release body documents its downloads before the changelog. Start
         // at the notes heading so the dialog never renders that table.
@@ -583,7 +586,9 @@ fn clean_release_notes(body: &str) -> String {
             || line.starts_with("![")
             || line.starts_with("***")
             || line.starts_with("___")
-            || line.chars().all(|character| matches!(character, '-' | '*' | '_' | ' '))
+            || line
+                .chars()
+                .all(|character| matches!(character, '-' | '*' | '_' | ' '))
             || line.to_ascii_lowercase().starts_with("**full changelog**")
             || line.to_ascii_lowercase().starts_with("full changelog")
             || line.to_ascii_lowercase().starts_with("**full comparison**")
@@ -639,14 +644,20 @@ fn clean_markdown_line(line: &str) -> String {
     {
         let reference = &text[open + 2..text.len() - 1];
         if !reference.is_empty()
-            && reference.chars().all(|character| character.is_ascii_hexdigit())
+            && reference
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
         {
             text.truncate(open);
         }
     }
 
     let bullet = text.starts_with("- ") || text.starts_with("* ") || text.starts_with("+ ");
-    let mut text = if bullet { format!("- {}", text[2..].trim()) } else { text };
+    let mut text = if bullet {
+        format!("- {}", text[2..].trim())
+    } else {
+        text
+    };
     while text.contains("  ") {
         text = text.replace("  ", " ");
     }
@@ -822,7 +833,10 @@ mod tests {
             "**Fixes and reliability**\n\n- Fixed search stalling\n- Removed fragile timer fades"
         );
         assert!(!notes.contains('|'), "tables must not reach the dialog");
-        assert!(!notes.contains("https://"), "links must not reach the dialog");
+        assert!(
+            !notes.contains("https://"),
+            "links must not reach the dialog"
+        );
     }
 
     #[test]
@@ -836,9 +850,7 @@ mod tests {
     #[test]
     fn installer_handoff_preserves_the_staged_path() {
         let (request, launcher) = installer_handoff();
-        request
-            .queue(PathBuf::from("senzo-installer.exe"))
-            .unwrap();
+        request.queue(PathBuf::from("senzo-installer.exe")).unwrap();
 
         assert_eq!(
             launcher.take_pending(),

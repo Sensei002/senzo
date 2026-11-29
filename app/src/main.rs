@@ -59,18 +59,19 @@ pub mod metadata_enrichment;
 mod models;
 mod mpv_integration;
 pub mod network_tools;
-mod plugin_runtime;
 pub mod nuvio_plugins;
 mod paths;
 mod performance;
 mod playback;
 mod player_features;
+mod plugin_runtime;
 #[cfg(feature = "plugins")]
 mod plugins;
 pub mod profiles;
 pub mod ratings;
 pub mod runtime_host;
 pub mod secure_settings;
+pub mod senzo_account;
 mod shaders;
 mod shortcuts;
 mod single_instance;
@@ -206,6 +207,7 @@ async fn run_app(
     // Set initial configuration parameters
     let navigation = NavigationController::new(initial_config.active_tab);
     navigation.project(&ui);
+    ui.set_account_web_url(senzo_account::web_url().into());
     ui.set_settings_application_version(env!("CARGO_PKG_VERSION").into());
     ui.set_settings_build_version(env!("SENZO_BUILD_VERSION").into());
     ui.set_settings_shell_version(env!("CARGO_PKG_VERSION").into());
@@ -400,6 +402,7 @@ async fn finish_startup(
     core_env::install_credential_store(credential_store.clone());
     secure_settings::install(credential_store.clone());
     integrations::install(credential_store.clone());
+    senzo_account::install(credential_store.clone());
     let download_manager = Arc::new(downloads::DownloadManager::new(credential_store, 2));
     let active_profile_id = profiles::active_profile_id()
         .await
@@ -408,10 +411,55 @@ async fn finish_startup(
         .await
         .context("could not load local profiles")?;
     let active_profile_id = select_startup_profile(&ui, local_profiles, active_profile_id).await?;
+    let (_active_profile_name, active_profile_key) = profiles::list_profiles()
+        .await
+        .ok()
+        .and_then(|profiles| {
+            profiles
+                .into_iter()
+                .find(|profile| profile.id == active_profile_id)
+                .map(|profile| {
+                    // The owner profile is the account-wide snapshot shared with
+                    // clients that have no local profile picker (Android). Other
+                    // local profiles stay separate by name.
+                    let key = if profile.role == profiles::ProfileRole::Owner {
+                        "default".to_owned()
+                    } else {
+                        profile.name.clone()
+                    };
+                    (profile.name, key)
+                })
+        })
+        .unwrap_or_else(|| ("Owner".to_owned(), "default".to_owned()));
     core_env::set_active_profile_scope(active_profile_id.as_str());
+    senzo_account::set_profile_key(&active_profile_key);
     watch_progress::initialize(active_profile_id.as_str());
     config::init_config().await;
     let mut config = config::load_config();
+
+    // Restore the SENZO session before the core runtime starts. This is a local
+    // vault read in the common case; the short timeout keeps a slow network
+    // refresh from holding the loading screen hostage.
+    let account_user = if senzo_account::is_configured() {
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            senzo_account::restore_session(),
+        )
+        .await
+        {
+            Ok(user) => user,
+            Err(_) => {
+                tracing::warn!("SENZO session restore timed out; continuing locally");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let cloud_task = account_user
+        .as_ref()
+        .map(|_| tokio::spawn(senzo_account::cloud_check()));
+
     download_manager.set_bandwidth_limit(
         (config.download_bandwidth_limit_bps > 0).then_some(config.download_bandwidth_limit_bps),
     );
@@ -497,6 +545,55 @@ async fn finish_startup(
     let mut startup_storage = storage_task
         .await
         .map_err(|error| anyhow::anyhow!("storage startup task failed: {error}"))?;
+
+    if let Some(cloud_task) = cloud_task {
+        let cloud_result =
+            match tokio::time::timeout(std::time::Duration::from_secs(5), cloud_task).await {
+                Ok(Ok(result)) => Some(result),
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "SENZO cloud startup task failed");
+                    None
+                }
+                Err(_) => {
+                    tracing::warn!("SENZO cloud startup check timed out; local writes are paused");
+                    None
+                }
+            };
+        if let Some(Ok((cloud, apply_cloud))) = cloud_result
+            && apply_cloud
+            && let Some(cloud) = cloud
+        {
+            if let Err(error) = senzo_account::apply_cloud_to_local(
+                &cloud.state,
+                &mut startup_storage.profile,
+                &mut startup_storage.library,
+                &mut config,
+            )
+            .await
+            {
+                tracing::warn!(%error, "could not apply the SENZO cloud snapshot");
+            } else {
+                senzo_account::mark_cloud_applied(cloud.updated_at, &cloud.state).await;
+                tracing::info!(
+                    library_items = startup_storage.library.items.len(),
+                    "applied SENZO cloud snapshot at startup"
+                );
+            }
+        }
+    }
+
+    // Stremio account sessions are no longer used. Clear a legacy auth key
+    // from the stored profile before the core runtime starts so it never
+    // attempts a Stremio login; the library and add-ons stay intact.
+    if startup_storage.profile.auth.take().is_some() || startup_storage.profile.addons_locked {
+        startup_storage.profile.addons_locked = false;
+        if let Err(error) =
+            DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&startup_storage.profile)).await
+        {
+            tracing::warn!(%error, "could not clear the legacy Stremio session from the profile");
+        }
+    }
+
     let server_url = format!("http://{}", server_handle.http_addr());
     startup_storage.profile.settings.streaming_server_url = url::Url::parse(&server_url)?;
     ui.set_server_url(server_url.into());
@@ -534,8 +631,6 @@ async fn finish_startup(
             search_history,
             dismissed_events,
         ),
-        auth_link: Default::default(),
-        data_export: Default::default(),
         continue_watching_preview,
         board: CatalogsWithExtra::default(),
         discover,
@@ -568,13 +663,28 @@ async fn finish_startup(
     let (runtime, rx) = Runtime::<DesktopEnv, _>::new(model, all_effects, 1000);
     let runtime = Arc::new(runtime);
 
-    // A guest choice is local to SENZO. Restore it before the first auth
-    // projection so the sign-in page is not shown again on every launch.
-    if config.guest_mode {
-        models::auth::prepare_guest_profile(&runtime);
+    // The stored profile was sanitized before the runtime started; only the
+    // retired OS credential remains to be removed.
+    senzo_account::delete_legacy_credential(active_profile_id.as_str());
+    if let Some(user) = account_user.as_ref() {
+        crate::config::set_guest_mode(false);
+        ui.set_username(user.email.as_str().into());
+        ui.set_avatar_letter(
+            user.email
+                .chars()
+                .next()
+                .unwrap_or('U')
+                .to_uppercase()
+                .to_string()
+                .into(),
+        );
+        ui.set_has_avatar_image(false);
+    } else if config.guest_mode {
+        // A guest choice is local to SENZO and survives restarts.
         ui.set_username("Guest".into());
         ui.set_avatar_letter("G".into());
     }
+    senzo_account::start_sync(runtime.clone());
 
     {
         let ui_weak_refresh = ui_weak.clone();
@@ -687,7 +797,12 @@ async fn finish_startup(
         .as_ref()
         .map(mpv_integration::NativePlayback::bridge);
 
-    nuvio_plugins::setup(&ui, &config.plugins, runtime.clone(), playback_selections.clone());
+    nuvio_plugins::setup(
+        &ui,
+        &config.plugins,
+        runtime.clone(),
+        playback_selections.clone(),
+    );
 
     event_loop::start_event_loop(
         rx,
@@ -716,7 +831,6 @@ async fn finish_startup(
     local_library::setup(&ui, native_playback_bridge.clone(), navigation.clone());
     setup_live_profile_switch(
         &ui,
-        runtime.clone(),
         native_playback_bridge.clone(),
         playback_selections.clone(),
         navigation.clone(),
@@ -788,7 +902,6 @@ async fn finish_startup(
 
 fn setup_live_profile_switch(
     ui: &MainWindow,
-    runtime: Arc<Runtime<DesktopEnv, AppModel>>,
     playback: Option<mpv_integration::NativePlaybackBridge>,
     playback_selections: Arc<playback::PlaybackSelections>,
     navigation: NavigationController,
@@ -817,7 +930,6 @@ fn setup_live_profile_switch(
             }
             *pending = None;
         }
-        let runtime = runtime.clone();
         let playback = playback.clone();
         let playback_selections = playback_selections.clone();
         let navigation = navigation.clone();
@@ -839,10 +951,6 @@ fn setup_live_profile_switch(
                 if target.has_pin {
                     profiles::verify_pin(&target_id, &pin, &limiter).await?;
                 }
-                let target_core_profile = core_env::load_profile_scope(target_id.as_str())
-                    .await
-                    .map_err(|error| anyhow::anyhow!(error.to_string()))?
-                    .unwrap_or_default();
                 profiles::set_active_profile(&target_id).await?;
                 core_env::set_active_profile_scope(target_id.as_str());
                 watch_progress::initialize(target_id.as_str());
@@ -858,12 +966,17 @@ fn setup_live_profile_switch(
                 if let Err(error) = download_manager.pause_profile(previous_id.as_str()).await {
                     tracing::warn!(%error, "could not pause every previous-profile download");
                 }
-                let token = target_core_profile.auth_key().cloned();
-                Ok((previous_id, token, true))
+                let profile_key = if target.role == profiles::ProfileRole::Owner {
+                    "default".to_owned()
+                } else {
+                    target.name.clone()
+                };
+                senzo_account::set_profile_key(&profile_key);
+                Ok((previous_id, true))
             }
             .await;
             match result {
-                Ok((_previous_id, _token, false)) => {
+                Ok((_previous_id, false)) => {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui_weak.upgrade() {
                             ui.set_show_profile_picker(false);
@@ -875,11 +988,12 @@ fn setup_live_profile_switch(
                         }
                     });
                 }
-                Ok((_previous_id, token, true)) => {
+                Ok((_previous_id, true)) => {
+                    // The core runtime is bound to one local profile for its
+                    // whole lifetime. Restarting is the only way to swap every
+                    // profile-scoped store (library, add-ons, plugins, watch
+                    // progress) without leaking state between profiles.
                     let weak = ui_weak.clone();
-                    let runtime_for_ui = runtime.clone();
-                    let download_manager_for_ui = download_manager.clone();
-                    let target_id_for_ui = target_id.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = weak.upgrade() {
                             if let Some(playback) = playback.as_ref() {
@@ -888,53 +1002,26 @@ fn setup_live_profile_switch(
                             playback_selections.clear();
                             metadata_enrichment::clear();
                             ui.set_stream_links(Default::default());
-                            ui.set_detail_stream_providers(slint::ModelRc::new(
-                                slint::VecModel::from(vec!["All".into()]),
-                            ));
                             ui.set_show_profile_picker(false);
                             ui.set_profile_picker_error("".into());
                             ui.set_show_details(false);
                             ui.set_show_player(false);
-                            ui.set_search_query("".into());
-                            ui.set_detail_enrichment_id("".into());
-                            ui.set_detail_enrichment_summary("".into());
-                            ui.set_detail_enrichment_attribution_url("".into());
-                            ui.set_addons_community_adult_unlocked(false);
-                            ui.set_addons_community_owner_pin("".into());
-                            navigation
-                                .dispatch_and_project(&ui, NavigationIntent::SelectTab(Tab::Board));
-                            runtime_for_ui.dispatch(stremio_core::runtime::RuntimeAction {
-                                field: None,
-                                action: match token {
-                                    Some(token) => stremio_core::runtime::msg::Action::Ctx(
-                                        stremio_core::runtime::msg::ActionCtx::PullUserFromAPI {
-                                            token: Some(token),
-                                        },
-                                    ),
-                                    None => stremio_core::runtime::msg::Action::Ctx(
-                                        stremio_core::runtime::msg::ActionCtx::Logout,
-                                    ),
-                                },
-                            });
-                            callbacks::trigger_initial_load(&runtime_for_ui);
-                            let download_ui_weak = ui.as_weak();
-                            let integration_ui_weak = ui.as_weak();
-                            tokio::spawn(async move {
-                                let _ = download_manager_for_ui
-                                    .resume_profile(target_id_for_ui.as_str())
-                                    .await;
-                                downloads::project_active_profile(download_ui_weak).await;
-                                refresh_integration_projection(
-                                    integration_ui_weak.clone(),
-                                    &target_id_for_ui,
-                                    None,
-                                )
-                                .await;
-                                load_profile_customization_weak(
-                                    integration_ui_weak,
-                                    &target_id_for_ui,
-                                )
-                                .await;
+                            ui.set_loading(true);
+                            ui.set_error_message("Switching SENZO profile…".into());
+                        }
+                    });
+                    tokio::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                        if let Err(error) = senzo_account::relaunch() {
+                            let message = format!(
+                                "{error}. Close and reopen SENZO to finish switching profile."
+                            );
+                            let weak = ui_weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = weak.upgrade() {
+                                    ui.set_loading(false);
+                                    ui.set_error_message(message.into());
+                                }
                             });
                         }
                     });
@@ -2075,14 +2162,6 @@ fn sync_tab_from_model(
             let snapshot = runtime.model().ok().map(|model| {
                 (
                     model.ctx.profile.settings.clone(),
-                    model
-                        .ctx
-                        .profile
-                        .auth
-                        .as_ref()
-                        .map(|auth| auth.user.id.0.clone())
-                        .unwrap_or_default(),
-                    model.ctx.profile.has_trakt::<DesktopEnv>(),
                     model.ctx.streaming_server_urls.clone(),
                     match &model.streaming_server.settings {
                         stremio_core::models::common::Loadable::Ready(settings) => {
@@ -2092,15 +2171,8 @@ fn sync_tab_from_model(
                     },
                 )
             });
-            if let Some((settings, user_id, trakt, server_urls, streaming_settings)) = snapshot {
-                models::settings::sync(
-                    ui,
-                    &settings,
-                    &user_id,
-                    trakt,
-                    &server_urls,
-                    streaming_settings.as_ref(),
-                );
+            if let Some((settings, server_urls, streaming_settings)) = snapshot {
+                models::settings::sync(ui, &settings, &server_urls, streaming_settings.as_ref());
             }
         }
         Tab::Downloads => {}

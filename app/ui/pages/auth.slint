@@ -54,11 +54,13 @@ component FormSection inherits VerticalLayout {
     in property <bool> register-mode: false;
     in property <string> error-message;
     in property <bool> loading: false;
+    in property <string> account-url: "";
     in property <length> unit: 16px;
 
     callback submit;
     callback forgot-password;
     callback edited;
+    callback open-web-page(string);
 
     spacing: root.unit;
     alignment: start;
@@ -136,6 +138,7 @@ component FormSection inherits VerticalLayout {
             label: @tr("I have read and agree to the");
             link-label: @tr("Terms and Conditions");
             has-link: true;
+            link-clicked => { root.open-web-page(root.account-url + "/terms"); }
             toggled(_checked) => { root.edited(); }
         }
 
@@ -146,6 +149,7 @@ component FormSection inherits VerticalLayout {
             label: @tr("I have read and agree to the");
             link-label: @tr("PRIVACY_POLICY" => "Privacy Policy");
             has-link: true;
+            link-clicked => { root.open-web-page(root.account-url + "/privacy"); }
             toggled(_checked) => { root.edited(); }
         }
 
@@ -185,50 +189,12 @@ component OptionsSection inherits VerticalLayout {
     in property <bool> register-mode: false;
     in property <bool> loading: false;
     in property <length> unit: 16px;
-    in property <IconData> facebook-icon;
-    in property <IconData> apple-icon;
 
     callback toggle-mode;
-    callback facebook-login;
-    callback apple-login;
     callback guest-login;
 
     spacing: root.unit;
     alignment: start;
-
-    PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: @tr("Continue with Facebook");
-        enabled: !root.loading;
-        show-icon: true;
-        icon: root.facebook-icon;
-        icon-source: @image-url("../assets/images/icons/facebook.svg");
-        surface-color: Theme.facebook;
-        hover-color: transparent;
-        outline-color: Theme.facebook;
-        hover-outline-color: Theme.facebook;
-        foreground-color: #ffffff;
-        hover-foreground-color: Theme.facebook;
-        clicked => { root.facebook-login(); }
-    }
-
-    PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: @tr("Continue with Apple");
-        enabled: !root.loading;
-        show-icon: true;
-        icon: root.apple-icon;
-        icon-source: @image-url("../assets/images/icons/macos.svg");
-        surface-color: Theme.overlay;
-        hover-color: Theme.accent;
-        outline-color: Theme.card-border;
-        hover-outline-color: Theme.accent;
-        foreground-color: Theme.text-primary;
-        hover-foreground-color: Theme.secondary-foreground;
-        clicked => { root.apple-login(); }
-    }
 
     PillButton {
         unit: root.unit;
@@ -264,10 +230,9 @@ export component AuthPage inherits Rectangle {
     height: 720px;
     in-out property <string> error-message: "";
     in property <bool> loading: false;
+    in property <string> account-url: "";
     in property <IconData> mail-icon;
     in property <IconData> lock-icon;
-    in property <IconData> facebook-icon;
-    in property <IconData> apple-icon;
 
     out property <string> email: email-text;
     out property <string> password: password-text;
@@ -278,9 +243,8 @@ export component AuthPage inherits Rectangle {
 
     callback submit-login(string, string);
     callback submit-register(string, string, bool, bool, bool);
-    callback facebook-login();
-    callback apple-login();
     callback cancel-auth();
+    callback open-web-page(string);
     callback request-password-reset(string);
     callback guest-login();
 
@@ -357,6 +321,8 @@ export component AuthPage inherits Rectangle {
                         register-mode: root.register-mode;
                         error-message: root.error-message;
                         loading: root.loading;
+                        account-url: root.account-url;
+                        open-web-page(url) => { root.open-web-page(url); }
                         edited => { root.error-message = ""; }
                         forgot-password => {
                             root.reset-email = root.email-text;
@@ -371,11 +337,7 @@ export component AuthPage inherits Rectangle {
                         unit: root.unit;
                         register-mode: root.register-mode;
                         loading: root.loading;
-                        facebook-icon: root.facebook-icon;
-                        apple-icon: root.apple-icon;
                         toggle-mode => { root.switch-form(); }
-                        facebook-login => { root.facebook-login(); }
-                        apple-login => { root.apple-login(); }
                         guest-login => { root.guest-login(); }
                     }
                 }
@@ -404,11 +366,7 @@ export component AuthPage inherits Rectangle {
                 unit: root.unit;
                 register-mode: root.register-mode;
                 loading: root.loading;
-                facebook-icon: root.facebook-icon;
-                apple-icon: root.apple-icon;
                 toggle-mode => { root.switch-form(); }
-                facebook-login => { root.facebook-login(); }
-                apple-login => { root.apple-login(); }
                 guest-login => { root.guest-login(); }
             }
             Rectangle { height: 4 * root.unit; }
@@ -425,6 +383,8 @@ export component AuthPage inherits Rectangle {
                 register-mode: root.register-mode;
                 error-message: root.error-message;
                 loading: root.loading;
+                account-url: root.account-url;
+                open-web-page(url) => { root.open-web-page(url); }
                 edited => { root.error-message = ""; }
                 forgot-password => {
                     root.reset-email = root.email-text;

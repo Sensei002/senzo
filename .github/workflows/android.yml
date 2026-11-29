@@ -24,6 +24,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Embedded into BuildConfig for the SENZO account API. The anon key is a
+  # public client credential; the service-role key must never be used here.
+  SENZO_SUPABASE_URL: ${{ vars.SENZO_SUPABASE_URL || secrets.SENZO_SUPABASE_URL }}
+  SENZO_SUPABASE_ANON_KEY: ${{ vars.SENZO_SUPABASE_ANON_KEY || secrets.SENZO_SUPABASE_ANON_KEY }}
+  SENZO_WEB_URL: ${{ vars.SENZO_WEB_URL || secrets.SENZO_WEB_URL }}
 
 jobs:
   apk:

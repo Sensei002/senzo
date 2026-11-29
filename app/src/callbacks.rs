@@ -34,7 +34,7 @@ pub fn setup_ui_callbacks(
 ) {
     let ui_weak = ui.as_weak();
     // Hook up submodel setup functions
-    models::auth::setup(ui, runtime);
+    crate::senzo_account::setup(ui, runtime);
     models::board::setup(ui, runtime, &navigation);
     models::calendar::setup(ui, runtime, &navigation);
     models::discover::setup(ui, runtime, &navigation);

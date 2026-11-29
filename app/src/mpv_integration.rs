@@ -1236,7 +1236,6 @@ impl NativePlaybackBridge {
         self.omniphony_decoder_available
     }
 
-
     pub fn set_spatial_audio_mode(&self, mode: SpatialAudioMode) {
         log_command(
             self.controller
@@ -3343,10 +3342,7 @@ fn discord_media_fields(
         Some(video) if meta_item.preview.behavior_hints.default_video_id.is_none() => {
             match &video.series_info {
                 Some(series_info) => {
-                    let code = format!(
-                        "S{:02}E{:02}",
-                        series_info.season, series_info.episode
-                    );
+                    let code = format!("S{:02}E{:02}", series_info.season, series_info.episode);
                     let episode = if video.title.trim().is_empty() {
                         code.clone()
                     } else {
@@ -3432,10 +3428,8 @@ fn project_core_playback_state(
     // Discord on its own cadence. Gating the Discord case on `discord_enabled`
     // here keeps this off the hot path when Discord is disabled.
     let media = (needs_media_meta || (needs_discord_media && discord_enabled)).then(|| {
-        let (title, discord_details, discord_episode) = discord_media_fields(
-            meta_item,
-            model.player.selected.as_ref(),
-        );
+        let (title, discord_details, discord_episode) =
+            discord_media_fields(meta_item, model.player.selected.as_ref());
         // Ordered cover candidates: poster first, then background, then the
         // library poster. `image` is the primary; the OS media session falls
         // through to the next when an earlier URL cannot be fetched or decoded.
@@ -4978,10 +4972,7 @@ fn cancel_statistics_poll(poll: &Mutex<Option<StatisticsPoll>>) {
     }
 }
 
-fn cleanup_torrent_cache_after_close(
-    runtime_handle: tokio::runtime::Handle,
-    info_hash: String,
-) {
+fn cleanup_torrent_cache_after_close(runtime_handle: tokio::runtime::Handle, info_hash: String) {
     if info_hash.len() != 40 || !info_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         tracing::warn!(%info_hash, "refused torrent cleanup for an invalid info hash");
         return;
@@ -5173,7 +5164,6 @@ fn cleanup_torrent_cache_after_close(
         );
     });
 }
-
 
 fn unload_player(
     controller: &PlaybackController,

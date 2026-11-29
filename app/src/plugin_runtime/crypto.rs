@@ -4,10 +4,7 @@ use aes::cipher::{
     BlockDecryptMut, BlockEncryptMut, KeyInit, KeyIvInit,
     block_padding::{NoPadding, Pkcs7},
 };
-use aes_gcm::{
-    Aes128Gcm, Aes256Gcm, Nonce,
-    aead::Aead,
-};
+use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, aead::Aead};
 use hmac::{Hmac, Mac, digest::KeyInit as MacKeyInit};
 use md5::Md5;
 use pbkdf2::pbkdf2_hmac;
@@ -54,8 +51,8 @@ fn mac<M>(key: &[u8], data: &[u8]) -> Result<Vec<u8>, String>
 where
     M: Mac + MacKeyInit,
 {
-    let mut mac = <M as MacKeyInit>::new_from_slice(key)
-        .map_err(|_| "Invalid HMAC key.".to_owned())?;
+    let mut mac =
+        <M as MacKeyInit>::new_from_slice(key).map_err(|_| "Invalid HMAC key.".to_owned())?;
     mac.update(data);
     Ok(mac.finalize().into_bytes().to_vec())
 }
@@ -104,7 +101,13 @@ pub(super) fn aes(
     }
 }
 
-fn aes_cbc(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8], no_padding: bool) -> Result<Vec<u8>, String> {
+fn aes_cbc(
+    encrypt: bool,
+    key: &[u8],
+    iv: &[u8],
+    data: &[u8],
+    no_padding: bool,
+) -> Result<Vec<u8>, String> {
     if iv.len() != 16 {
         return Err("AES-CBC requires a 16-byte IV.".to_owned());
     }
@@ -212,19 +215,29 @@ fn aes_gcm(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>,
     let nonce = Nonce::from_slice(iv);
     let result = match key.len() {
         16 => {
-            let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| "Invalid AES key.".to_owned())?;
+            let cipher =
+                Aes128Gcm::new_from_slice(key).map_err(|_| "Invalid AES key.".to_owned())?;
             if encrypt {
-                cipher.encrypt(nonce, data).map_err(|_| "AES-GCM encryption failed.".to_owned())?
+                cipher
+                    .encrypt(nonce, data)
+                    .map_err(|_| "AES-GCM encryption failed.".to_owned())?
             } else {
-                cipher.decrypt(nonce, data).map_err(|_| "AES-GCM authentication failed.".to_owned())?
+                cipher
+                    .decrypt(nonce, data)
+                    .map_err(|_| "AES-GCM authentication failed.".to_owned())?
             }
         }
         32 => {
-            let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "Invalid AES key.".to_owned())?;
+            let cipher =
+                Aes256Gcm::new_from_slice(key).map_err(|_| "Invalid AES key.".to_owned())?;
             if encrypt {
-                cipher.encrypt(nonce, data).map_err(|_| "AES-GCM encryption failed.".to_owned())?
+                cipher
+                    .encrypt(nonce, data)
+                    .map_err(|_| "AES-GCM encryption failed.".to_owned())?
             } else {
-                cipher.decrypt(nonce, data).map_err(|_| "AES-GCM authentication failed.".to_owned())?
+                cipher
+                    .decrypt(nonce, data)
+                    .map_err(|_| "AES-GCM authentication failed.".to_owned())?
             }
         }
         _ => return Err("AES-GCM keys must be 16 or 32 bytes.".to_owned()),
@@ -270,7 +283,12 @@ mod tests {
 
     #[test]
     fn hmac_sha256_matches_rfc4231() {
-        let value = hmac("SHA256", b"key", b"The quick brown fox jumps over the lazy dog").unwrap();
+        let value = hmac(
+            "SHA256",
+            b"key",
+            b"The quick brown fox jumps over the lazy dog",
+        )
+        .unwrap();
         assert_eq!(
             hex::encode(value),
             "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"

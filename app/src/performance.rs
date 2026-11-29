@@ -41,8 +41,7 @@ impl ProfileMode {
                     || target.starts_with("core_env")
             }
             Self::Playback => {
-                target.starts_with("senzo::mpv_integration")
-                    || target.starts_with("playback_mpv")
+                target.starts_with("senzo::mpv_integration") || target.starts_with("playback_mpv")
             }
         }
     }
@@ -208,8 +207,7 @@ mod tests {
 
     #[test]
     fn legacy_profile_flag_enables_full_profile() {
-        let config =
-            ProfileConfig::from_args(["senzo".to_owned(), "--profile".to_owned()]);
+        let config = ProfileConfig::from_args(["senzo".to_owned(), "--profile".to_owned()]);
         assert_eq!(config.mode, ProfileMode::Full);
     }
 

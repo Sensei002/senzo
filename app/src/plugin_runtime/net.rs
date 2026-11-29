@@ -5,12 +5,7 @@
 //! is resolved and checked manually so a public URL cannot bounce into the
 //! local network. Response bodies and scripts are size-capped.
 
-use std::{
-    collections::HashMap,
-    io::Read,
-    net::ToSocketAddrs,
-    time::Duration,
-};
+use std::{collections::HashMap, io::Read, net::ToSocketAddrs, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use reqwest::{
@@ -119,14 +114,19 @@ impl SafeHttp {
         } else {
             request.method.trim().to_ascii_uppercase()
         };
-        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD") {
+        if !matches!(
+            method.as_str(),
+            "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD"
+        ) {
             return FetchResponse::error("That HTTP method is not allowed.");
         }
 
         let body = match request.body_kind.as_str() {
             "base64" => match BASE64.decode(request.body.as_bytes()) {
                 Ok(bytes) => Some(bytes),
-                Err(_) => return FetchResponse::error("The provider sent an invalid request body."),
+                Err(_) => {
+                    return FetchResponse::error("The provider sent an invalid request body.");
+                }
             },
             "text" => Some(request.body.into_bytes()),
             _ => None,
@@ -216,7 +216,12 @@ impl SafeHttp {
         FetchResponse::error("The provider redirected too many times.")
     }
 
-    fn read_response(&self, response: Response, final_url: &str, redirected: bool) -> FetchResponse {
+    fn read_response(
+        &self,
+        response: Response,
+        final_url: &str,
+        redirected: bool,
+    ) -> FetchResponse {
         let status = response.status();
         let mut headers = HashMap::new();
         for (name, value) in response.headers() {
@@ -344,10 +349,9 @@ mod tests {
 
     #[test]
     fn tmdb_requests_are_rewritten_to_the_gateway() {
-        let mut url = Url::parse(
-            "https://api.themoviedb.org/3/movie/550?api_key=secret&language=en-US",
-        )
-        .unwrap();
+        let mut url =
+            Url::parse("https://api.themoviedb.org/3/movie/550?api_key=secret&language=en-US")
+                .unwrap();
         assert!(rewrite_tmdb_url(&mut url));
         assert_eq!(url.host_str(), Some("senzo-api.vercel.app"));
         assert_eq!(url.path(), "/api/tmdb/movie/550");
