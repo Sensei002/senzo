@@ -251,9 +251,6 @@ fn update_channel() -> &'static str {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=SENZO_BUILD_VERSION");
     println!("cargo:rerun-if-env-changed=SENZO_UPDATE_CHANNEL");
-    println!("cargo:rerun-if-env-changed=SENZO_SUPABASE_URL");
-    println!("cargo:rerun-if-env-changed=SENZO_SUPABASE_ANON_KEY");
-    println!("cargo:rerun-if-env-changed=SENZO_WEB_URL");
     println!("cargo:rerun-if-env-changed=GITHUB_SHA");
     println!("cargo:rerun-if-env-changed=CI_COMMIT_SHA");
     println!("cargo:rerun-if-changed=../.git/HEAD");

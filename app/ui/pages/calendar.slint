@@ -1,6 +1,5 @@
 import { Theme } from "../theme.slint";
 import { ButtonSurface } from "../components/button.slint";
-import { EmptyState } from "../components/feedback.slint";
 import { CalendarGridPlaceholder } from "../components/loading_placeholders.slint";
 
 export struct CalendarMediaItem {
@@ -130,7 +129,6 @@ component DayCell inherits Rectangle {
 export component CalendarPage inherits Rectangle {
     width: 1280px;
     height: 720px;
-    in property <bool> authenticated: false;
     in property <bool> loading: false;
     in property <int> selected-year: 0;
     in property <string> selected-month: "";
@@ -168,14 +166,7 @@ export component CalendarPage inherits Rectangle {
                val == "December" ? @tr("December") : val;
     }
 
-    if (!root.authenticated) : EmptyState {
-        unit: root.unit;
-        icon-source: @image-url("../assets/images/icons/calendar.svg");
-        title: @tr("NOT_LOGGED_IN_CALENDAR" => "Schedule your personal watching calendar");
-        message: @tr("Log in to see release dates for series in your Library.");
-    }
-
-    if (root.authenticated) : VerticalLayout {
+    VerticalLayout {
         padding-left: 1.5 * root.unit;
         padding-right: 0.5 * root.unit;
         padding-bottom: 1.5 * root.unit;

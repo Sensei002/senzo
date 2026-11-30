@@ -364,7 +364,6 @@ pub fn sync<F: LibraryFilter>(
         .map(|q| q.clone())
         .unwrap_or_default();
     let normalized_query = query.to_lowercase();
-    let authenticated = crate::senzo_account::is_signed_in();
     let (notification_counts, saved_stream_keys) = runtime
         .model()
         .ok()
@@ -386,8 +385,6 @@ pub fn sync<F: LibraryFilter>(
             (counts, saved_stream_keys)
         })
         .unwrap_or_default();
-    ui.set_library_authenticated(authenticated);
-
     // 1. Filter raw items based on query
     let (raw_items, columns) = {
         let _span = tracing::info_span!("filter_library_items").entered();

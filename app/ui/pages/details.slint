@@ -595,10 +595,6 @@ export component DetailsPage inherits Rectangle {
     // Play opens this dedicated source page instead of playing immediately.
     in-out property <bool> sources-page-open: false;
     in-out property <string> episode-search-query: "";
-    in property <string> username: "";
-    in property <image> avatar-image;
-    in property <bool> has-avatar-image: false;
-    in property <image> default-avatar-icon;
     in property <image> anonymous-icon;
     callback toggle-fullscreen;
     callback season-changed(int);
@@ -1014,22 +1010,10 @@ export component DetailsPage inherits Rectangle {
                 border-color: Theme.accent;
                 clip: true;
 
-                if (root.username == "" || root.username == "Guest") : Image {
+                Image {
                     width: parent.width;
                     height: parent.height;
                     source: root.anonymous-icon;
-                    image-fit: cover;
-                }
-                if (root.username != "" && root.username != "Guest" && root.has-avatar-image) : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.avatar-image;
-                    image-fit: cover;
-                }
-                if (root.username != "" && root.username != "Guest" && !root.has-avatar-image) : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.default-avatar-icon;
                     image-fit: cover;
                 }
             }

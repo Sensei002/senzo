@@ -55,7 +55,6 @@ import com.senzo.app.ui.DetailsScreen
 import com.senzo.app.ui.SourcesScreen
 import com.senzo.app.ui.HomeScreen
 import com.senzo.app.ui.LibraryScreen
-import com.senzo.app.ui.LoginScreen
 import com.senzo.app.ui.Outline
 import com.senzo.app.ui.PlayerScreen
 import com.senzo.app.ui.PluginActions
@@ -119,14 +118,6 @@ private fun SenzoApp(viewModel: MainViewModel = viewModel()) {
     }
 
     when (state.screen) {
-        Screen.Login -> LoginScreen(
-            signingIn = state.signingIn,
-            message = state.message,
-            onSignIn = viewModel::signIn,
-            onSignUp = viewModel::signUp,
-            onGuest = viewModel::continueAsGuest,
-        )
-
         is Screen.Details -> {
             BackHandler { viewModel.back() }
             val details = state.details
@@ -159,7 +150,7 @@ private fun SenzoApp(viewModel: MainViewModel = viewModel()) {
     }
 }
 
-/** The five tabs the app lives in once signed in. */
+/** The five tabs the app lives in. */
 @Composable
 private fun MainShell(state: UiState, viewModel: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
@@ -251,7 +242,6 @@ private fun MainShell(state: UiState, viewModel: MainViewModel) {
                 )
 
                 Tab.Settings -> SettingsScreen(
-                    session = state.session,
                     settings = state.settings,
                     onAutoplay = { value ->
                         viewModel.updateSettings { it.copy(autoplayNext = value) }
@@ -271,7 +261,6 @@ private fun MainShell(state: UiState, viewModel: MainViewModel) {
                     onClearHistory = viewModel::clearWatchHistory,
                     onClearSearches = viewModel::clearRecentSearches,
                     onClearTorrents = viewModel::clearTorrentCache,
-                    onSignOut = viewModel::signOut,
                     update = state.update,
                     updateDownloading = state.updateDownloading,
                     updateProgress = state.updateProgress,

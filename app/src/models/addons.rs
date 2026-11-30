@@ -408,8 +408,7 @@ pub fn setup(
                                 set_community_install_flag(&ui, &installed_url, true);
                             }
                         });
-                        crate::senzo_account::request_sync();
-                        Ok(name)
+                                            Ok(name)
                     } else {
                         Err("SENZO could not add this manifest to the local add-on list.".to_owned())
                     }
@@ -468,7 +467,6 @@ pub fn setup(
                         field: None,
                         action: Action::Ctx(ActionCtx::UninstallAddon(descriptor)),
                     });
-                    crate::senzo_account::request_sync();
                 }
             });
         }
@@ -543,7 +541,6 @@ pub fn setup(
                     tracing::error!(%error, "failed to persist the local addon profile");
                     return;
                 }
-                crate::senzo_account::request_sync();
             });
         }
     });

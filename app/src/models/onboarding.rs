@@ -90,11 +90,17 @@ pub fn setup(ui: &MainWindow, config: &AppConfig) {
     }
 
     // Bind onboarding completed callback
+    let ui_handle = ui.as_weak();
     ui.on_onboarding_completed({
         move || {
             let mut cfg = crate::config::load_config();
             cfg.onboarding_completed = true;
             crate::config::save_config(&cfg);
+            // A fresh install always lands on the Board, whatever tab was
+            // restored from an older configuration.
+            if let Some(ui) = ui_handle.upgrade() {
+                ui.set_active_tab(0);
+            }
             tracing::info!("Onboarding completed and saved to configuration.");
         }
     });

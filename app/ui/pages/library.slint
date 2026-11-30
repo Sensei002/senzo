@@ -19,7 +19,6 @@ export component LibraryPage inherits Rectangle {
     in property <int> column-count: 6;
     in property <bool> loading: false;
     in property <bool> has-next-page: false;
-    in property <bool> authenticated: false;
     in property <bool> continue-watching-mode: false;
     in-out property <string> active-type: "All";
     in-out property <string> active-sort: "Last Watched";
@@ -33,7 +32,6 @@ export component LibraryPage inherits Rectangle {
     callback item-selected(string, string, string);
     callback load-next-page;
     callback poster-requested(string);
-    callback request-login;
     callback remove-item(string);
     callback watched-changed(string, bool);
     callback play-item(string);
@@ -80,8 +78,8 @@ export component LibraryPage inherits Rectangle {
     VerticalLayout {
         spacing: 0px;
 
-        // The guest library lives in the local profile, so it gets the same
-        // filters and grid as a signed-in one instead of a login wall.
+        // The library lives entirely in the local profile, so it always gets
+        // the same filters and grid with no account gate.
         Rectangle {
             width: 100%;
             height: root.console-mode ? 4.75 * root.unit : 5.75 * root.unit;

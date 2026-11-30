@@ -82,20 +82,15 @@ export component Sidebar inherits Rectangle {
     in property <int> active-tab;
     in property <length> unit: Theme.root-font-size;
     in property <string> server-status: "Offline";
-    in property <string> username: "";
-    in property <string> avatar-letter: "U";
-
     in property <IconData> board-icon;
     in property <IconData> discover-icon;
     in property <IconData> library-icon;
     in property <IconData> calendar-icon;
     in property <IconData> addons-icon;
     in property <IconData> settings-icon;
-    in property <IconData> logout-icon;
 
     callback change-tab(int);
     callback tab-double-clicked(int);
-    callback logout;
 
     width: Theme.vertical-nav-bar-size;
     background: Theme.sidebar-background;

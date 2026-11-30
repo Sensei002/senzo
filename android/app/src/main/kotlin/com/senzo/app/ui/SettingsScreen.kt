@@ -40,14 +40,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.senzo.app.AppSettings
 import com.senzo.app.BuildConfig
-import com.senzo.app.Session
 import com.senzo.app.update.UpdateInfo
 import com.senzo.app.update.UpdateState
 
-/** Account, playback preferences, saved data and the build information. */
+/** Playback preferences, saved data and the build information. */
 @Composable
 fun SettingsScreen(
-    session: Session?,
     settings: AppSettings,
     onAutoplay: (Boolean) -> Unit,
     onResume: (Boolean) -> Unit,
@@ -57,7 +55,6 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
     onClearTorrents: () -> Unit,
-    onSignOut: () -> Unit,
     update: UpdateState,
     updateDownloading: Boolean,
     updateProgress: Int,
@@ -65,14 +62,6 @@ fun SettingsScreen(
     onInstallUpdate: (UpdateInfo) -> Unit,
     onDismissUpdate: () -> Unit,
 ) {
-    var confirmSignOut by remember { mutableStateOf(false) }
-    // A guest profile is local to this device; the account card says so
-    // instead of claiming an account that is not there.
-    val accountDetail = if (session == null) {
-        "Local profile: the official addons, no account"
-    } else {
-        "The same account the desktop app uses"
-    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -87,68 +76,6 @@ fun SettingsScreen(
             color = TextPrimary,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
         )
-
-        SectionTitle("Account")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Surface)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = session?.email ?: "Guest",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = accountDetail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextDim,
-                )
-            }
-            if (session == null) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Accent.copy(alpha = 0.16f))
-                        .clickable { onSignOut() }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Sign in",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Accent,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFFFF6B6B).copy(alpha = 0.16f))
-                        .clickable { confirmSignOut = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = null,
-                        tint = Color(0xFFFF6B6B),
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Sign out",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFFF6B6B),
-                    )
-                }
-            }
-        }
 
         SectionTitle("Playback")
         SettingSwitch(
@@ -316,7 +243,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "The mobile client of the same addon-driven library the desktop app shows. No account data leaves the addons you installed.",
+                text = "The mobile client of the same addon-driven library the desktop app shows. Everything stays on this device and the add-ons you installed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextMuted,
             )
@@ -374,33 +301,7 @@ fun SettingsScreen(
         )
     }
 
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            containerColor = Surface,
-            title = { Text("Sign out?", color = TextPrimary) },
-            text = {
-                Text(
-                    text = "The library and watch history on this device stay, but the board needs a sign-in again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmSignOut = false
-                        onSignOut()
-                    },
-                ) { Text("Sign out", color = Color(0xFFFF6B6B)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmSignOut = false }) {
-                    Text("Cancel", color = TextMuted)
-                }
-            },
-        )
-    }
+
 }
 
 @Composable
