@@ -359,6 +359,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cached.isEmpty()) loadGuestAddons() else loadBoard(_state.value.addons)
     }
 
+    /** The official add-ons every profile starts with, guest or signed in. */
+    private suspend fun fetchOfficialAddons(): List<AddonDescriptor> =
+        OFFICIAL_ADDON_URLS
+            .mapNotNull { base -> runCatching { addonClient.manifest(base) }.getOrNull() }
+            .map { (base, manifest) -> AddonDescriptor(transportUrl = base, manifest = manifest) }
+
     /**
      * Fetches the official addons a guest profile starts with. Their manifests
      * are cached, so the second launch of the profile needs no network.
@@ -367,9 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         boardJob?.cancel()
         viewModelScope.launch {
             _state.update { it.copy(boardLoading = true, boardError = null) }
-            val fetched = GUEST_ADDONS
-                .mapNotNull { base -> runCatching { addonClient.manifest(base) }.getOrNull() }
-                .map { (base, manifest) -> AddonDescriptor(transportUrl = base, manifest = manifest) }
+            val fetched = fetchOfficialAddons()
             if (fetched.isNotEmpty()) prefs.saveGuestAddons(fetched)
             val addons = mergeLocal(fetched.ifEmpty { prefs.guestAddons() })
             _state.update { it.copy(addons = addons) }
@@ -476,7 +480,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            val addons = cloudState?.addons ?: sessions.addons()
+            val stored = cloudState?.addons ?: sessions.addons()
+            val addons = if (stored.isEmpty()) {
+                // New SENZO accounts have no cloud add-ons yet. Seed the same
+                // official set every guest profile gets, then sync it up.
+                prefs.guestAddons().ifEmpty {
+                    fetchOfficialAddons().also { fetched ->
+                        if (fetched.isNotEmpty()) prefs.saveGuestAddons(fetched)
+                    }
+                }
+            } else {
+                stored
+            }
             val merged = mergeLocal(addons)
             if (merged.isEmpty()) {
                 _state.update {
@@ -484,7 +499,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         addons = emptyList(),
                         board = emptyList(),
                         hero = emptyList(),
-                        message = "This account has no installed addons.",
+                        message = "No addon could be reached. Check the connection and try again.",
                     )
                 }
                 return@launch
@@ -1563,12 +1578,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val RESUME_MIN_MS = 30_000L
 
         /**
-         * The official addons of the guest profile. These are the same ones the
-         * desktop client installs for a local profile: Cinemeta for catalogues
-         * and metadata, WatchHub for streams, and the public domain catalogue.
-         * Subtitles are here too once the player can show them.
+         * The official addons of every SENZO profile, guest or signed in. These
+         * are the same ones the desktop client installs for a local profile:
+         * Cinemeta for catalogues and metadata, WatchHub for streams, and the
+         * public domain catalogue.
          */
-        val GUEST_ADDONS = listOf(
+        val OFFICIAL_ADDON_URLS = listOf(
             "https://v3-cinemeta.strem.io",
             "https://watchhub.strem.io",
             "https://caching.stremio.net/publicdomainmovies.now.sh",

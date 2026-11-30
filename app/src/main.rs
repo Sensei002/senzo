@@ -941,7 +941,7 @@ fn setup_live_profile_switch(
             let result = async {
                 let previous_id = profiles::active_profile_id().await?;
                 if previous_id == target_id {
-                    return Ok::<_, anyhow::Error>((previous_id, None, false));
+                    return Ok::<_, anyhow::Error>((previous_id, false));
                 }
                 let profiles = profiles::list_profiles().await?;
                 let target = profiles

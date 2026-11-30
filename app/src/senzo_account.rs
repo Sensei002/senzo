@@ -693,7 +693,9 @@ async fn clear_local_account(
         .model()
         .map_err(|error| format!("Could not load the local profile: {error}"))?;
     let mut profile = model.ctx.profile.clone();
-    profile.addons.clear();
+    // A fresh SENZO account starts with the same official add-ons as the
+    // guest profile, never an empty board.
+    profile.addons = stremio_core::constants::OFFICIAL_ADDONS.clone();
     let mut library = model.ctx.library.clone();
     library.items.clear();
     let mut config = crate::config::load_config();
@@ -882,7 +884,15 @@ pub async fn apply_cloud_to_local(
     }
     library.uid = profile.uid();
     if let Some(addons) = &cloud.addons {
-        profile.addons = addons.clone();
+        // An account created before this release may have an empty cloud
+        // add-on list. Restore the official profile instead of a blank board.
+        profile.addons = if addons.is_empty() {
+            stremio_core::constants::OFFICIAL_ADDONS.clone()
+        } else {
+            addons.clone()
+        };
+    } else if profile.addons.is_empty() {
+        profile.addons = stremio_core::constants::OFFICIAL_ADDONS.clone();
     }
     if let Some(plugins) = &cloud.plugins {
         config.plugins = plugins.clone();
@@ -1191,7 +1201,7 @@ async fn after_auth(
         return;
     }
     if switched {
-        profile.addons.clear();
+        profile.addons = stremio_core::constants::OFFICIAL_ADDONS.clone();
         library.items.clear();
         config.plugins = crate::nuvio_plugins::PluginsConfig::default();
         crate::watch_progress::replace_from_cloud(&[]);

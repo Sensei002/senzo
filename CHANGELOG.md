@@ -8,6 +8,7 @@ This file records notable changes to SENZO relative to the initial source snapsh
 
 - Desktop: the Continue Watching remove button now receives the click instead of the poster, so the title is removed without opening its details. The shared Slint card fixes Windows, macOS and Linux together.
 - Desktop: the Discord Rich Presence toggle is no longer squeezed out of its onboarding card. Long descriptions wrap, the toggle keeps its width, and the integration cards have a consistent height.
+- Desktop and Android: a new signed-in account now starts with the same official add-ons as Guest mode (Cinemeta, WatchHub and Public Domain Movies) instead of an empty board. Switching accounts and empty cloud snapshots restore that official set too.
 
 ## 0.1.5 - 2026-11-28
 
