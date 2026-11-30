@@ -1,4 +1,4 @@
-use crate::{AppModel, AppModelField, MainWindow, NavigationController};
+use crate::{AppModel, MainWindow, NavigationController};
 use core_env::DesktopEnv;
 use slint::{
     ComponentHandle,

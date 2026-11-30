@@ -13,7 +13,7 @@ use stremio_core::{
     models::common::Loadable,
     runtime::{
         Runtime, RuntimeAction,
-        msg::{Action, ActionCtx, ActionLoad, ActionStreamingServer},
+        msg::{Action, ActionCtx, ActionStreamingServer},
     },
     types::{
         profile::Settings as ProfileSettings, server_urls::ServerUrlsBucket,

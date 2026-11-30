@@ -848,7 +848,6 @@ fn setup_live_profile_switch(
         }
         let playback = playback.clone();
         let playback_selections = playback_selections.clone();
-        let navigation = navigation.clone();
         let download_manager = download_manager.clone();
         let limiter = limiter.clone();
         let ui_weak = ui_weak.clone();

@@ -407,7 +407,6 @@ pub fn sync<F: LibraryFilter>(
     let mut fingerprint = Fingerprint::new();
     fingerprint.usize(columns);
     fingerprint.str(&normalized_query);
-    fingerprint.bool(authenticated);
     fingerprint.bool(continue_watching_mode);
     if let Some(selected) = &library.selected {
         fingerprint.optional_str(selected.request.r#type.as_deref());
