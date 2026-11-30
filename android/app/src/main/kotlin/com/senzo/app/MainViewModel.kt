@@ -39,7 +39,6 @@ enum class Tab { Home, Search, Library, Addons, Settings }
 
 /** Where the app is in its own navigation stack. */
 sealed interface Screen {
-    data object Login : Screen
     data object Main : Screen
     data class Details(val type: String, val id: String) : Screen
 }
@@ -70,12 +69,8 @@ data class DetailsState(
 }
 
 data class UiState(
-    val screen: Screen = Screen.Login,
+    val screen: Screen = Screen.Main,
     val tab: Tab = Tab.Home,
-    val session: Session? = null,
-    /** True while the app runs as a local profile without an account. */
-    val guest: Boolean = false,
-    val signingIn: Boolean = false,
     val addons: List<AddonDescriptor> = emptyList(),
     val addonOrder: List<String> = emptyList(),
     val disabledAddons: Set<String> = emptySet(),
@@ -126,17 +121,14 @@ data class UiState(
 }
 
 /**
- * The Android client of the same account the desktop app signs into.
+ * The Android client of the same local-first library the desktop app shows.
  *
- * Everything it shows comes from the installed addons of that account: the
+ * Everything it shows comes from the addons installed on this device: the
  * board is their catalogues, details are their metadata, and playback starts
- * from their streams.
+ * from their streams. There is no account or cloud sync.
  */
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = PrefsStore(application)
-    private val sessions = SessionStore(application)
-    private val api = SenzoApi()
-    private val cloud = CloudSync(prefs, sessions)
     private val addonClient = AddonClient()
     private val torrents = TorrentStreamer(java.io.File(application.cacheDir, "torrents"))
 
@@ -163,8 +155,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var boardJob: Job? = null
     private var detailsJob: Job? = null
     private var communityJob: Job? = null
-    private var cloudJob: Job? = null
-    private var cloudReady = false
 
     init {
         val settings = prefs.settings()
@@ -173,7 +163,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val searches = prefs.searches()
         val disabled = prefs.disabledAddons()
         val order = prefs.addonOrder()
-        val session = sessions.session()
         _state.update {
             it.copy(
                 settings = settings,
@@ -201,173 +190,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        if (session == null && prefs.guest()) {
-            // The guest choice is local to this app, so a restart goes straight
-            // back to the board instead of asking for an account again.
-            val cached = mergeLocal(prefs.guestAddons())
-            _state.update {
-                it.copy(screen = Screen.Main, guest = true, addons = cached)
-            }
-            if (cached.isEmpty()) loadGuestAddons() else loadBoard(cached)
-        } else if (session == null) {
-            _state.update { it.copy(screen = Screen.Login) }
-        } else {
-            val cached = mergeLocal(sessions.addons())
-            _state.update {
-                it.copy(screen = Screen.Main, session = session, addons = cached)
-            }
-            if (cached.isNotEmpty()) {
-                loadBoard(cached)
-            }
-            refreshAddons(session, cached.isEmpty())
-        }
-    }
-
-    /**
-     * Keeps one account's local library from ever being uploaded into another
-     * account. A guest has no previous account id, so guest data is retained
-     * on the first sign-in.
-     */
-    private fun prepareAccount(session: Session): Boolean {
-        val previous = sessions.accountId()
-        val switched = previous != null && previous != session.userId
-        if (switched) {
-            prefs.clearAccountData()
-            sessions.clearCloud()
-            sessions.saveAddons(emptyList())
-            pluginRuntime.replace(PluginConfig())
-        }
-        sessions.saveAccountId(session.userId)
-        return switched
-    }
-
-    fun signIn(email: String, password: String) {
-        if (email.isBlank() || password.isBlank()) {
-            _state.update { it.copy(message = "Enter your SENZO email and password.") }
-            return
-        }
-        viewModelScope.launch {
-            _state.update { it.copy(signingIn = true, message = null) }
-            runCatching { api.signIn(email.trim(), password) }
-                .onSuccess { session ->
-                    val switched = prepareAccount(session)
-                    sessions.saveSession(session)
-                    cloudReady = false
-                    prefs.saveGuest(false)
-                    _state.update {
-                        it.copy(
-                            signingIn = false,
-                            guest = false,
-                            session = session,
-                            screen = Screen.Main,
-                            library = if (switched) emptyList() else it.library,
-                            progress = if (switched) emptyList() else it.progress,
-                            addons = if (switched) emptyList() else it.addons,
-                            board = if (switched) emptyList() else it.board,
-                            hero = if (switched) emptyList() else it.hero,
-                            plugins = if (switched) {
-                                PluginUiState(config = pluginRuntime.config())
-                            } else {
-                                it.plugins
-                            },
-                        )
-                    }
-                    refreshAddons(session, force = true)
-                }
-                .onFailure { error ->
-                    _state.update {
-                        it.copy(signingIn = false, message = error.message ?: "Sign-in failed.")
-                    }
-                }
-        }
-    }
-
-    fun signUp(email: String, password: String) {
-        if (email.isBlank() || password.length < 8) {
-            _state.update {
-                it.copy(message = "Enter a SENZO email and a password of at least 8 characters.")
-            }
-            return
-        }
-        viewModelScope.launch {
-            _state.update { it.copy(signingIn = true, message = null) }
-            runCatching { api.signUp(email.trim(), password) }
-                .onSuccess { session ->
-                    if (session == null) {
-                        _state.update {
-                            it.copy(
-                                signingIn = false,
-                                message = "Check your email to confirm the account, then sign in.",
-                            )
-                        }
-                        return@onSuccess
-                    }
-                    val switched = prepareAccount(session)
-                    sessions.saveSession(session)
-                    cloudReady = false
-                    prefs.saveGuest(false)
-                    _state.update {
-                        it.copy(
-                            signingIn = false,
-                            guest = false,
-                            session = session,
-                            screen = Screen.Main,
-                            library = if (switched) emptyList() else it.library,
-                            progress = if (switched) emptyList() else it.progress,
-                            addons = if (switched) emptyList() else it.addons,
-                            board = if (switched) emptyList() else it.board,
-                            hero = if (switched) emptyList() else it.hero,
-                            plugins = if (switched) {
-                                PluginUiState(config = pluginRuntime.config())
-                            } else {
-                                it.plugins
-                            },
-                        )
-                    }
-                    refreshAddons(session, force = true)
-                }
-                .onFailure { error ->
-                    _state.update {
-                        it.copy(
-                            signingIn = false,
-                            message = error.message ?: "Account creation failed.",
-                        )
-                    }
-                }
-        }
-    }
-
-    /**
-     * Opens the local profile: the official addons, this device's library and
-     * no account, which is what the desktop client does when sign-in is skipped.
-     * The choice is remembered, and signing in replaces it.
-     */
-    fun continueAsGuest() {
-        prefs.saveGuest(true)
-        val cached = prefs.guestAddons()
+        // Every install is a local profile: no sign-in screen and no account
+        // state to restore. The cached official manifests paint the board
+        // immediately; an empty cache seeds the official addons.
+        val cached = mergeLocal(prefs.guestAddons())
         _state.update {
-            it.copy(
-                screen = Screen.Main,
-                session = null,
-                guest = true,
-                signingIn = false,
-                message = null,
-                tab = Tab.Home,
-                addons = mergeLocal(cached),
-            )
+            it.copy(screen = Screen.Main, addons = cached)
         }
-        if (cached.isEmpty()) loadGuestAddons() else loadBoard(_state.value.addons)
+        if (!prefs.hasOfficialAddonsCache() && prefs.guestAddons().isEmpty()) {
+            loadGuestAddons()
+        } else {
+            loadBoard(cached)
+        }
     }
 
-    /** The official add-ons every profile starts with, guest or signed in. */
+    /** The official add-ons every install starts with. */
     private suspend fun fetchOfficialAddons(): List<AddonDescriptor> =
         OFFICIAL_ADDON_URLS
             .mapNotNull { base -> runCatching { addonClient.manifest(base) }.getOrNull() }
             .map { (base, manifest) -> AddonDescriptor(transportUrl = base, manifest = manifest) }
 
     /**
-     * Fetches the official addons a guest profile starts with. Their manifests
-     * are cached, so the second launch of the profile needs no network.
+     * Seeds the official addons on a fresh install. Their manifests are cached,
+     * so later launches paint the board without a network round-trip.
      */
     private fun loadGuestAddons() {
         boardJob?.cancel()
@@ -390,32 +235,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun signOut() {
-        boardJob?.cancel()
-        searchJob?.cancel()
-        detailsJob?.cancel()
-        cloudJob?.cancel()
-        _state.value.session?.let { session ->
-            viewModelScope.launch { runCatching { api.signOut(session) } }
-        }
-        sessions.clearSession()
-        cloudReady = false
-        prefs.saveGuest(false)
-        _state.update {
-            it.copy(
-                screen = Screen.Login,
-                session = null,
-                guest = false,
-                addons = emptyList(),
-                board = emptyList(),
-                hero = emptyList(),
-                details = null,
-                playback = null,
-                tab = Tab.Home,
-            )
-        }
-    }
-
     fun dismissMessage() {
         _state.update { it.copy(message = null) }
     }
@@ -425,126 +244,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() {
-        val session = _state.value.session
-        if (session == null) {
-            if (_state.value.guest) loadGuestAddons()
-            return
-        }
-        refreshAddons(session, force = true)
-    }
-
-    private fun mergeLocal(addons: List<AddonDescriptor>): List<AddonDescriptor> {
-        val merged = (addons + prefs.localAddons())
-            .distinctBy { it.transportUrl }
-        sessions.saveAddons(merged)
-        return merged
-    }
-
-    private fun refreshAddons(session: Session, force: Boolean) {
-        viewModelScope.launch {
-            if (force) {
-                _state.update { it.copy(boardError = null) }
-            }
-            val active = runCatching { api.validSession(session) }
-                .getOrElse { error ->
-                    if (_state.value.addons.isEmpty()) {
-                        _state.update {
-                            it.copy(boardError = error.message ?: "SENZO could not be reached.")
-                        }
-                    }
-                    return@launch
-                }
-            if (active != session) {
-                sessions.saveSession(active)
-                _state.update { it.copy(session = active) }
-            }
-
-            val pulled = runCatching { api.pull(active) }
-            cloudReady = pulled.isSuccess
-            val cloudState = pulled.getOrNull()
-            if (pulled.isSuccess && cloudState != null) {
-                val applied = cloud.apply(cloudState)
-                val cloudPlugins = PluginCloudSync.fromCloud(cloudState.plugins)
-                    ?.takeIf { it.repositories.isNotEmpty() || it.providers.isNotEmpty() }
-                if (cloudPlugins != null) pluginRuntime.replace(cloudPlugins)
-                _state.update { current ->
-                    current.copy(
-                        library = applied.library ?: current.library,
-                        progress = applied.progress ?: current.progress,
-                        plugins = if (cloudPlugins != null) {
-                            current.plugins.copy(config = cloudPlugins)
-                        } else {
-                            current.plugins
-                        },
-                    )
-                }
-            }
-
-            val stored = cloudState?.addons ?: sessions.addons()
-            val addons = if (stored.isEmpty()) {
-                // New SENZO accounts have no cloud add-ons yet. Seed the same
-                // official set every guest profile gets, then sync it up.
-                prefs.guestAddons().ifEmpty {
-                    fetchOfficialAddons().also { fetched ->
-                        if (fetched.isNotEmpty()) prefs.saveGuestAddons(fetched)
-                    }
-                }
-            } else {
-                stored
-            }
-            val merged = mergeLocal(addons)
-            if (merged.isEmpty()) {
-                _state.update {
-                    it.copy(
-                        addons = emptyList(),
-                        board = emptyList(),
-                        hero = emptyList(),
-                        message = "No addon could be reached. Check the connection and try again.",
-                    )
-                }
-                return@launch
-            }
-            _state.update { it.copy(addons = merged) }
-            loadBoard(merged)
-            if (pulled.isSuccess) {
-                pushCloud(active)
-            }
+        val addons = _state.value.addons
+        if (addons.isEmpty() && !prefs.hasOfficialAddonsCache()) {
+            loadGuestAddons()
+        } else {
+            loadBoard(addons)
         }
     }
 
-    /**
-     * Uploads the local addons, library and resume points. Called after local
-     * edits through [requestCloudSync] and at the end of a successful pull.
-     */
-    fun requestCloudSync() {
-        val session = _state.value.session ?: return
-        pushCloud(session)
-    }
+    private fun mergeLocal(addons: List<AddonDescriptor>): List<AddonDescriptor> =
+        (addons + prefs.localAddons()).distinctBy { it.transportUrl }
 
-    private fun pushCloud(session: Session) {
-        if (!cloudReady) return
-        cloudJob?.cancel()
-        cloudJob = viewModelScope.launch {
-            delay(650)
-            runCatching {
-                val active = api.validSession(session)
-                if (active != session) {
-                    sessions.saveSession(active)
-                    _state.update { it.copy(session = active) }
-                }
-                val base = sessions.cloud() ?: CloudState()
-                val next = base.copy(
-                    addons = _state.value.addons,
-                    library = cloud.libraryJson(base.library),
-                    watchProgress = cloud.progressJson(base.watchProgress),
-                    plugins = PluginCloudSync.mergeInto(base.plugins, pluginRuntime.config()),
-                )
-                if (next == base) return@launch
-                api.push(active, next)
-                sessions.saveCloud(next)
-            }
-        }
-    }
 
     private fun loadBoard(addons: List<AddonDescriptor>) {
         boardJob?.cancel()
@@ -992,7 +702,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { current ->
             current.copy(plugins = PluginUiState(config = pluginRuntime.config(), error = error))
         }
-        requestCloudSync()
     }
 
     /** Runs the enabled plugin providers for the open title. */
@@ -1307,7 +1016,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (durationMs <= 0) return
         val updated = entry.copy(positionMs = positionMs, durationMs = durationMs)
         prefs.saveProgress(updated)
-        requestCloudSync()
         _state.update { current ->
             current.copy(
                 progress = prefs.progress(),
@@ -1360,7 +1068,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun forgetProgress(key: String) {
         prefs.removeProgress(key)
-        requestCloudSync()
         _state.update { it.copy(progress = prefs.progress()) }
     }
 
@@ -1376,7 +1083,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             listOf(LibraryEntry(preview, System.currentTimeMillis())) + library
         }
         prefs.saveLibrary(next)
-        requestCloudSync()
         _state.update {
             it.copy(
                 library = next,
@@ -1389,7 +1095,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeFromLibrary(key: String) {
         val next = prefs.library().filterNot { it.item.key == key }
         prefs.saveLibrary(next)
-        requestCloudSync()
         _state.update {
             it.copy(
                 library = next,
@@ -1411,8 +1116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val locals = prefs.localAddons().filterNot { it.transportUrl == base } + descriptor
                     prefs.saveLocalAddons(locals)
                     val merged = mergeLocal(_state.value.addons)
-                    requestCloudSync()
-                    _state.update {
+                                _state.update {
                         it.copy(
                             installing = false,
                             addons = merged,
@@ -1433,10 +1137,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeAddon(transportUrl: String) {
-        prefs.saveLocalAddons(prefs.localAddons().filterNot { it.transportUrl == transportUrl })
+        val locals = prefs.localAddons().filterNot { it.transportUrl == transportUrl }
+        prefs.saveLocalAddons(locals)
         val remaining = _state.value.addons.filterNot { it.transportUrl == transportUrl }
-        sessions.saveAddons(remaining)
-        requestCloudSync()
+        // Persist the official set too, otherwise an official addon removed
+        // here would be restored from the manifest cache on the next launch.
+        val localUrls = locals.map { it.transportUrl }.toSet()
+        prefs.saveGuestAddons(remaining.filterNot { it.transportUrl in localUrls })
         val disabled = _state.value.disabledAddons - transportUrl
         prefs.saveDisabledAddons(disabled)
         _state.update { it.copy(addons = remaining, disabledAddons = disabled) }
@@ -1512,8 +1219,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     val merged = listOf(descriptor) +
                         _state.value.addons.filterNot { it.transportUrl == base }
-                    sessions.saveAddons(merged)
-                    requestCloudSync()
                     _state.update {
                         it.copy(
                             communityInstalling = null,
@@ -1578,8 +1283,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val RESUME_MIN_MS = 30_000L
 
         /**
-         * The official addons of every SENZO profile, guest or signed in. These
-         * are the same ones the desktop client installs for a local profile:
+         * The official addons installed for every local profile. These are the
+         * same ones the desktop client installs:
          * Cinemeta for catalogues and metadata, WatchHub for streams, and the
          * public domain catalogue.
          */

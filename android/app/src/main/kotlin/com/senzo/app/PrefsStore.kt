@@ -78,37 +78,17 @@ class PrefsStore(context: Context) {
         encode(KEY_ORDER, order)
     }
 
-    /** Addons installed on this device, which the account collection lacks. */
+    /** Addons installed from a URL or the community directory on this device. */
     fun localAddons(): List<AddonDescriptor> = decode(KEY_LOCAL) ?: emptyList()
 
     fun saveLocalAddons(addons: List<AddonDescriptor>) {
         encode(KEY_LOCAL, addons)
     }
 
-    /** Drops data that belongs to the previous SENZO account, not the device. */
-    fun clearAccountData() {
-        prefs.edit()
-            .remove(KEY_LIBRARY)
-            .remove(KEY_PROGRESS)
-            .remove(KEY_LOCAL)
-            .remove(KEY_DISABLED)
-            .remove(KEY_ORDER)
-            .remove(KEY_SEARCHES)
-            .apply()
-    }
+    /** True once the official set has been stored, even if the user removed all of it. */
+    fun hasOfficialAddonsCache(): Boolean = prefs.contains(KEY_GUEST_ADDONS)
 
-    /**
-     * The local profile: no account, the official addons, and everything the
-     * viewer saves staying on this device. The desktop client calls this guest
-     * mode and remembers the choice across restarts; so does this.
-     */
-    fun guest(): Boolean = prefs.getBoolean(KEY_GUEST, false)
-
-    fun saveGuest(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_GUEST, enabled).apply()
-    }
-
-    /** The official addons of the guest profile, cached so it starts offline. */
+    /** The installed official addons, cached so the board starts offline. */
     fun guestAddons(): List<AddonDescriptor> = decode(KEY_GUEST_ADDONS) ?: emptyList()
 
     fun saveGuestAddons(addons: List<AddonDescriptor>) {
@@ -133,7 +113,6 @@ class PrefsStore(context: Context) {
         const val KEY_DISABLED = "disabledAddons"
         const val KEY_ORDER = "addonOrder"
         const val KEY_LOCAL = "localAddons"
-        const val KEY_GUEST = "guestMode"
         const val KEY_GUEST_ADDONS = "guestAddons"
         const val MAX_PROGRESS = 80
         const val MAX_SEARCHES = 8

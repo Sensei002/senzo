@@ -2,6 +2,20 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.1.7 - 2026-11-30
+
+### Local-first
+
+- Removed SENZO sign-in, sign-up, account screens, password reset and cloud sync from desktop and Android. Every install now opens as a local profile with no account prompt.
+- First launch goes from the welcome screen straight to **Board** with the official add-ons already installed.
+- Removed the account card and website links from Settings. Local profiles, PIN protection, themes, library, watch progress and add-ons stay on the device.
+- Android now keeps installed add-ons in one local list, so an add-on you remove is not restored from a cached account set on the next launch.
+
+### Updates
+
+- Desktop: a new update now appears as a Nuvio-style bar at the bottom of the Board, with the version and download size, release-notes button, **Update** pill and a close button. It works in normal and living-room mode and leaves the top SENZO chrome untouched.
+- The automatic update check no longer opens the release-notes dialog over the board; **Update** installs immediately or **i** opens the details.
+
 ## 0.1.6 - 2026-11-30
 
 ### Fixes

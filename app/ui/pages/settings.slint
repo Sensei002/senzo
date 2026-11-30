@@ -254,13 +254,6 @@ export component SettingsPage inherits Rectangle {
     in-out property <string> streaming-logs-text: @tr("No logs loaded. Click Refresh.");
     in property <IconData> refresh-icon;
     in property <IconData> folder-icon;
-    in property <string> user-email: "";
-    in property <string> account-url: "";
-    in property <image> user-avatar;
-    in property <image> anonymous-avatar;
-    in property <image> default-avatar;
-    in property <bool> has-avatar: false;
-    in property <bool> authenticated: false;
     in-out property <color> subtitles-text-color: #ffffffff;
     in-out property <color> subtitles-background-color: #00000000;
     in-out property <color> subtitles-outline-color: #000000ff;
@@ -305,7 +298,6 @@ export component SettingsPage inherits Rectangle {
     callback change-hardware-acceleration(bool);
     callback change-thumbnail-previews(bool);
     callback clear-search-history;
-    callback request-password-reset(string);
     callback shutdown-server;
     callback change-seeding-enabled(bool);
     callback change-dht-enabled(bool);
@@ -335,7 +327,6 @@ export component SettingsPage inherits Rectangle {
     callback change-seek-duration(string);
     callback change-pause-on-minimize(bool);
     callback change-quit-on-close(bool);
-    callback logout;
     callback change-subtitles-text-color(color);
     callback change-subtitles-background-color(color);
     callback change-subtitles-outline-color(color);
@@ -623,59 +614,6 @@ export component SettingsPage inherits Rectangle {
                     unit: root.unit;
                     title: @tr("SETTINGS_NAV_GENERAL" => "General");
 
-                    Rectangle {
-                        height: 7 * root.unit;
-                        background: transparent;
-
-                        HorizontalLayout {
-                            spacing: 1.5 * root.unit;
-                            alignment: start;
-
-                            Rectangle {
-                                width: 5 * root.unit;
-                                height: 5 * root.unit;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: self.width / 2;
-                                background: Theme.overlay;
-                                clip: true;
-
-                                Image {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    source: root.authenticated
-                                        ? (root.has-avatar ? root.user-avatar : root.default-avatar)
-                                        : root.anonymous-avatar;
-                                    image-fit: cover;
-                                }
-                            }
-
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                spacing: 0.35 * root.unit;
-
-                                Text {
-                                    text: root.authenticated
-                                        ? root.user-email
-                                        : @tr("ANONYMOUS_USER" => "Anonymous user");
-                                    color: Theme.text-primary;
-                                    font-size: 1.05 * root.unit;
-                                    font-weight: 600;
-                                    overflow: elide;
-                                }
-                                SettingsLink {
-                                    unit: root.unit;
-                                    label: root.authenticated
-                                        ? @tr("LOG_OUT" => "Log out")
-                                        : @tr("LOG_IN_SIGN_UP" => "Log in / Sign up");
-                                    clicked => {
-                                        root.logout();
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_DISCORD" => "Show watching activity on Discord");
@@ -725,21 +663,6 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if (root.authenticated) : SettingsLink {
-                        unit: root.unit;
-                        label: @tr("SETTINGS_MANAGE_ACCOUNT" => "Manage SENZO account");
-                        clicked => { root.open-external-url(root.account-url + "/account"); }
-                    }
-                    if (root.authenticated) : SettingsLink {
-                        unit: root.unit;
-                        label: @tr("SETTINGS_CHANGE_PASSWORD" => "Change password");
-                        clicked => { root.request-password-reset(root.user-email); }
-                    }
-                    SettingsLink {
-                        unit: root.unit;
-                        label: @tr("SETTINGS_SUPPORT" => "Contact support");
-                        clicked => { root.open-external-url(root.account-url + "/support"); }
-                    }
                     SettingsLink {
                         unit: root.unit;
                         label: @tr("SETTINGS_SOURCE_CODE" => "Source code");
@@ -747,24 +670,14 @@ export component SettingsPage inherits Rectangle {
                     }
                     SettingsLink {
                         unit: root.unit;
-                        label: @tr("TERMS_OF_SERVICE" => "Terms of Service");
-                        clicked => { root.open-external-url(root.account-url + "/terms"); }
-                    }
-                    SettingsLink {
-                        unit: root.unit;
-                        label: @tr("PRIVACY_POLICY" => "Privacy Policy");
-                        clicked => { root.open-external-url(root.account-url + "/privacy"); }
-                    }
-                    if (root.authenticated) : SettingsLink {
-                        unit: root.unit;
-                        label: @tr("SETTINGS_ACC_DELETE" => "Request account deletion");
-                        clicked => { root.open-external-url(root.account-url + "/account/delete"); }
+                        label: @tr("HELP_FEEDBACK" => "Help & Feedback");
+                        clicked => { root.open-external-url("https://github.com/Sensei002/senzo/issues"); }
                     }
                 }
 
                 profiles-sec := SettingsSection {
                     unit: root.unit;
-                    title: @tr("PROFILES_TITLE" => "Account & Profiles");
+                    title: @tr("PROFILES_TITLE" => "Profiles");
                     ProfileManager {
                         width: 100%;
                         profiles: root.local-profiles;

@@ -23,8 +23,10 @@ pub struct AppConfig {
     #[serde(alias = "thumbfast_enabled")]
     pub thumbnail_previews_enabled: bool,
     pub onboarding_completed: bool,
-    /// Keep the local guest experience active across application restarts.
-    pub guest_mode: bool,
+    /// One-time seed of the official add-ons for a brand-new local profile.
+    /// It stays true after the user removes every add-on, so an intentionally
+    /// empty board is not silently repopulated on the next launch.
+    pub official_addons_seeded: bool,
     pub download_bandwidth_limit_bps: u64,
     pub region: String,
     pub home_row_order: Vec<String>,
@@ -180,7 +182,7 @@ impl Default for AppConfig {
             active_shader_preset: 0,
             thumbnail_previews_enabled: true,
             onboarding_completed: false,
-            guest_mode: false,
+            official_addons_seeded: false,
             download_bandwidth_limit_bps: 0,
             region: "US".to_owned(),
             home_row_order: Vec::new(),
@@ -623,14 +625,6 @@ pub fn load_config() -> AppConfig {
     AppConfig::default()
 }
 
-pub fn set_guest_mode(enabled: bool) {
-    let mut config = load_config();
-    if config.guest_mode != enabled {
-        config.guest_mode = enabled;
-        save_config(&config);
-    }
-}
-
 pub fn with_config<R>(read: impl FnOnce(&AppConfig) -> R) -> R {
     if let Some(lock) = APP_CONFIG.get()
         && let Ok(config) = lock.read()
@@ -839,18 +833,5 @@ mod tests {
         assert_eq!(config.theme.accent, "#ff3366");
         assert!(config.living_room_mode);
         assert!(config.esc_exit_fullscreen);
-    }
-
-    #[test]
-    fn guest_mode_is_persisted_and_legacy_configs_default_to_signed_out() {
-        let legacy: AppConfig = serde_json::from_str(r#"{"region":"US"}"#)
-            .expect("legacy configuration should deserialize");
-        assert!(!legacy.guest_mode);
-
-        let mut config = AppConfig::default();
-        config.guest_mode = true;
-        let serialized = serde_json::to_string(&config).expect("serialize guest config");
-        let restored: AppConfig = serde_json::from_str(&serialized).expect("restore guest config");
-        assert!(restored.guest_mode);
     }
 }

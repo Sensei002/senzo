@@ -86,7 +86,6 @@ fun HomeScreen(
             )
         }
         HomeTopBar(
-            email = state.session?.email.orEmpty(),
             onSearch = onSearch,
             onRefresh = onRefresh,
             onProfile = onProfile,
@@ -161,7 +160,6 @@ private fun Board(
 /** The bar that floats over the hero: the mark, search, refresh and the account. */
 @Composable
 private fun HomeTopBar(
-    email: String,
     onSearch: () -> Unit,
     onRefresh: () -> Unit,
     onProfile: () -> Unit,
@@ -208,7 +206,7 @@ private fun HomeTopBar(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = email.take(1).uppercase().ifBlank { "S" },
+                text = "G",
                 style = MaterialTheme.typography.labelLarge,
                 color = Accent,
                 textAlign = TextAlign.Center,

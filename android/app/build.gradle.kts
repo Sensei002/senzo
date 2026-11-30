@@ -34,17 +34,6 @@ val appVersionName: String = (findProperty("senzoVersionName") as String?) ?: de
 val appVersionCode: Int = (findProperty("senzoVersionCode") as String?)?.toIntOrNull()
     ?: versionCodeOf(appVersionName)
 
-// Build-time SENZO account configuration. These are public client values: the
-// Supabase anon key is designed to be embedded, and row-level security keeps
-// each account's data private. Never pass the service-role key here.
-fun buildConfigString(environment: String, fallback: String): String {
-    val value = System.getenv(environment)?.takeIf { it.isNotBlank() } ?: fallback
-    return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-}
-
-val senzoSupabaseUrl = buildConfigString("SENZO_SUPABASE_URL", "")
-val senzoSupabaseAnonKey = buildConfigString("SENZO_SUPABASE_ANON_KEY", "")
-val senzoWebUrl = buildConfigString("SENZO_WEB_URL", "https://senzo-zeta.vercel.app")
 
 val keystoreProperties = Properties().apply {
     val file = file("keystore.properties")
@@ -83,9 +72,6 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
-        buildConfigField("String", "SENZO_SUPABASE_URL", senzoSupabaseUrl)
-        buildConfigField("String", "SENZO_SUPABASE_ANON_KEY", senzoSupabaseAnonKey)
-        buildConfigField("String", "SENZO_WEB_URL", senzoWebUrl)
     }
 
     buildFeatures {
@@ -155,7 +141,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     // Session tokens and the cached cloud snapshot live in a Keystore-backed file.
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

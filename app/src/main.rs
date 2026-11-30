@@ -71,7 +71,6 @@ pub mod profiles;
 pub mod ratings;
 pub mod runtime_host;
 pub mod secure_settings;
-pub mod senzo_account;
 mod shaders;
 mod shortcuts;
 mod single_instance;
@@ -207,7 +206,6 @@ async fn run_app(
     // Set initial configuration parameters
     let navigation = NavigationController::new(initial_config.active_tab);
     navigation.project(&ui);
-    ui.set_account_web_url(senzo_account::web_url().into());
     ui.set_settings_application_version(env!("CARGO_PKG_VERSION").into());
     ui.set_settings_build_version(env!("SENZO_BUILD_VERSION").into());
     ui.set_settings_shell_version(env!("CARGO_PKG_VERSION").into());
@@ -402,7 +400,6 @@ async fn finish_startup(
     core_env::install_credential_store(credential_store.clone());
     secure_settings::install(credential_store.clone());
     integrations::install(credential_store.clone());
-    senzo_account::install(credential_store.clone());
     let download_manager = Arc::new(downloads::DownloadManager::new(credential_store, 2));
     let active_profile_id = profiles::active_profile_id()
         .await
@@ -411,54 +408,10 @@ async fn finish_startup(
         .await
         .context("could not load local profiles")?;
     let active_profile_id = select_startup_profile(&ui, local_profiles, active_profile_id).await?;
-    let (_active_profile_name, active_profile_key) = profiles::list_profiles()
-        .await
-        .ok()
-        .and_then(|profiles| {
-            profiles
-                .into_iter()
-                .find(|profile| profile.id == active_profile_id)
-                .map(|profile| {
-                    // The owner profile is the account-wide snapshot shared with
-                    // clients that have no local profile picker (Android). Other
-                    // local profiles stay separate by name.
-                    let key = if profile.role == profiles::ProfileRole::Owner {
-                        "default".to_owned()
-                    } else {
-                        profile.name.clone()
-                    };
-                    (profile.name, key)
-                })
-        })
-        .unwrap_or_else(|| ("Owner".to_owned(), "default".to_owned()));
     core_env::set_active_profile_scope(active_profile_id.as_str());
-    senzo_account::set_profile_key(&active_profile_key);
     watch_progress::initialize(active_profile_id.as_str());
     config::init_config().await;
     let mut config = config::load_config();
-
-    // Restore the SENZO session before the core runtime starts. This is a local
-    // vault read in the common case; the short timeout keeps a slow network
-    // refresh from holding the loading screen hostage.
-    let account_user = if senzo_account::is_configured() {
-        match tokio::time::timeout(
-            std::time::Duration::from_secs(4),
-            senzo_account::restore_session(),
-        )
-        .await
-        {
-            Ok(user) => user,
-            Err(_) => {
-                tracing::warn!("SENZO session restore timed out; continuing locally");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    let cloud_task = account_user
-        .as_ref()
-        .map(|_| tokio::spawn(senzo_account::cloud_check()));
 
     download_manager.set_bandwidth_limit(
         (config.download_bandwidth_limit_bps > 0).then_some(config.download_bandwidth_limit_bps),
@@ -546,42 +499,6 @@ async fn finish_startup(
         .await
         .map_err(|error| anyhow::anyhow!("storage startup task failed: {error}"))?;
 
-    if let Some(cloud_task) = cloud_task {
-        let cloud_result =
-            match tokio::time::timeout(std::time::Duration::from_secs(5), cloud_task).await {
-                Ok(Ok(result)) => Some(result),
-                Ok(Err(error)) => {
-                    tracing::warn!(%error, "SENZO cloud startup task failed");
-                    None
-                }
-                Err(_) => {
-                    tracing::warn!("SENZO cloud startup check timed out; local writes are paused");
-                    None
-                }
-            };
-        if let Some(Ok((cloud, apply_cloud))) = cloud_result
-            && apply_cloud
-            && let Some(cloud) = cloud
-        {
-            if let Err(error) = senzo_account::apply_cloud_to_local(
-                &cloud.state,
-                &mut startup_storage.profile,
-                &mut startup_storage.library,
-                &mut config,
-            )
-            .await
-            {
-                tracing::warn!(%error, "could not apply the SENZO cloud snapshot");
-            } else {
-                senzo_account::mark_cloud_applied(cloud.updated_at, &cloud.state).await;
-                tracing::info!(
-                    library_items = startup_storage.library.items.len(),
-                    "applied SENZO cloud snapshot at startup"
-                );
-            }
-        }
-    }
-
     // Stremio account sessions are no longer used. Clear a legacy auth key
     // from the stored profile before the core runtime starts so it never
     // attempts a Stremio login; the library and add-ons stay intact.
@@ -591,6 +508,26 @@ async fn finish_startup(
             DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&startup_storage.profile)).await
         {
             tracing::warn!(%error, "could not clear the legacy Stremio session from the profile");
+        }
+    }
+
+    // A brand-new local profile starts with the same official add-ons as
+    // Android. The flag is persisted after the first attempt so an intentionally
+    // empty add-on list is not repopulated on the next launch.
+    if !config.official_addons_seeded {
+        let seeded_profile = startup_storage.profile.addons.is_empty();
+        if seeded_profile {
+            startup_storage.profile.addons = stremio_core::constants::OFFICIAL_ADDONS.clone();
+        }
+        config.official_addons_seeded = true;
+        if let Err(error) = config::save_config_async(&config).await {
+            tracing::warn!(%error, "could not persist the official add-on seed flag");
+        }
+        if seeded_profile
+            && let Err(error) =
+                DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&startup_storage.profile)).await
+        {
+            tracing::warn!(%error, "could not persist the official add-ons for the new profile");
         }
     }
 
@@ -663,28 +600,7 @@ async fn finish_startup(
     let (runtime, rx) = Runtime::<DesktopEnv, _>::new(model, all_effects, 1000);
     let runtime = Arc::new(runtime);
 
-    // The stored profile was sanitized before the runtime started; only the
-    // retired OS credential remains to be removed.
-    senzo_account::delete_legacy_credential(active_profile_id.as_str());
-    if let Some(user) = account_user.as_ref() {
-        crate::config::set_guest_mode(false);
-        ui.set_username(user.email.as_str().into());
-        ui.set_avatar_letter(
-            user.email
-                .chars()
-                .next()
-                .unwrap_or('U')
-                .to_uppercase()
-                .to_string()
-                .into(),
-        );
-        ui.set_has_avatar_image(false);
-    } else if config.guest_mode {
-        // A guest choice is local to SENZO and survives restarts.
-        ui.set_username("Guest".into());
-        ui.set_avatar_letter("G".into());
-    }
-    senzo_account::start_sync(runtime.clone());
+    // SENZO has no accounts: every install is a local profile.
 
     {
         let ui_weak_refresh = ui_weak.clone();
@@ -966,12 +882,6 @@ fn setup_live_profile_switch(
                 if let Err(error) = download_manager.pause_profile(previous_id.as_str()).await {
                     tracing::warn!(%error, "could not pause every previous-profile download");
                 }
-                let profile_key = if target.role == profiles::ProfileRole::Owner {
-                    "default".to_owned()
-                } else {
-                    target.name.clone()
-                };
-                senzo_account::set_profile_key(&profile_key);
                 Ok((previous_id, true))
             }
             .await;
@@ -1012,7 +922,7 @@ fn setup_live_profile_switch(
                     });
                     tokio::spawn(async move {
                         tokio::time::sleep(std::time::Duration::from_millis(450)).await;
-                        if let Err(error) = senzo_account::relaunch() {
+                        if let Err(error) = relaunch_app() {
                             let message = format!(
                                 "{error}. Close and reopen SENZO to finish switching profile."
                             );
@@ -1338,6 +1248,39 @@ fn metadata_provider_kind(name: &str) -> Option<media_integrations::ProviderKind
         "RPDB" => Some(media_integrations::ProviderKind::Rpdb),
         _ => None,
     }
+}
+
+fn relaunch_app() -> Result<(), String> {
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("Could not locate the SENZO executable: {error}"))?;
+    #[cfg(windows)]
+    {
+        let path = executable.display().to_string().replace('\'', "''");
+        std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!("Start-Sleep -Seconds 1; Start-Process -FilePath '{path}'"),
+            ])
+            .spawn()
+            .map_err(|error| format!("Could not restart SENZO: {error}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("sh")
+            .args([
+                "-c",
+                "sleep 1; exec \"$1\"",
+                "senzo-restart",
+                executable.to_string_lossy().as_ref(),
+            ])
+            .spawn()
+            .map_err(|error| format!("Could not restart SENZO: {error}"))?;
+    }
+    let _ = slint::quit_event_loop();
+    Ok(())
 }
 
 fn format_debrid_status(status: debrid::AccountStatus) -> String {

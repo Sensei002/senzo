@@ -31,12 +31,6 @@ impl CredentialRef {
         Self::new(format!("stremio-auth/{profile_id}"))
     }
 
-    /// The signed-in SENZO account session is shared by every local profile on
-    /// this device; profile-scoped data is separated by the cloud snapshot key.
-    pub fn senzo_session() -> Result<Self, CredentialError> {
-        Self::new("senzo-session")
-    }
-
     pub fn expose_id(&self) -> &str {
         &self.0
     }
@@ -46,7 +40,6 @@ impl CredentialRef {
 #[serde(rename_all = "kebab-case")]
 pub enum SecretKind {
     StremioAuth,
-    SenzoSession,
     ProviderApiKey,
     DebridCredential,
     IptvCredential,

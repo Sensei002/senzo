@@ -226,46 +226,6 @@ data class MetaResponse(val meta: Meta? = null)
 @Serializable
 data class StreamResponse(val streams: List<Stream> = emptyList())
 
-/** A signed-in SENZO account. Tokens are kept in private preferences. */
-@Serializable
-data class Session(
-    val accessToken: String,
-    val refreshToken: String,
-    val expiresAt: Long,
-    val email: String,
-    val userId: String,
-)
-
-/**
- * One portable cloud save. [library] and [plugins] stay as raw JSON so an
- * Android build that does not understand a newer desktop field can send the
- * snapshot back without erasing it.
- */
-@Serializable
-data class CloudState(
-    val version: Int = 1,
-    val library: JsonElement? = null,
-    /** Null means the snapshot had no addon key; an empty list clears them. */
-    val addons: List<AddonDescriptor>? = null,
-    @SerialName("watch_progress") val watchProgress: List<CloudProgress> = emptyList(),
-    val plugins: JsonElement? = null,
-)
-
-/** The desktop snapshot's resume point, with optional display metadata. */
-@Serializable
-data class CloudProgress(
-    @SerialName("meta_id") val metaId: String = "",
-    @SerialName("video_id") val videoId: String = "",
-    val position: Long = 0,
-    val duration: Long = 0,
-    @SerialName("updated_at") val updatedAt: Long = 0,
-    val type: String = "",
-    val name: String = "",
-    val poster: String? = null,
-    val season: Int? = null,
-    val episode: Int? = null,
-    @SerialName("episode_title") val episodeTitle: String? = null,
-)
 
 /** A playable stream, flattened from an addon response. */
 data class StreamItem(

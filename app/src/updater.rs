@@ -44,6 +44,7 @@ const WINDOWS_INSTALLER_NAME: &str = "senzo-installer";
 struct AvailableUpdate {
     release: Release,
     can_install: bool,
+    download_size: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -186,7 +187,7 @@ pub(crate) fn setup(
         let views = action_views.clone();
         tokio::spawn(async move {
             if let Some(update) = updater.available_update() {
-                project_available_update(views, update);
+                project_available_update(views, update, true);
             } else {
                 updater.check(views, CheckKind::Manual).await;
             }
@@ -201,6 +202,13 @@ pub(crate) fn setup(
         tokio::spawn(async move {
             updater.install(views).await;
         });
+    });
+
+    let details_ui = ui.as_weak();
+    ui.on_update_show_details(move || {
+        if let Some(ui) = details_ui.upgrade() {
+            ui.set_update_dialog_open(true);
+        }
     });
 
     let dismiss_ui = ui.as_weak();
@@ -294,7 +302,7 @@ impl Updater {
                     SettingsUpdateAction::ViewUpdate,
                     true,
                 );
-                project_available_update(views, update);
+                project_available_update(views, update, false);
             }
             Ok(None) => {
                 self.set_available(None);
@@ -391,6 +399,7 @@ fn fetch_latest_stable() -> Result<Option<AvailableUpdate>> {
         // replace itself with an older published release. Only a stable build
         // can hand off to the downloaded installer.
         can_install: is_stable_channel() && has_native_installer(&release),
+        download_size: release_asset_size(&release),
         release,
     }))
 }
@@ -431,6 +440,39 @@ fn has_native_installer(release: &Release) -> bool {
 #[cfg(not(target_os = "windows"))]
 fn has_native_installer(_release: &Release) -> bool {
     false
+}
+
+fn release_asset_size(release: &Release) -> Option<u64> {
+    let identifier: Option<&str> = {
+        #[cfg(target_os = "windows")]
+        {
+            Some(WINDOWS_ASSET_IDENTIFIER)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            None
+        }
+    };
+    let asset = release.asset_for(self_update::get_target(), identifier)?;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("senzo")
+        .timeout(Duration::from_secs(8))
+        .build()
+        .ok()?;
+    let response = client.head(&asset.download_url).send().ok()?;
+    if response.status().is_success() {
+        response.content_length()
+    } else {
+        None
+    }
+}
+
+fn format_download_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -696,18 +738,25 @@ fn project_settings(
     });
 }
 
-fn project_available_update(views: UpdateViews, update: AvailableUpdate) {
+fn project_available_update(views: UpdateViews, update: AvailableUpdate, open_dialog: bool) {
     let version = display_version(&update.release.version).to_owned();
     let notes = release_notes(&update.release);
     let can_install = update.can_install;
+    let download_size = update
+        .download_size
+        .map(format_download_size)
+        .unwrap_or_default();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = views.ui.upgrade() {
+            ui.set_update_banner_size(download_size.into());
             ui.set_update_dialog_version(version.into());
             ui.set_update_dialog_notes(notes);
             ui.set_update_dialog_can_install(can_install);
             ui.set_update_dialog_status_state(DialogStatus::None as i32);
             ui.set_update_installing(false);
-            ui.set_update_dialog_open(true);
+            if open_dialog {
+                ui.set_update_dialog_open(true);
+            }
         }
         if let Some(tray) = views.tray.as_ref() {
             tray.set_update_can_install(can_install);
@@ -735,6 +784,9 @@ fn project_install_error(views: UpdateViews, status: DialogStatus) {
         if let Some(ui) = views.ui.upgrade() {
             ui.set_update_installing(false);
             ui.set_update_dialog_status_state(status as i32);
+            // The banner starts an install without opening the dialog, so a
+            // failure must reveal it or the user would get no feedback.
+            ui.set_update_dialog_open(true);
         }
         if let Some(tray) = views.tray.as_ref() {
             tray.set_update_installing(false);

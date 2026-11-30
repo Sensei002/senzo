@@ -1,0 +1,139 @@
+import { Theme } from "../theme.slint";
+import { PillButton } from "./button.slint";
+
+// Nuvio-style floating release notice. It sits at the bottom of the Board so
+// the top SENZO chrome stays untouched in both desktop and living-room mode.
+export component UpdateBanner inherits Rectangle {
+    in property <length> unit: 1px;
+    in property <string> version: "";
+    in property <string> download-size: "";
+    in property <bool> installing: false;
+
+    callback update-requested();
+    callback details-requested();
+    callback dismissed();
+
+    height: 7.2 * root.unit;
+    border-radius: 1.05 * root.unit;
+    background: #121214F5;
+    border-width: 1px;
+    border-color: Theme.divider;
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 1.4 * root.unit;
+        padding-right: 0.9 * root.unit;
+        spacing: 1.05 * root.unit;
+
+        Rectangle {
+            width: 3.7 * root.unit;
+            height: 3.7 * root.unit;
+            border-radius: 1.05 * root.unit;
+            background: Theme.accent.with-alpha(0.18);
+
+            Image {
+                width: 1.9 * root.unit;
+                height: 1.9 * root.unit;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("../assets/images/icons/cloud-sync.svg");
+                colorize: Theme.accent;
+                image-fit: contain;
+            }
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 0.22 * root.unit;
+
+            Text {
+                text: root.installing ? @tr("Installing update…") : @tr("Update available");
+                color: #FFFFFF;
+                font-size: 1.02 * root.unit;
+                font-weight: 800;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.installing
+                    ? @tr("SENZO v{} · preparing the installer", root.version)
+                    : (root.download-size == ""
+                        ? @tr("SENZO v{} · ready to download", root.version)
+                        : @tr("SENZO v{} · {}", root.version, root.download-size));
+                color: #A8A8AD;
+                font-size: 0.8 * root.unit;
+                overflow: elide;
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; background: transparent; }
+
+        Rectangle {
+            width: 3.1 * root.unit;
+            height: 3.1 * root.unit;
+            border-radius: self.width / 2;
+            background: details-area.has-hover ? Theme.overlay-hover : transparent;
+            accessible-role: button;
+            accessible-label: @tr("Release notes");
+            accessible-action-default => { root.details-requested(); }
+
+            Image {
+                width: 1.45 * root.unit;
+                height: 1.45 * root.unit;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("../assets/images/icons/info.svg");
+                colorize: details-area.has-hover ? #FFFFFF : #B8B8BD;
+                image-fit: contain;
+            }
+
+            details-area := TouchArea {
+                clicked => { root.details-requested(); }
+            }
+        }
+
+        PillButton {
+            width: root.installing ? 10.6 * root.unit : 8.4 * root.unit;
+            height: 3.2 * root.unit;
+            unit: root.unit;
+            label: root.installing ? @tr("Installing…") : @tr("Update");
+            label-font-size: 0.92 * root.unit;
+            label-font-weight: 800;
+            primary: true;
+            accent-color: #FFFFFF;
+            hover-color: root.installing ? #D4D4D8 : #F3F3F4;
+            foreground-color: #09090B;
+            hover-foreground-color: #09090B;
+            show-hover-outline: false;
+            drop-shadow-blur: 0px;
+            enabled: !root.installing;
+            accessible-name: @tr("Update SENZO");
+            clicked => { root.update-requested(); }
+        }
+
+        Rectangle {
+            width: 2.8 * root.unit;
+            height: 2.8 * root.unit;
+            border-radius: self.width / 2;
+            background: close-area.has-hover ? Theme.overlay-hover : transparent;
+            accessible-role: button;
+            accessible-label: @tr("Dismiss update notice");
+            accessible-action-default => { root.dismissed(); }
+
+            Image {
+                width: 1.15 * root.unit;
+                height: 1.15 * root.unit;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("../assets/images/icons/close.svg");
+                colorize: close-area.has-hover ? #FFFFFF : #D4D4D8;
+                image-fit: contain;
+            }
+
+            close-area := TouchArea {
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}

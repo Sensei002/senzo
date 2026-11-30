@@ -1,16 +1,16 @@
 # SENZO for Android
 
-The Android client of the same SENZO account the desktop application uses.
-It is a native Kotlin and Jetpack Compose application: sign-in, the cloud
-snapshot and the addon protocol are implemented directly against Supabase and
-the Stremio-compatible addon endpoints, so the same account works on both.
+The Android client of the same local-first media center as the desktop
+application. It is a native Kotlin and Jetpack Compose application. There is
+no account, sign-up or cloud sync; the Stremio-compatible addon endpoints are
+called directly and everything you save stays on the device.
 
 ## What it does
 
-- Signs in or creates a SENZO account through Supabase Auth.
-- Pulls and pushes the library, resume points, addons and plugin setup to the
-  same `senzo_account_state` row the desktop client uses.
-- Reads the addon collection from SENZO and caches it for the next start.
+- Opens straight on the board as a local profile, with no sign-in screen.
+- Seeds the official addons on first launch and caches their manifests for the
+  next start.
+- Keeps installed addons, library, resume points and settings on the device.
 - Shows the board as one row per addon catalogue, like the desktop Board tab.
 - Searches every addon that advertises the `search` extra.
 - Opens details, seasons and episodes from the addon metadata.
@@ -33,11 +33,6 @@ gradle :app:assembleRelease
 The version name is read from `app/Cargo.toml`, so the APK and the desktop
 release always carry the same version. CI overrides it with
 `-PsenzoVersionName=<tag>` and `-PsenzoVersionCode=<build number>`.
-
-SENZO accounts are compiled in as `BuildConfig.SENZO_SUPABASE_URL`,
-`SENZO_SUPABASE_ANON_KEY` and `SENZO_WEB_URL`. Set the matching environment
-variables (or Gradle properties) before building; the anon key is public, the
-service-role key must never be added to the app.
 
 ## Signing
 

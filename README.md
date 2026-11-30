@@ -23,7 +23,7 @@
 
 **SENZO** is an independent, native media center built around content discovery, flexible playback, and a personal media library. It brings catalogs, community add-ons, provider plugins, media sources, local files, downloads, and playback tools together across desktop and Android.
 
-The desktop app is written in **Rust** with a **Slint** interface. The Android app is written in **Kotlin** with **Jetpack Compose**. Both clients use the same Stremio-compatible add-on ecosystem and the same SENZO account, so your library, watch progress, add-ons and settings follow you between them.
+The desktop app is written in **Rust** with a **Slint** interface. The Android app is written in **Kotlin** with **Jetpack Compose**. Both clients use the same Stremio-compatible add-on ecosystem, and each keeps its own library, watch progress, add-ons and settings on the device.
 
 > SENZO is actively developed. Features and platform support can change between development builds. See the [changelog](CHANGELOG.md) for current changes.
 
@@ -39,7 +39,7 @@ The desktop app is written in **Rust** with a **Slint** interface. The Android a
 | **Best for** | Full media-center setup, local library, downloads, themes, and advanced playback | Watching and browsing on a phone or tablet |
 | **Library source** | Stremio add-ons, Plugins, local folders, and torrent files | Stremio add-ons, Plugins, and torrent or HTTP streams |
 
-Both clients support guest use. A SENZO account is optional; when you sign in, your library, resume points, add-ons, plugin settings and installed add-ons sync through SENZO's Supabase project.
+Both clients are local-first. There is no SENZO account, sign-up or cloud sync: everything you save stays on the device, and the official add-ons are ready on first launch.
 
 ---
 
@@ -102,14 +102,9 @@ If the portable binary reports missing libraries, install the matching package i
 2. Drag **SENZO** into **Applications**.
 3. Launch it from Applications. If macOS blocks the first launch, Control-click the app, choose **Open**, and confirm.
 
-#### 3. Choose an account or continue as a guest
+#### 3. Start using SENZO
 
-On the welcome screen you can:
-
-- **Continue without signing in** to use a local guest profile.
-- **Sign in or create a SENZO account** to sync your library, resume points, add-ons and settings across devices.
-
-You can change this later in **Settings**. Guest data stays on the device until you sign in.
+After the welcome screen, SENZO opens on the **Board** with the official add-ons. There is no account to create and nothing to sign in to. Your local profiles, library, add-ons and settings stay on this device.
 
 #### 4. Install add-ons for something to watch
 
@@ -154,14 +149,13 @@ Use the **arm64** build unless you know your device is 32-bit. SENZO for Android
 
 SENZO is distributed directly through GitHub Releases and is not currently on Google Play. Updates are downloaded inside the app from **Settings**.
 
-#### 3. Sign in or continue as a guest
+#### 3. Start using SENZO
 
-- **Continue without an account** starts with the official guest add-ons.
-- **Sign in** with the same SENZO account you use on desktop to load your library, resume points and add-ons.
+SENZO opens straight on the board with the official add-ons. No account or sign-in is needed, and everything you save stays on the phone or tablet.
 
 #### 4. Add catalogs and play
 
-1. Open **Add-ons** to browse the directory, install an add-on, or manage the ones already on your account.
+1. Open **Add-ons** to browse the directory, install an add-on, or manage the ones already installed.
 2. Return to the home board, or use **Search** to find a title.
 3. Open a movie or episode, choose a stream, and tap **Play**.
 4. Use the player for subtitles, audio tracks, speed, and fullscreen.
@@ -182,7 +176,7 @@ Android supports both direct HTTP streams and torrent streams. Torrents may take
 - **A torrent takes a while to start:** SENZO waits for a verified opening piece before playback so it does not start in the middle. Give it a few seconds on slower swarms.
 - **Linux portable binary will not start:** install libmpv and the GTK/X11 or Wayland libraries listed by your distribution, or use the DEB, Arch, or RPM package.
 
-For playback bugs, include the platform, SENZO version, source type, and a player log where possible. Never post account passwords, debrid tokens, or other private credentials.
+For playback bugs, include the platform, SENZO version, source type, and a player log where possible. Never post debrid tokens or other private credentials.
 
 ---
 
@@ -191,7 +185,7 @@ For playback bugs, include the platform, SENZO version, source type, and a playe
 ### Shared by desktop and Android
 
 - Stremio-compatible catalogs, metadata, and add-ons.
-- Guest mode with official add-ons, or optional SENZO account sync.
+- Local-first use with official add-ons and no account or cloud sync.
 - Provider plugins from Nuvio-compatible repositories, with per-provider controls.
 - Search, details, seasons, episodes, and ranked stream selection.
 - HTTP and torrent playback where the source supports it.
@@ -219,13 +213,12 @@ Feature availability depends on the installed add-on, provider, source, network,
 
 ---
 
-## Accounts, guest mode, and your data
+## Local profiles and your data
 
-**You can use SENZO without signing in.** Choose **Continue without signing in** on desktop or **Continue without an account** on Android.
+SENZO has no account system, sign-up, sign-in or cloud sync. Every install is a local profile.
 
-- **Guest mode:** uses a local profile and locally stored application data. The Android guest profile starts with the official add-ons.
-- **Optional SENZO sign-in:** creates or connects a SENZO account. Sign-in, account storage and cross-device sync are handled by SENZO's Supabase project; Stremio only supplies add-on manifests and resources.
-- **Add-on choice stays yours:** add-ons are managed by the user. SENZO does not bundle or silently enable Torrentio.
+- **Desktop profiles:** Owner, Standard and Kids profiles are local to the computer, with optional PIN protection and per-profile library, resume points and settings.
+- **Add-on choice stays yours:** add-ons are managed on the device. SENZO does not bundle or silently enable Torrentio.
 - **Local application data:** desktop settings, logs, caches, and library data stay in the operating system's local application-data area under SENZO. Android data stays in the app's private storage.
 
 Desktop data locations:
@@ -234,13 +227,13 @@ Desktop data locations:
 - **Linux:** `$XDG_DATA_HOME/SENZO` (or the standard local data directory when `XDG_DATA_HOME` is unset)
 - **macOS:** the standard application-support directory under your user Library.
 
-SENZO does not require a separate SENZO cloud account to get started.
+Data never leaves the device through SENZO. Add-ons and provider plugins still contact their own servers when you browse or play something.
 
 ---
 
 ## Downloads and updates
 
-- **Stable releases:** [GitHub Releases](https://github.com/Sensei002/senzo/releases/latest).
+- **Stable releases:** [GitHub Releases](https://github.com/Sensei002/senzo/releases/latest). When a newer stable release is available, desktop shows an **Update available** bar at the bottom of the Board with a one-click **Update** action.
 - **Android updates:** open **Settings** in the app. If a newer release publishes an APK, SENZO offers the download and install flow there.
 - **Development builds:** open [GitHub Actions](https://github.com/Sensei002/senzo/actions) and choose a successful desktop or Android build. Development builds can contain unfinished work.
 
@@ -347,7 +340,7 @@ Bug reports, feature suggestions, and technical feedback are welcome.
 
 1. Search the [existing issues](https://github.com/Sensei002/senzo/issues) to avoid duplicates.
 2. Include your operating system, SENZO version or commit, and relevant logs when reporting a problem.
-3. For playback problems, include the source type and player diagnostics where possible. Do not post private tokens, account credentials, or personal data.
+3. For playback problems, include the source type and player diagnostics where possible. Do not post private tokens or personal data.
 
 ---
 
