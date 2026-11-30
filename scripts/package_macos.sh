@@ -144,12 +144,23 @@ rm -rf "$stage"
 mkdir -p "$stage"
 ditto "$app" "$stage/SENZO.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "SENZO" -srcfolder "$stage" -ov -format UDZO "$dmg" >/dev/null
-rm -rf "$stage"
+# hdiutil can transiently fail with "Resource busy" on fresh runners
+# when diskimages-helper is still releasing a prior mount. Keep the same
+# volume name, detach anything left behind, and retry before failing.
+sync || true
+for attempt in 1 2 3; do
+    if hdiutil create -volname "SENZO" -srcfolder "$stage" -ov -format UDZO "$dmg" >/dev/null; then
+        break
+    fi
+    echo "hdiutil create failed (attempt $attempt/3); retrying" >&2
+    hdiutil detach "/Volumes/SENZO" -force >/dev/null 2>&1 || true
+    sleep $((attempt * 5))
+done
 if [[ ! -s "$dmg" ]]; then
     echo "failed to build disk image: $dmg" >&2
     exit 1
 fi
+rm -rf "$stage"
 
 echo "Bundle: $app"
 echo "Image:  $dmg ($(du -h "$dmg" | cut -f1))"
