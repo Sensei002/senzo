@@ -689,14 +689,17 @@ async fn remember_account(user_id: &str) {
 async fn clear_local_account(
     runtime: &std::sync::Arc<stremio_core::runtime::Runtime<DesktopEnv, AppModel>>,
 ) -> Result<(), String> {
-    let model = runtime
-        .model()
-        .map_err(|error| format!("Could not load the local profile: {error}"))?;
-    let mut profile = model.ctx.profile.clone();
+    // Keep the read guard inside this block. Holding it across the storage
+    // awaits below makes the enclosing auth task non-Send.
+    let (mut profile, mut library) = {
+        let model = runtime
+            .model()
+            .map_err(|error| format!("Could not load the local profile: {error}"))?;
+        (model.ctx.profile.clone(), model.ctx.library.clone())
+    };
     // A fresh SENZO account starts with the same official add-ons as the
     // guest profile, never an empty board.
     profile.addons = stremio_core::constants::OFFICIAL_ADDONS.clone();
-    let mut library = model.ctx.library.clone();
     library.items.clear();
     let mut config = crate::config::load_config();
     config.plugins = crate::nuvio_plugins::PluginsConfig::default();
@@ -934,6 +937,14 @@ pub fn capture_state(model: &AppModel) -> CloudState {
     }
 }
 
+/// Take an owned snapshot without letting the model read guard cross an
+/// await point in the sync task.
+fn capture_current_state(
+    runtime: &stremio_core::runtime::Runtime<DesktopEnv, AppModel>,
+) -> Option<CloudState> {
+    runtime.model().ok().map(|model| capture_state(&model))
+}
+
 fn fingerprint(state: &CloudState) -> String {
     #[derive(Serialize)]
     struct Material<'a> {
@@ -1000,11 +1011,9 @@ pub fn start_sync(runtime: std::sync::Arc<stremio_core::runtime::Runtime<Desktop
             if !is_signed_in() || !SYNC_SAFE.load(Ordering::SeqCst) {
                 continue;
             }
-            let Ok(model) = runtime.model() else {
+            let Some(state) = capture_current_state(&runtime) else {
                 continue;
             };
-            let state = capture_state(&model);
-            drop(model);
             let fingerprint = fingerprint(&state);
             if LAST_PUSH
                 .lock()
