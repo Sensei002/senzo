@@ -22,8 +22,6 @@ concurrency:
   group: senzo-android-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-
 jobs:
   apk:
     name: Android APK
