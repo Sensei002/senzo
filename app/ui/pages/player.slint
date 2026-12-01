@@ -160,24 +160,40 @@ component DeckPlayButton inherits Rectangle {
     }
 }
 
-component TrackItem inherits ButtonSurface {
+// Every playback flyout uses the Command Deck's material so the panel reads
+// as the deck unfolding upward, not as a separate Stremio-era popup parked at
+// the edge of the video.
+component DeckMenuSurface inherits Rectangle {
+    background: @linear-gradient(125deg,
+        Theme.modal-background.with-alpha(0.98) 0%,
+        Theme.background.with-alpha(0.96) 55%,
+        Theme.modal-background.with-alpha(0.98) 100%);
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: Theme.primary-accent.with-alpha(0.32);
+    drop-shadow-offset-y: 12px;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: Theme.background-dark-40;
+    clip: true;
+
+    @children
+}
+
+component TrackItem inherits Rectangle {
     in property <string> label;
     in property <string> secondary-label: "";
     in property <bool> active;
     in property <bool> available: true;
-    // Mirrors stremio-web's `.language-option` (3.5rem) and `.variant-option`
-    // (4rem): 1.5rem side padding, a 1.1rem label over an optional 0.9rem
-    // origin line with a 0.25rem gap, and a 0.5rem selected dot sitting inside
-    // the same padding with a 1rem gap. The web does not re-weight the label on
-    // selection — the dot alone marks it.
     in property <length> row-height: secondary-label == "" ? 56px : 64px;
+    out property <bool> has-hover: pointer.has-hover;
+    callback clicked;
+
+    width: 100%;
     height: row-height;
     border-radius: Theme.border-radius;
     background: root.has-hover
         ? (active ? Theme.overlay-hover : Theme.overlay)
         : (active ? Theme.overlay-hover : transparent);
-    accessible-name: root.label;
-    enabled: root.available;
     opacity: root.available ? 1.0 : 0.45;
 
     animate background { duration: Theme.motion-control; }
@@ -215,12 +231,142 @@ component TrackItem inherits ButtonSurface {
         border-radius: 4px;
         background: Theme.secondary-accent;
     }
+
+    pointer := TouchArea {
+        enabled: root.available;
+        mouse-cursor: MouseCursor.pointer;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-enabled: root.available;
+        accessible-action-default => {
+            if (root.available) {
+                root.clicked();
+            }
+        }
+        clicked => { root.clicked(); }
+    }
 }
 
-component PlayerMenuOption inherits MenuButton {
-    unit: 14px;
+// Menu rows are built on a plain Rectangle rather than ButtonSurface: the
+// generic button primitive does not paint reliably inside the player overlay,
+// and every row here needs an explicit full width for its layout.
+component PlayerMenuRow inherits Rectangle {
+    in property <string> label;
+    in property <image> icon-source;
+    in property <bool> show-icon: false;
+    in property <bool> show-trailing-icon: false;
+    in property <image> trailing-icon-source;
+    in property <bool> selected: false;
+    in property <length> icon-size: 22px;
+    in property <length> trailing-icon-size: 18px;
+    in property <float> trailing-icon-opacity: 0.6;
+    in property <length> label-font-size: 16px;
+    in property <int> label-font-weight: 400;
+    in property <length> horizontal-padding: 16px;
+    in property <brush> selected-color: Theme.overlay-color;
+    in property <brush> hover-color: Theme.overlay-color;
+    in property <bool> enabled: true;
+    out property <bool> has-hover: pointer.has-hover;
+    out property <bool> has-focus: row-focus.has-focus;
+    callback clicked;
+
+    width: 100%;
     height: 56px;
     border-radius: Theme.border-radius;
+    border-width: root.has-focus ? 2px : 0px;
+    border-color: Theme.surface-light;
+    background: root.selected
+        ? root.selected-color
+        : (root.has-hover ? root.hover-color : transparent);
+    opacity: root.enabled ? 1.0 : 0.4;
+    forward-focus: row-focus;
+
+    animate background { duration: Theme.motion-control; }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
+        spacing: 1.25 * 14px;
+        alignment: start;
+
+        if (root.show-icon) : Rectangle {
+            width: root.icon-size;
+            background: transparent;
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: root.icon-size;
+                height: root.icon-size;
+                source: root.icon-source;
+                colorize: Theme.primary-foreground;
+                image-fit: contain;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.primary-foreground;
+            font-size: root.label-font-size;
+            font-weight: root.label-font-weight;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if (root.show-trailing-icon) : Rectangle {
+            width: root.trailing-icon-size;
+            background: transparent;
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: root.trailing-icon-size;
+                height: root.trailing-icon-size;
+                source: root.trailing-icon-source;
+                colorize: Theme.primary-foreground;
+                image-fit: contain;
+                opacity: root.selected || root.has-hover || root.has-focus
+                    ? 1
+                    : root.trailing-icon-opacity;
+            }
+        }
+    }
+
+    row-focus := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == "\n" || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    pointer := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        accessible-action-default => {
+            if (root.enabled) {
+                root.clicked();
+            }
+        }
+        clicked => {
+            row-focus.focus();
+            root.clicked();
+        }
+    }
+}
+
+component PlayerMenuOption inherits PlayerMenuRow {
     show-icon: true;
     icon-size: 22px;
     label-font-size: 16px;
@@ -230,11 +376,16 @@ component PlayerMenuOption inherits MenuButton {
     opacity: 1;
 }
 
-component PlayerMenuSubTrigger inherits DropdownMenuSubTrigger {
-    unit: 14px;
-    height: 56px;
-    border-radius: Theme.border-radius;
+component PlayerMenuSubTrigger inherits PlayerMenuRow {
+    in property <bool> submenu-open: false;
+    in property <string> submenu-side: "left";
+    callback open-requested(bool);
+    callback close-grace-requested;
+
+    selected: root.submenu-open;
     show-icon: true;
+    show-trailing-icon: true;
+    trailing-icon-source: @image-url("../assets/images/icons/chevron-forward.svg");
     icon-size: 22px;
     trailing-icon-size: 18px;
     label-font-size: 16px;
@@ -242,7 +393,24 @@ component PlayerMenuSubTrigger inherits DropdownMenuSubTrigger {
     horizontal-padding: 16px;
     selected-color: Theme.overlay-color;
     hover-color: Theme.overlay-color;
-    opacity: 1;
+
+    changed has-hover => {
+        if (root.has-hover) {
+            root.open-requested(false);
+        } else if (!root.has-focus) {
+            root.close-grace-requested();
+        }
+    }
+
+    changed has-focus => {
+        if (root.has-focus) {
+            root.open-requested(false);
+        } else if (!root.has-hover) {
+            root.close-grace-requested();
+        }
+    }
+
+    clicked => { root.open-requested(true); }
 }
 
 // stremio-web's SideDrawerButton is a 7.5rem circle positioned 4rem beyond
@@ -1885,18 +2053,16 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-cast-menu) : cast-menu := PopupMenuSurface {
-        x: parent.width - cast-menu.width - 64px;
-        y: parent.height - cast-menu.height - 226px;
-        width: 280px;
-        height: min(300px, 72px + max(1, cast-devices.length) * 52px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.divider;
+    if (controls-visible && show-cast-menu) : cast-menu := DeckMenuSurface {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: 340px;
+        height: min(320px, 76px + max(1, cast-devices.length) * 56px);
         z: 181;
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             padding: 12px;
             spacing: 4px;
 
@@ -1938,20 +2104,34 @@ export component PlayerPage inherits Rectangle {
     }
 
     if (controls-visible && show-options-menu) : options-menu := DropdownMenuSurface {
-        x: parent.width - options-menu.width - 64px;
-        y: parent.height - options-menu.height - 226px;
-        width: 256px;
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: 340px;
         height: min(
             available-streams.length > 1 ? 472px : 408px,
-            max(160px, parent.height - 208px)
+            parent.height - 248px
         );
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 0px;
-        drop-shadow-offset-y: 22px;
-        drop-shadow-blur: 43px;
+        background: @linear-gradient(125deg,
+            Theme.modal-background.with-alpha(0.98) 0%,
+            Theme.background.with-alpha(0.96) 55%,
+            Theme.modal-background.with-alpha(0.98) 100%);
+        border-radius: 22px;
+        border-width: 1px;
+        border-color: Theme.primary-accent.with-alpha(0.32);
+        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: 32px;
         drop-shadow-color: Theme.background-dark-40;
         z: 180;
+
+        Rectangle {
+            x: 22px;
+            y: 0px;
+            width: parent.width - 44px;
+            height: 2px;
+            border-radius: 1px;
+            background: @linear-gradient(90deg, transparent 0%,
+                Theme.primary-accent 32%, Theme.secondary-accent 68%, transparent 100%);
+        }
 
         key-event(event) => {
             if (event.text == Key.Escape) {
@@ -1966,7 +2146,10 @@ export component PlayerPage inherits Rectangle {
         }
 
         ScrollView {
+            width: parent.width;
+            height: parent.height;
             horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-off;
             viewport-width: self.width;
 
             VerticalLayout {
@@ -2083,29 +2266,32 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-options-menu && show-streams-menu) : streams-menu := DropdownMenuSubSurface {
-        viewport-width: root.width;
-        viewport-height: root.height;
-        anchor-x: root.streams-anchor-x;
-        anchor-y: root.streams-anchor-y;
-        anchor-width: root.streams-anchor-width;
-        anchor-height: root.streams-anchor-height;
-        menu-width: min(480px, root.width - 96px);
-        menu-height: min(
-            min(560px, 65px + available-streams.length * 64px),
-            root.height - 48px
-        );
-        gap: 8px;
-        collision-padding: 24px;
-        preferred-side: "left";
-        focus-content-requested: root.pending-submenu-focus == "streams";
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 0px;
-        drop-shadow-offset-y: 22px;
-        drop-shadow-blur: 43px;
+    if (controls-visible && show-options-menu && show-streams-menu) : streams-menu := DropdownMenuSurface {
+        x: (root.width - self.width) / 2;
+        y: max(16px, root.height - self.height - 232px);
+        width: min(480px, root.width - 96px);
+        height: min(472px, root.height - 232px);
+        background: @linear-gradient(125deg,
+            Theme.modal-background 0%,
+            Theme.background 55%,
+            Theme.modal-background 100%);
+        border-radius: 22px;
+        border-width: 1px;
+        border-color: Theme.primary-accent.with-alpha(0.32);
+        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: 32px;
         drop-shadow-color: Theme.background-dark-40;
         z: 183;
+
+        Rectangle {
+            x: 22px;
+            y: 0px;
+            width: parent.width - 44px;
+            height: 2px;
+            border-radius: 1px;
+            background: @linear-gradient(90deg, transparent 0%,
+                Theme.primary-accent 32%, Theme.secondary-accent 68%, transparent 100%);
+        }
 
         key-event(event) => {
             if (event.text == Key.Escape) {
@@ -2118,7 +2304,11 @@ export component PlayerPage inherits Rectangle {
             }
             reject
         }
-        changed resolved-side => { root.streams-submenu-side = self.resolved-side; }
+        init => {
+            if (root.pending-submenu-focus == "streams") {
+                self.focus-menu();
+            }
+        }
         changed has-hover => {
             if (self.has-hover) {
                 submenu-close-grace.stop();
@@ -2136,6 +2326,8 @@ export component PlayerPage inherits Rectangle {
         }
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             spacing: 0px;
             HorizontalLayout {
                 height: 64px;
@@ -2171,26 +2363,32 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-options-menu && show-tools-menu) : tools-menu := DropdownMenuSubSurface {
-        viewport-width: root.width;
-        viewport-height: root.height;
-        anchor-x: root.tools-anchor-x;
-        anchor-y: root.tools-anchor-y;
-        anchor-width: root.tools-anchor-width;
-        anchor-height: root.tools-anchor-height;
-        menu-width: 344px;
-        menu-height: min(560px, root.height - 48px);
-        gap: 8px;
-        collision-padding: 24px;
-        preferred-side: "left";
-        focus-content-requested: root.pending-submenu-focus == "tools";
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 0px;
-        drop-shadow-offset-y: 22px;
-        drop-shadow-blur: 43px;
+    if (controls-visible && show-options-menu && show-tools-menu) : tools-menu := DropdownMenuSurface {
+        x: (root.width - self.width) / 2;
+        y: max(16px, root.height - self.height - 232px);
+        width: 344px;
+        height: min(472px, root.height - 232px);
+        background: @linear-gradient(125deg,
+            Theme.modal-background 0%,
+            Theme.background 55%,
+            Theme.modal-background 100%);
+        border-radius: 22px;
+        border-width: 1px;
+        border-color: Theme.primary-accent.with-alpha(0.32);
+        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: 32px;
         drop-shadow-color: Theme.background-dark-40;
         z: 182;
+
+        Rectangle {
+            x: 22px;
+            y: 0px;
+            width: parent.width - 44px;
+            height: 2px;
+            border-radius: 1px;
+            background: @linear-gradient(90deg, transparent 0%,
+                Theme.primary-accent 32%, Theme.secondary-accent 68%, transparent 100%);
+        }
 
         key-event(event) => {
             if (event.text == Key.Escape) {
@@ -2203,7 +2401,11 @@ export component PlayerPage inherits Rectangle {
             }
             reject
         }
-        changed resolved-side => { root.tools-submenu-side = self.resolved-side; }
+        init => {
+            if (root.pending-submenu-focus == "tools") {
+                self.focus-menu();
+            }
+        }
         changed has-hover => {
             if (self.has-hover) {
                 submenu-close-grace.stop();
@@ -2221,6 +2423,8 @@ export component PlayerPage inherits Rectangle {
         }
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             spacing: 0px;
 
             HorizontalLayout {
@@ -2244,6 +2448,7 @@ export component PlayerPage inherits Rectangle {
                 vertical-stretch: 1;
                 viewport-width: self.width;
                 horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
 
                 VerticalLayout {
                     padding: 16px;
@@ -2323,23 +2528,22 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-subtitles-menu) : subtitles-menu := PopupMenuSurface {
-        x: parent.width - subtitles-menu.width - 64px;
-        y: parent.height - subtitles-menu.height - 226px;
-        width: min(1040px, parent.width - 128px);
-        height: min(400px, parent.height - 208px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.divider;
+    if (controls-visible && show-subtitles-menu) : subtitles-menu := DeckMenuSurface {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: min(1040px, parent.width - 40px);
+        height: min(400px, parent.height - 248px);
         z: 180;
 
         HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
             spacing: 0px;
 
             // Official Stremio menu: languages (16rem).
             VerticalLayout {
                 width: 256px;
+                height: parent.height;
                 spacing: 0px;
 
                 HorizontalLayout {
@@ -2358,6 +2562,7 @@ export component PlayerPage inherits Rectangle {
                     vertical-stretch: 1;
                     viewport-width: self.width;
                     horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: always-off;
                     mouse-drag-pan-enabled: true;
 
                     VerticalLayout {
@@ -2392,6 +2597,7 @@ export component PlayerPage inherits Rectangle {
             // Official Stremio menu: variants (16rem).
             VerticalLayout {
                 width: 256px;
+                height: parent.height;
                 spacing: 0px;
 
                 HorizontalLayout {
@@ -2423,6 +2629,7 @@ export component PlayerPage inherits Rectangle {
                     vertical-stretch: 1;
                     viewport-width: self.width;
                     horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: always-off;
                     mouse-drag-pan-enabled: true;
 
                     VerticalLayout {
@@ -2466,6 +2673,7 @@ export component PlayerPage inherits Rectangle {
             // Official Stremio menu: per-track settings (17rem).
             VerticalLayout {
                 width: 256px;
+                height: parent.height;
                 spacing: 0px;
 
                 HorizontalLayout {
@@ -2484,6 +2692,7 @@ export component PlayerPage inherits Rectangle {
                     vertical-stretch: 1;
                     viewport-width: self.width;
                     horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: always-off;
                     mouse-drag-pan-enabled: true;
 
                     VerticalLayout {
@@ -2552,6 +2761,7 @@ export component PlayerPage inherits Rectangle {
                     vertical-stretch: 1;
                     viewport-width: self.width;
                     horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: always-off;
                     mouse-drag-pan-enabled: true;
 
                     VerticalLayout {
@@ -2612,18 +2822,16 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-audio-menu) : audio-menu := PopupMenuSurface {
-        x: parent.width - audio-menu.width - 64px;
-        y: parent.height - audio-menu.height - 226px;
-        width: 320px;
-        height: min(440px, parent.height - 200px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.divider;
+    if (controls-visible && show-audio-menu) : audio-menu := DeckMenuSurface {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: 380px;
+        height: min(440px, parent.height - 248px);
         z: 180;
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             spacing: 0px;
 
             HorizontalLayout {
@@ -2658,8 +2866,10 @@ export component PlayerPage inherits Rectangle {
                 vertical-stretch: 1;
                 viewport-width: self.width;
                 horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
 
                 VerticalLayout {
+                    width: parent.width;
                     padding-left: 16px;
                     padding-right: 16px;
                     padding-bottom: 16px;
@@ -2679,18 +2889,16 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-speed-menu) : speed-menu := PopupMenuSurface {
-        x: parent.width - speed-menu.width - 32px;
-        y: parent.height - speed-menu.height - 112px;
-        width: 240px;
-        height: min(440px, parent.height - 200px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.divider;
+    if (controls-visible && show-speed-menu) : speed-menu := DeckMenuSurface {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: 300px;
+        height: min(420px, parent.height - 248px);
         z: 180;
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             spacing: 0px;
 
             HorizontalLayout {
@@ -2709,6 +2917,7 @@ export component PlayerPage inherits Rectangle {
                 vertical-stretch: 1;
                 viewport-width: self.width;
                 horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
 
                 VerticalLayout {
                     padding-left: 16px;
@@ -2729,15 +2938,11 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-upscaler-menu) : upscaler-menu := PopupMenuSurface {
-        x: parent.width - upscaler-menu.width - 32px;
-        y: parent.height - upscaler-menu.height - 112px;
-        width: 260px;
-        height: min(500px, parent.height - 200px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.divider;
+    if (controls-visible && show-upscaler-menu) : upscaler-menu := DeckMenuSurface {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: 340px;
+        height: min(440px, parent.height - 248px);
         z: 180;
         forward-focus: upscaler-focus;
 
@@ -2752,6 +2957,8 @@ export component PlayerPage inherits Rectangle {
         }
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             padding: 16px;
             spacing: 4px;
 
@@ -2776,6 +2983,7 @@ export component PlayerPage inherits Rectangle {
                 vertical-stretch: 1;
                 viewport-width: self.width;
                 horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
 
                 VerticalLayout {
                     width: parent.width;
@@ -2795,18 +3003,16 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (controls-visible && show-stats-menu) : stats-menu := PopupMenuSurface {
-        x: parent.width - stats-menu.width - 32px;
-        y: parent.height - stats-menu.height - 112px;
-        width: min(480px, parent.width - 64px);
+    if (controls-visible && show-stats-menu) : stats-menu := DeckMenuSurface {
+        x: (parent.width - self.width) / 2;
+        y: max(16px, parent.height - self.height - 232px);
+        width: min(520px, parent.width - 40px);
         height: 175px;
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.divider;
         z: 180;
 
         VerticalLayout {
+            width: parent.width;
+            height: parent.height;
             padding: 24px;
             spacing: 20px;
             alignment: start;
