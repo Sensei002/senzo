@@ -821,3 +821,29 @@ jobs:
               echo "::warning::Website revalidation failed. The GitHub release remains published."
               exit 0
             }
+  # GitHub Releases remains the official distribution. SourceForge is a
+  # normal update mirror, so it is populated only after the release job has
+  # uploaded every official asset.
+  sourceforge:
+    name: Mirror release to SourceForge
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    concurrency:
+      group: senzo-sourceforge-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install SFTP client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes lftp
+      - name: Synchronize and verify SourceForge release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCEFORGE_USERNAME: ${{ secrets.SOURCEFORGE_USERNAME }}
+          SOURCEFORGE_SSH_PRIVATE_KEY: ${{ secrets.SOURCEFORGE_SSH_PRIVATE_KEY }}
+        run: node scripts/sourceforge_sync.mjs
