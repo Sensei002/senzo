@@ -23,6 +23,7 @@ const names = [
   "senzo-v0.1.9-x86_64-apple-darwin.dmg",
   "SHA256SUMS.txt",
   "senzo-v0.1.9-r68-arm64-v8a.apk",
+  "senzo-v0.1.9-r68-armeabi-v7a.apk",
 ];
 
 test("accepts only canonical stable tags", () => {
@@ -38,12 +39,16 @@ test("orders versions numerically", () => {
   assert.equal(compareVersions("0.1.9", "0.1.9"), 0);
 });
 
-test("classifies every desktop release asset and ignores Android APKs", () => {
+test("classifies every desktop and Android release asset", () => {
   const files = classifyReleaseAssets(names, VERSION);
   assert.equal(files["windows-x64"].filename, "SENZO-Setup-v0.1.9-x64.exe");
   assert.equal(files["linux-x64"].kind, "binary");
   assert.equal(files["macos-arm64"].kind, "disk_image");
   assert.equal(files["linux-arch-x64"].filename, "senzo-0.1.9-1-x86_64.pkg.tar.zst");
+  assert.equal(files["android-arm64"].kind, "apk");
+  assert.equal(files["android-arm64"].filename, "senzo-v0.1.9-r68-arm64-v8a.apk");
+  assert.equal(files["android-armv7"].kind, "apk");
+  assert.equal(files["android-armv7"].filename, "senzo-v0.1.9-r68-armeabi-v7a.apk");
   assert.deepEqual(Object.keys(files), [
     "windows-x64",
     "windows-x64-portable",
@@ -53,6 +58,8 @@ test("classifies every desktop release asset and ignores Android APKs", () => {
     "linux-arch-x64",
     "macos-arm64",
     "macos-x64",
+    "android-arm64",
+    "android-armv7",
   ]);
 });
 
@@ -95,6 +102,11 @@ test("builds deterministic SourceForge URLs and keeps the GitHub notes URL", () 
   assert.equal(
     manifest.assets["windows-x64"].url,
     "https://sourceforge.net/projects/senzo/files/releases/0.1.9/SENZO-Setup-v0.1.9-x64.exe/download",
+  );
+  assert.equal(manifest.assets["android-arm64"].kind, "apk");
+  assert.equal(
+    manifest.assets["android-arm64"].url,
+    "https://sourceforge.net/projects/senzo/files/releases/0.1.9/senzo-v0.1.9-r68-arm64-v8a.apk/download",
   );
   assert.equal(manifest.release_notes, "Release notes");
 });

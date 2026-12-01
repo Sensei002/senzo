@@ -612,7 +612,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { current -> current.copy(plugins = current.plugins.copy(error = null)) }
     }
 
-    /** Asks GitHub for a release newer than the installed build. */
+    /** Asks the SourceForge manifest for a release newer than the installed build. */
     fun checkUpdates() {
         if (_state.value.update == UpdateState.Checking) return
         _state.update { current -> current.copy(update = UpdateState.Checking) }

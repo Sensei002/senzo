@@ -93,6 +93,10 @@ export function classifyReleaseAssets(names, version) {
     ["linux-arch-x64", new RegExp(`^senzo-${v}-[0-9]+-x86_64\\.pkg\\.tar\\.zst$`), "package"],
     ["macos-arm64", new RegExp(`^senzo-v${v}-aarch64-apple-darwin\\.dmg$`), "disk_image"],
     ["macos-x64", new RegExp(`^senzo-v${v}-x86_64-apple-darwin\\.dmg$`), "disk_image"],
+    // Android APKs are versioned with the release tag and a CI run number so
+    // a rebuild never silently replaces the binary users already downloaded.
+    ["android-arm64", new RegExp(`^senzo-v${v}-r[0-9]+-arm64-v8a\\.apk$`), "apk"],
+    ["android-armv7", new RegExp(`^senzo-v${v}-r[0-9]+-armeabi-v7a\\.apk$`), "apk"],
   ];
 
   const selected = {};

@@ -4,7 +4,17 @@
 name: SENZO Android build
 
 on:
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach APKs to (for example v0.1.9)"
+        required: false
+        type: string
+      version_name:
+        description: "Version name override (for example 0.1.9)"
+        required: false
+        type: string
   # A published release also ships the phone build, which is what the
   # in-app update check looks for.
   release:
@@ -89,13 +99,28 @@ jobs:
             echo "SENZO_KEY_ALIAS=$alias"
             echo "SENZO_KEY_PASSWORD=${KEY_PASSWORD:-$password}"
           } >> "$GITHUB_ENV"
+      - name: Prepare Android version
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.version_name }}"
+          if [ -z "$version" ]; then version="${{ github.event.release.tag_name }}"; fi
+          if [ -z "$version" ]; then version="$GITHUB_REF_NAME"; fi
+          version="${version#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+'; then
+            version=$(awk -F'"' '/^version =/{print $2; exit}' app/Cargo.toml)
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+'; then
+            echo '::error title=Android version::could not determine a numeric version'
+            exit 1
+          fi
+          echo "SENZO_ANDROID_VERSION=$version" >> "$GITHUB_ENV"
       - name: Build release APK
         run: |
           set -euo pipefail
           cd android
           # A tag names the release; a branch build keeps the desktop version
           # from app/Cargo.toml and only bumps the build number.
-          versionName="${GITHUB_REF_NAME#v}"
+          versionName="$SENZO_ANDROID_VERSION"
           args=(-PsenzoVersionCode="${GITHUB_RUN_NUMBER}")
           if printf '%s' "$versionName" | grep -Eq '^[0-9]+\.[0-9]+'; then
             args+=(-PsenzoVersionName="$versionName")
@@ -111,10 +136,10 @@ jobs:
           # matches the versionCode the APK was built with.
           # The ABI in the file name is how the in-app updater picks the
           # build that matches the phone.
-          cp "$apk" "dist/senzo-${GITHUB_REF_NAME}-r${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
+          cp "$apk" "dist/senzo-v${SENZO_ANDROID_VERSION}-r${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
           v7a=$(ls android/app/build/outputs/apk/release/*armeabi-v7a*.apk 2>/dev/null | head -n 1 || true)
           if [ -n "$v7a" ]; then
-            cp "$v7a" "dist/senzo-${GITHUB_REF_NAME}-r${GITHUB_RUN_NUMBER}-armeabi-v7a.apk"
+            cp "$v7a" "dist/senzo-v${SENZO_ANDROID_VERSION}-r${GITHUB_RUN_NUMBER}-armeabi-v7a.apk"
           fi
           ls -l dist
       - uses: actions/upload-artifact@v7
@@ -122,14 +147,44 @@ jobs:
           name: senzo-android-apk
           path: dist/*.apk
           if-no-files-found: error
+      - name: Update the release checksum for the phone build
+        if: ${{ (github.event_name == 'release' && !github.event.release.draft) || github.event.inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [ -z "$tag" ]; then
+            echo "::error title=Android release::no release tag was provided"
+            exit 1
+          fi
+          tmp="$RUNNER_TEMP/release-checksums"
+          rm -rf "$tmp"
+          mkdir -p "$tmp"
+          gh release download "$tag" --pattern SHA256SUMS.txt --dir "$tmp"
+          checksum="$tmp/SHA256SUMS.txt"
+          awk '!/^[0-9a-fA-F]{64}  senzo-v.*-r[0-9]+-(arm64-v8a|armeabi-v7a)\.apk$/' "$checksum" > "$tmp/clean"
+          mv "$tmp/clean" "$checksum"
+          for apk in dist/*.apk; do
+            name=$(basename "$apk")
+            hash=$(sha256sum "$apk" | awk '{print $1}')
+            printf '%s  %s\n' "$hash" "$name" >> "$checksum"
+          done
+          # A rerun creates a new run-numbered APK; remove the old one so
+          # SourceForge can still select exactly one APK per ABI.
+          gh release view "$tag" --json assets --jq '.assets[].name' \
+            | grep -E '^senzo-v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+-(arm64-v8a|armeabi-v7a)\.apk$' \
+            | while read -r old; do gh release delete-asset "$tag" "$old" --yes; done || true
+          gh release upload "$tag" "$checksum" --clobber
       # The update check in Settings reads these assets from the release.
       - name: Attach the phone build to the release
-        if: github.event_name == 'release' && !github.event.release.draft
+        if: ${{ (github.event_name == 'release' && !github.event.release.draft) || github.event.inputs.release_tag != '' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ github.event.inputs.release_tag || github.event.release.tag_name }}
           files: dist/*.apk
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
       # Kept so a stack trace from a release build can be retraced to real names.
       - uses: actions/upload-artifact@v7
         if: ${{ hashFiles('android/app/build/outputs/mapping/release/mapping.txt') != '' }}

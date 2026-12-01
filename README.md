@@ -234,7 +234,7 @@ Data never leaves the device through SENZO. Add-ons and provider plugins still c
 ## Downloads and updates
 
 - **Stable releases:** [GitHub Releases](https://github.com/Sensei002/senzo/releases/latest). When a newer stable release is available, desktop shows an **Update available** bar at the bottom of the Board with a one-click **Update** action.
-- **Android updates:** open **Settings** in the app. If a newer release publishes an APK, SENZO offers the download and install flow there.
+- **Android updates:** open **Settings** in the app. The phone reads the same SourceForge update manifest as desktop; if a newer release publishes an APK for the device, SENZO verifies its size and SHA-256 and offers the download and install flow.
 - **Development builds:** open [GitHub Actions](https://github.com/Sensei002/senzo/actions) and choose a successful desktop or Android build. Development builds can contain unfinished work.
 
 Download SENZO only from this repository or its GitHub Releases page. Builds republished by third parties are not verified by the project.
@@ -329,7 +329,7 @@ The APK is written under `android/app/build/outputs/apk/release/`. The version n
 - `development` is the active integration branch. Pushes run the desktop builds and Clippy; Android changes also run the Android workflow.
 - `main` is the stable branch. Clippy runs on pushes and pull requests.
 - Version tags matching `v*` run the desktop release workflow and publish the GitHub release.
-- Release APKs are published as assets on the matching release and are picked up by the in-app Android updater.
+- Release APKs are built with the desktop release, published as assets on the matching GitHub release, mirrored to SourceForge, and listed in the in-app Android updater manifest.
 - Development artifacts are available from successful GitHub Actions runs.
 
 See [open issues](https://github.com/Sensei002/senzo/issues) for known work, [the changelog](CHANGELOG.md) for project history, and [docs/PLUGINS.md](docs/PLUGINS.md) for the plugin repository format and sandbox limits.

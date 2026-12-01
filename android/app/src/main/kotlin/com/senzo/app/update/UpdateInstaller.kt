@@ -37,6 +37,11 @@ object UpdateInstaller {
 
     fun download(context: Context, info: UpdateInfo, onProgress: (Int) -> Unit): File {
         val url = info.apkUrl ?: error("This release does not publish an APK.")
+        val expectedSize = info.sizeBytes
+        val expectedHash = info.sha256.lowercase()
+        if (expectedSize <= 0L || !Regex("^[0-9a-f]{64}$").matches(expectedHash)) {
+            error("The update manifest has an invalid APK checksum.")
+        }
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(directory, "senzo-" + info.version + ".apk")
         val client = OkHttpClient.Builder()
@@ -47,27 +52,45 @@ object UpdateInstaller {
             .url(url)
             .header("User-Agent", "SENZO-Android")
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("Download failed (" + response.code + ").")
-            val body = response.body ?: error("The release APK was empty.")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) {
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) error("Download failed (" + response.code + ").")
+                val body = response.body ?: error("The release APK was empty.")
+                val declared = body.contentLength()
+                if (declared > 0L && declared != expectedSize) {
+                    error("The release APK has an unexpected size.")
+                }
+                val total = if (declared > 0L) declared else expectedSize
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                body.byteStream().use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var written = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            written += read
+                            if (written > expectedSize) error("The release APK is larger than expected.")
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
                             onProgress(((written * 100) / total).toInt().coerceIn(0, 100))
                         }
+                        output.flush()
                     }
                 }
+                if (target.length() != expectedSize) {
+                    error("The release APK has an unexpected size.")
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                if (actual != expectedHash) {
+                    error("The release APK failed its SHA-256 check.")
+                }
             }
+            return target
+        } catch (error: Exception) {
+            target.delete()
+            throw error
         }
-        return target
     }
 
     fun install(context: Context, file: File): Boolean {
