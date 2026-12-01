@@ -7,7 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -633,7 +633,30 @@ async function verifySftpSize(asset, version, sftp) {
   }
 }
 
-async function readPublicReleaseSizes(version) {
+function hashLocalFile(algorithm, filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash(algorithm);
+    const input = createReadStream(filePath);
+    input.on("error", reject);
+    input.on("data", (chunk) => hash.update(chunk));
+    input.on("end", () => resolve(hash.digest("hex")));
+  });
+}
+
+function parsePublicReleaseMetadata(xml) {
+  const metadata = new Map();
+  for (const item of xml.split("<item>").slice(1)) {
+    const title = /<title><!\[CDATA\[([^\]]+)\]\]><\/title>/.exec(item)?.[1];
+    const size = /filesize="(\d+)"/.exec(item)?.[1];
+    const md5 = /<media:hash algo="md5">([0-9a-f]{32})<\/media:hash>/.exec(item)?.[1];
+    if (title && size && md5) {
+      metadata.set(path.posix.basename(title.trim()), { size: Number(size), md5 });
+    }
+  }
+  return metadata;
+}
+
+async function readPublicReleaseMetadata(version) {
   const url = `https://sourceforge.net/projects/senzo/rss?path=/releases/${version}`;
   let lastError;
   for (let attempt = 1; attempt <= 4; attempt += 1) {
@@ -647,55 +670,59 @@ async function readPublicReleaseSizes(version) {
         throw new Error(`HTTP ${response.status}`);
       }
       const xml = await response.text();
-      const sizes = new Map();
-      for (const item of xml.split("<item>").slice(1)) {
-        const title = /<title><!\[CDATA\[([^\]]+)\]\]><\/title>/.exec(item)?.[1];
-        const size = /filesize="(\d+)"/.exec(item)?.[1];
-        if (title && size) {
-          sizes.set(path.posix.basename(title.trim()), Number(size));
-        }
+      const metadata = parsePublicReleaseMetadata(xml);
+      if (metadata.size === 0) {
+        throw new Error("RSS has no size and MD5 entries");
       }
-      if (sizes.size === 0) {
-        throw new Error("RSS has no file entries");
-      }
-      return sizes;
+      return metadata;
     } catch (error) {
       lastError = error;
       if (attempt < 4) await sleep(5_000 * attempt);
     }
   }
-  throw new Error(`Could not read public file sizes: ${lastError?.message || lastError}`);
+  throw new Error(`Could not read public file metadata: ${lastError?.message || lastError}`);
 }
 
-async function verifyMirroredAssets(mirroredAssets, version, sftp) {
-  let challenged = false;
-  for (const asset of mirroredAssets) {
-    try {
-      await verifyPublicAsset(asset);
-    } catch (error) {
-      if (!error.publicChallenge) throw error;
-      challenged = true;
-      console.warn(`Public download blocked for ${asset.filename}; verifying remote size over SFTP`);
-      await verifySftpSize(asset, version, sftp);
-    }
-  }
-  if (!challenged) return;
-
-  let sizes = null;
+async function verifyMirroredAssets(mirroredAssets, version, sftp, localFiles) {
+  let metadata = null;
   try {
-    sizes = await readPublicReleaseSizes(version);
+    metadata = await readPublicReleaseMetadata(version);
   } catch (error) {
-    console.warn(`SourceForge public RSS size check unavailable: ${error.message}`);
+    console.warn(`SourceForge public RSS metadata unavailable; falling back to full downloads: ${error.message}`);
   }
-  if (sizes) {
+
+  if (!metadata) {
     for (const asset of mirroredAssets) {
-      const publicSize = sizes.get(asset.filename);
-      if (publicSize !== asset.size) {
-        throw new Error(`public SourceForge size for ${asset.filename} is ${publicSize ?? "missing"}, expected ${asset.size}`);
+      try {
+        await verifyPublicAsset(asset);
+      } catch (error) {
+        if (!error.publicChallenge) throw error;
+        console.warn(`Public download blocked for ${asset.filename}; verifying remote size over SFTP`);
+        await verifySftpSize(asset, version, sftp);
       }
     }
-    console.log("Public SourceForge file sizes verified through RSS");
+    return;
   }
+
+  for (const asset of mirroredAssets) {
+    const publicFile = metadata.get(asset.filename);
+    if (!publicFile) {
+      throw new Error(`public SourceForge metadata is missing ${asset.filename}`);
+    }
+    if (publicFile.size !== asset.size) {
+      throw new Error(`public SourceForge size for ${asset.filename} is ${publicFile.size}, expected ${asset.size}`);
+    }
+    const localPath = localFiles.get(asset.filename);
+    if (!localPath) {
+      throw new Error(`no local copy to verify for ${asset.filename}`);
+    }
+    const localMd5 = await hashLocalFile("md5", localPath);
+    if (localMd5 !== publicFile.md5) {
+      throw new Error(`public SourceForge MD5 for ${asset.filename} does not match the uploaded file`);
+    }
+    await verifySftpSize(asset, version, sftp);
+  }
+  console.log("Public SourceForge sizes and MD5s verified through RSS");
 }
 
 async function verifyPublicManifest(expectedText) {
@@ -824,9 +851,14 @@ async function main() {
   await ensureRemoteDir(`${FRS_PATH}/${version}`, sftp);
   await uploadFile(`${FRS_PATH}/${version}/SHA256SUMS.txt`, sumsPath, sftp);
 
+  const localFiles = new Map(
+    Object.values(downloaded).map((file) => [file.filename, path.join(workDir, "files", file.filename)]),
+  );
+  localFiles.set("SHA256SUMS.txt", sumsPath);
+
   const mirroredAssets = [...Object.values(manifest.assets), checksumAsset];
   try {
-    await verifyMirroredAssets(mirroredAssets, version, sftp);
+    await verifyMirroredAssets(mirroredAssets, version, sftp, localFiles);
   } catch (firstError) {
     // A failed public or remote-size check means the mirror is inconsistent.
     // Force one clean re-upload instead of leaving a rerun stuck on resume.
@@ -840,7 +872,7 @@ async function main() {
       );
     }
     await uploadFile(`${FRS_PATH}/${version}/SHA256SUMS.txt`, sumsPath, sftp, { force: true });
-    await verifyMirroredAssets(mirroredAssets, version, sftp);
+    await verifyMirroredAssets(mirroredAssets, version, sftp, localFiles);
   }
 
   const manifestTempPath = path.join(workDir, "latest.json.tmp");

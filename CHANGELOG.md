@@ -7,7 +7,7 @@ This file records notable changes to SENZO relative to the initial source snapsh
 ### Updates
 
 - Desktop stable builds now check the SourceForge-hosted update manifest, so routine update checks no longer depend on the GitHub API rate limit. GitHub Releases remains the official release page and keeps the full release notes.
-- Every mirrored release asset is verified against its published size and SHA-256 before the public manifest is published, and the updater verifies that same digest again before staging an installer.
+- Every mirrored release asset is uploaded only after its GitHub SHA-256 matches `SHA256SUMS.txt`, then checked against its SourceForge size and MD5 before the public manifest is published. The updater verifies the published SHA-256 again before staging an installer.
 - The SourceForge mirror keeps only the newest stable release and removes the previous one only after the replacement has been verified.
 - Android stable builds now read the same SourceForge manifest as desktop. The manifest carries the arm64 and armeabi-v7a APKs, and the phone verifies the APK size and SHA-256 before opening the system installer.
 - Tagged releases build and publish the Android APKs before the SourceForge manifest is written, so a release cannot advertise a phone update that was not uploaded.
