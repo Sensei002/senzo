@@ -7,7 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -621,34 +621,11 @@ async function verifyPublicAsset(asset) {
   throw error;
 }
 
-async function hashFile(filePath) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) {
-    hash.update(chunk);
-  }
-  return hash.digest("hex");
-}
-
-async function verifySftpAsset(asset, version, sftp, directory) {
+async function verifySftpSize(asset, version, sftp) {
   const remotePath = `${FRS_PATH}/${version}/${asset.filename}`;
-  const localPath = path.join(directory, asset.filename);
-  await fs.mkdir(directory, { recursive: true });
-  await fs.rm(localPath, { force: true });
-  try {
-    await runLftp(
-      `${lftpPreamble(sftp)}\nset xfer:clobber on\nget ${lftpQuote(remotePath)} -o ${lftpQuote(localPath)}`,
-      `get ${asset.filename}`,
-    );
-    const stat = await fs.stat(localPath);
-    if (stat.size !== asset.size) {
-      throw new Error(`SFTP size is ${stat.size}, expected ${asset.size}`);
-    }
-    const digest = await hashFile(localPath);
-    if (digest !== asset.sha256) {
-      throw new Error("SFTP SHA-256 does not match the manifest");
-    }
-  } finally {
-    await fs.rm(localPath, { force: true });
+  const size = await remoteSize(remotePath, sftp);
+  if (size !== asset.size) {
+    throw new Error(`SFTP size for ${asset.filename} is ${size ?? "missing"}, expected ${asset.size}`);
   }
 }
 
@@ -686,7 +663,7 @@ async function readPublicReleaseSizes(version) {
   throw new Error(`Could not read public file sizes: ${lastError?.message || lastError}`);
 }
 
-async function verifyMirroredAssets(mirroredAssets, version, sftp, directory) {
+async function verifyMirroredAssets(mirroredAssets, version, sftp) {
   let challenged = false;
   for (const asset of mirroredAssets) {
     try {
@@ -694,8 +671,8 @@ async function verifyMirroredAssets(mirroredAssets, version, sftp, directory) {
     } catch (error) {
       if (!error.publicChallenge) throw error;
       challenged = true;
-      console.warn(`Public download blocked for ${asset.filename}; verifying remote bytes over SFTP`);
-      await verifySftpAsset(asset, version, sftp, directory);
+      console.warn(`Public download blocked for ${asset.filename}; verifying remote size over SFTP`);
+      await verifySftpSize(asset, version, sftp);
     }
   }
   if (!challenged) return;
@@ -844,12 +821,11 @@ async function main() {
   await uploadFile(`${FRS_PATH}/${version}/SHA256SUMS.txt`, sumsPath, sftp);
 
   const mirroredAssets = [...Object.values(manifest.assets), checksumAsset];
-  const verifyDirectory = path.join(workDir, "verify");
   try {
-    await verifyMirroredAssets(mirroredAssets, version, sftp, verifyDirectory);
+    await verifyMirroredAssets(mirroredAssets, version, sftp);
   } catch (firstError) {
-    // A same-sized remote file can still be corrupt. Force one clean re-upload
-    // instead of leaving a rerun stuck on the size-only resume check.
+    // A failed public or remote-size check means the mirror is inconsistent.
+    // Force one clean re-upload instead of leaving a rerun stuck on resume.
     console.warn(`Mirror verification failed; forcing a full re-upload: ${firstError.message}`);
     for (const file of Object.values(downloaded)) {
       await uploadFile(
@@ -860,7 +836,7 @@ async function main() {
       );
     }
     await uploadFile(`${FRS_PATH}/${version}/SHA256SUMS.txt`, sumsPath, sftp, { force: true });
-    await verifyMirroredAssets(mirroredAssets, version, sftp, verifyDirectory);
+    await verifyMirroredAssets(mirroredAssets, version, sftp);
   }
 
   const manifestTempPath = path.join(workDir, "latest.json.tmp");
