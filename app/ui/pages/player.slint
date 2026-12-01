@@ -40,6 +40,109 @@ component PlayerIconButton inherits IconAction {
     active-foreground-color: Theme.accent;
 }
 
+component DeckToolButton inherits ButtonSurface {
+    in property <bool> compact: false;
+    in property <string> tooltip: "";
+    in property <image> icon-source;
+    in property <bool> active: false;
+
+    width: root.compact ? 38px : 40px;
+    height: root.compact ? 38px : 40px;
+    border-radius: 13px;
+    background: transparent;
+    accessible-name: root.tooltip;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 13px;
+        background: root.active
+            ? Theme.primary-accent.with-alpha(0.18)
+            : (root.has-hover ? Theme.overlay-hover : transparent);
+        border-width: root.active ? 1px : 0px;
+        border-color: Theme.primary-accent.with-alpha(0.38);
+    }
+
+    Image {
+        width: root.compact ? 19px : 21px;
+        height: root.compact ? 19px : 21px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon-source;
+        colorize: root.active ? Theme.accent : Theme.text-primary;
+        image-fit: contain;
+    }
+}
+
+component DeckTimePill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+
+    width: 72px;
+    height: 30px;
+    border-radius: 15px;
+    background: root.active ? Theme.primary-accent.with-alpha(0.2) : Theme.scrim.with-alpha(0.42);
+    border-width: 1px;
+    border-color: root.active
+        ? Theme.primary-accent.with-alpha(0.55)
+        : Theme.divider.with-alpha(0.7);
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.active ? Theme.text-primary : Theme.text-secondary;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component DeckPlayButton inherits Rectangle {
+    in property <bool> paused: true;
+    in property <bool> compact: false;
+    callback clicked;
+
+    width: root.compact ? 56px : 62px;
+    height: root.compact ? 56px : 62px;
+    border-radius: self.width / 2;
+    background: Theme.primary-foreground;
+    border-width: 2px;
+    border-color: Theme.primary-accent.with-alpha(0.8);
+    drop-shadow-offset-y: 6px;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: Theme.background-dark-40;
+
+    Rectangle {
+        x: -5px;
+        y: -5px;
+        width: parent.width + 10px;
+        height: parent.height + 10px;
+        border-radius: self.width / 2;
+        background: transparent;
+        border-width: 1px;
+        border-color: Theme.primary-accent.with-alpha(0.25);
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        width: root.compact ? 23px : 26px;
+        height: root.compact ? 23px : 26px;
+        x: (parent.width - self.width) / 2 + (root.paused ? 2px : 0px);
+        y: (parent.height - self.height) / 2;
+        source: root.paused
+            ? @image-url("../assets/images/icons/play.svg")
+            : @image-url("../assets/images/icons/pause.svg");
+        colorize: Theme.background;
+        image-fit: contain;
+    }
+}
+
 component TrackItem inherits ButtonSurface {
     in property <string> label;
     in property <string> secondary-label: "";
@@ -554,6 +657,14 @@ export component PlayerPage inherits Rectangle {
             root.next-video-countdown = max(0, ceil(actual-remaining));
         }
     }
+
+    private property <bool> compact-deck: root.width < 1040px;
+    private property <int> deck-tool-count:
+        7 + (root.is-series ? 1 : 0) + (root.width > 1180px ? 2 : 0)
+        - (root.compact-deck ? 1 : 0);
+    private property <length> deck-tool-width:
+        root.deck-tool-count * (root.compact-deck ? 38px : 40px)
+        + (root.deck-tool-count - 1) * 2px;
 
     submenu-close-grace := Timer {
         interval: 200ms;
@@ -1190,85 +1301,142 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    // Official web control-bar geometry: a 10rem fade, a 2.5rem seek row and
-    // a 4rem button row with 2rem page gutters. Explicit anchors keep the
-    // timeline and right-side controls full-width on every Slint renderer.
+    // SENZO Command Deck: a floating instrument panel rather than a
+    // full-width Stremio-style strip. Timeline capsule, play orb, tool dock.
     if (controls-visible && !pip-active) : Rectangle {
-        y: parent.height - 160px;
-        width: 100%;
-        height: 160px;
-        background: @linear-gradient(0deg, Theme.scrim.with-alpha(0.35) 0%, Theme.scrim.with-alpha(0.18) 45%, Theme.scrim.with-alpha(0) 100%);
+        x: max(20px, (parent.width - self.width) / 2);
+        y: parent.height - self.height - 24px;
+        width: min(parent.width - 40px, 1180px);
+        height: 192px;
+        border-radius: 26px;
+        background: @linear-gradient(125deg,
+            Theme.modal-background.with-alpha(0.96) 0%,
+            Theme.background.with-alpha(0.94) 55%,
+            Theme.modal-background.with-alpha(0.96) 100%);
+        border-width: 1px;
+        border-color: Theme.primary-accent.with-alpha(0.28);
+        drop-shadow-offset-y: 14px;
+        drop-shadow-blur: 36px;
+        drop-shadow-color: Theme.background-dark-40;
         z: 150;
 
+        Rectangle {
+            x: 24px;
+            y: 0px;
+            width: parent.width - 48px;
+            height: 2px;
+            border-radius: 1px;
+            background: @linear-gradient(90deg, transparent 0%,
+                Theme.primary-accent 35%, Theme.secondary-accent 65%, transparent 100%);
+        }
+
         Text {
-            x: 32px;
-            y: 48px;
-            width: 88px;
-            height: 40px;
-            text: elapsed-time-str;
-            color: Theme.primary-foreground;
-            font-size: 17px;
-            horizontal-alignment: center;
+            x: 24px;
+            y: 14px;
+            width: 160px;
+            height: 14px;
+            text: "SENZO  /  NOW PLAYING";
+            color: Theme.primary-accent;
+            font-size: 10px;
+            font-weight: 700;
             vertical-alignment: center;
         }
 
+        Text {
+            x: 24px;
+            y: 30px;
+            width: parent.width - 160px;
+            height: 24px;
+            text: item-title;
+            color: Theme.text-primary;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: parent.width - 92px;
+            y: 14px;
+            width: 68px;
+            height: 14px;
+            text: Math.round(progress * 100) + "%";
+            color: Theme.text-muted;
+            font-size: 10px;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        DeckTimePill {
+            x: 24px;
+            y: 62px;
+            label: elapsed-time-str;
+            active: true;
+        }
+
         Slider {
-            x: 120px;
-            y: 48px;
-            width: max(40px, parent.width - 240px);
-            height: 40px;
+            x: 108px;
+            y: 61px;
+            width: max(40px, parent.width - 216px);
+            height: 32px;
             unit: 16px;
             minimum: 0;
             maximum: 1;
             step: 0.001;
             value: progress;
             buffered: buffered-percent / 100;
-            track-inset: 10px;
-            track-size: 6px;
-            thumb-size: 19px;
+            track-inset: 11px;
+            track-size: 7px;
+            thumb-size: 18px;
             hover-thumb-size: 23px;
             track-color: Theme.primary-foreground;
-            track-opacity: 0.3;
-            buffered-color: Theme.primary-foreground.with-alpha(0.5);
-            progress-color: Theme.accent;
-            thumb-color: Theme.accent;
+            track-opacity: 0.18;
+            buffered-color: Theme.primary-foreground.with-alpha(0.34);
+            progress-color: Theme.primary-accent;
+            thumb-color: Theme.primary-foreground;
             thumb-border-width: 4px;
-            thumb-border-color: Theme.primary-accent.with-alpha(0.6);
+            thumb-border-color: Theme.primary-accent;
             completed(value) => { root.seek(value); }
             hover-position-changed(val) => { root.seek-hover(val); }
             hover-left => { root.seek-leave(); }
         }
 
+        DeckTimePill {
+            x: parent.width - 96px;
+            y: 62px;
+            label: total-time-str;
+        }
+
         if (ab-loop-a >= 0 && duration-seconds > 0) : Rectangle {
-            x: 130px + (parent.width - 260px) * min(1, ab-loop-a / duration-seconds);
-            y: 51px;
+            x: 112px + (parent.width - 232px) * min(1, ab-loop-a / duration-seconds);
+            y: 67px;
             width: 3px;
-            height: 34px;
+            height: 20px;
             border-radius: 2px;
             background: Theme.primary-accent;
         }
 
         if (ab-loop-b >= 0 && duration-seconds > 0) : Rectangle {
-            x: 130px + (parent.width - 260px) * min(1, ab-loop-b / duration-seconds);
-            y: 51px;
+            x: 112px + (parent.width - 232px) * min(1, ab-loop-b / duration-seconds);
+            y: 67px;
             width: 3px;
-            height: 34px;
+            height: 20px;
             border-radius: 2px;
             background: Theme.secondary-accent;
         }
 
         if (thumbnail-visible) : Rectangle {
             x: max(12px, min(parent.width - self.width - 12px,
-                120px + (parent.width - 240px) * thumbnail-hover-x - self.width / 2));
-            y: 48px - self.height - 12px;
+                108px + (parent.width - 216px) * thumbnail-hover-x - self.width / 2));
+            y: 58px - self.height - 12px;
             width: root.thumbnail-card-width;
             height: root.thumbnail-card-height;
             border-radius: Theme.compact-radius;
             border-width: 1px;
-            border-color: Theme.divider;
+            border-color: Theme.primary-accent.with-alpha(0.45);
             background: Theme.card-background;
             clip: true;
-            animate opacity { duration: Theme.motion-fast; }
 
             if (thumbnail-has-frame) : Image {
                 source: thumbnail-preview;
@@ -1281,7 +1449,6 @@ export component PlayerPage inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 background: Theme.skeleton-base;
-
                 Text {
                     width: parent.width;
                     height: parent.height;
@@ -1300,8 +1467,7 @@ export component PlayerPage inherits Rectangle {
                 height: 22px;
                 border-radius: self.height / 2;
                 background: Theme.scrim.with-alpha(0.85);
-
-                time-text := Text {
+                Text {
                     width: parent.width;
                     height: parent.height;
                     text: root.thumbnail-time-label;
@@ -1314,84 +1480,114 @@ export component PlayerPage inherits Rectangle {
             }
         }
 
-        Text {
-            x: parent.width - 120px;
-            y: 48px;
-            width: 88px;
-            height: 40px;
-            text: total-time-str;
-            color: Theme.primary-foreground;
-            font-size: 17px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Rectangle {
+            x: 20px;
+            y: 105px;
+            width: root.width > 1000px ? 190px : 54px;
+            height: 50px;
+            border-radius: 25px;
+            background: Theme.scrim.with-alpha(0.48);
+            border-width: 1px;
+            border-color: Theme.divider;
         }
 
-        // Playback and volume controls are independently anchored to the left.
-        HorizontalLayout {
-            x: 32px;
-            y: 88px;
-            width: (is-series ? 200px : 132px) + (root.width > 900px ? 164px : 0px);
-            height: 64px;
-            spacing: 4px;
-            alignment: start;
+        DeckToolButton {
+            x: 25px;
+            y: 110px;
+            compact: true;
+            icon-source: (muted || volume == 0.0)
+                ? @image-url("../assets/images/icons/volume-mute.svg")
+                : (volume < 0.3
+                    ? @image-url("../assets/images/icons/volume-low.svg")
+                    : (volume < 0.7
+                        ? @image-url("../assets/images/icons/volume-medium.svg")
+                        : @image-url("../assets/images/icons/volume-high.svg")));
+            tooltip: muted ? @tr("PLAYER_UNMUTE" => "Unmute") + " (M)" : @tr("PLAYER_MUTE" => "Mute") + " (M)";
+            clicked => { toggle-mute(); }
+        }
 
-            PlayerIconButton {
-                icon-source: paused
-                    ? @image-url("../assets/images/icons/play.svg")
-                    : @image-url("../assets/images/icons/pause.svg");
-                tooltip: paused ? @tr("PLAYER_PLAY" => "Play") + " (Space)" : @tr("PLAYER_PAUSE" => "Pause") + " (Space)";
+        if (root.width > 1000px) : Slider {
+            x: 64px;
+            y: 110px;
+            width: 136px;
+            height: 40px;
+            unit: 16px;
+            minimum: 0;
+            maximum: 2;
+            step: 0.01;
+            value: muted ? 0.0 : volume;
+            track-inset: 8px;
+            track-size: 5px;
+            thumb-size: 14px;
+            hover-thumb-size: 18px;
+            track-color: Theme.primary-foreground;
+            track-opacity: 0.18;
+            buffered-color: transparent;
+            progress-color: Theme.primary-accent;
+            thumb-color: Theme.primary-accent;
+            changed(value) => { change-volume(value); }
+        }
+
+        HorizontalLayout {
+            x: (parent.width - self.width) / 2;
+            y: 99px;
+            width: root.compact-deck
+                ? (root.is-series ? 212px : 170px)
+                : (root.is-series ? 258px : 208px);
+            height: 64px;
+            spacing: root.compact-deck ? 4px : 6px;
+            alignment: center;
+
+            DeckToolButton {
+                compact: root.compact-deck;
+                icon-source: @image-url("../assets/images/icons/skip-15-back.svg");
+                tooltip: @tr("PLAYER_SEEK_BACK" => "Back 10 seconds") + " (←)";
+                clicked => { root.seek-relative(-root.seek-step-seconds); }
+            }
+
+            DeckPlayButton {
+                compact: root.compact-deck;
+                paused: root.paused;
                 clicked => { toggle-pause(); }
             }
 
-            if (is-series) : PlayerIconButton {
+            DeckToolButton {
+                compact: root.compact-deck;
+                icon-source: @image-url("../assets/images/icons/skip-15-forward.svg");
+                tooltip: @tr("PLAYER_SEEK_FORWARD" => "Forward 10 seconds") + " (→)";
+                clicked => { root.seek-relative(root.seek-step-seconds); }
+            }
+
+            if (root.is-series) : DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/next.svg");
                 tooltip: @tr("PLAYER_NEXT_VIDEO" => "Next Video");
-                disabled: !root.has-next-episode;
+                enabled: root.has-next-episode;
                 clicked => { root.play-next-episode(); }
-            }
-
-            PlayerIconButton {
-                icon-source: (muted || volume == 0.0)
-                    ? @image-url("../assets/images/icons/volume-mute.svg")
-                    : (volume < 0.3
-                        ? @image-url("../assets/images/icons/volume-low.svg")
-                        : (volume < 0.7
-                            ? @image-url("../assets/images/icons/volume-medium.svg")
-                            : @image-url("../assets/images/icons/volume-high.svg")));
-                tooltip: muted ? @tr("PLAYER_UNMUTE" => "Unmute") + " (M)" : @tr("PLAYER_MUTE" => "Mute") + " (M)";
-                clicked => { toggle-mute(); }
-            }
-
-            if (root.width > 900px) : Slider {
-                width: 160px;
-                height: 64px;
-                unit: 16px;
-                minimum: 0;
-                maximum: 2;
-                step: 0.01;
-                value: muted ? 0.0 : volume;
-                track-inset: 8px;
-                track-size: 6px;
-                thumb-size: 16px;
-                track-color: Theme.primary-foreground;
-                track-opacity: 0.2;
-                buffered-color: transparent;
-                progress-color: Theme.primary-accent;
-                thumb-color: Theme.primary-accent;
-                changed(value) => { change-volume(value); }
             }
         }
 
-        // Menus and display controls are independently anchored to the right.
+        Rectangle {
+            x: parent.width - root.deck-tool-width - 24px;
+            y: 105px;
+            width: root.deck-tool-width + 12px;
+            height: 50px;
+            border-radius: 25px;
+            background: Theme.scrim.with-alpha(0.48);
+            border-width: 1px;
+            border-color: Theme.divider;
+        }
+
         HorizontalLayout {
-            width: is-series ? 608px : 540px;
-            x: parent.width - self.width - 32px;
-            y: 88px;
-            height: 64px;
-            spacing: 4px;
+            x: parent.width - root.deck-tool-width - 18px;
+            y: 110px;
+            width: root.deck-tool-width;
+            height: 40px;
+            spacing: 2px;
             alignment: end;
 
-            PlayerIconButton {
+            DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/cast.svg");
                 tooltip: @tr("Cast to device");
                 active: show-cast-menu;
@@ -1410,7 +1606,8 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            PlayerIconButton {
+            if (!root.compact-deck) : DeckToolButton {
+                compact: false;
                 icon-source: @image-url("../assets/images/icons/network.svg");
                 tooltip: @tr("Playback information");
                 active: show-stats-menu;
@@ -1425,7 +1622,8 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            PlayerIconButton {
+            DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/speed.svg");
                 tooltip: @tr("PLAYER_PLAYBACK_SPEED" => "Playback Speed");
                 active: show-speed-menu;
@@ -1440,10 +1638,11 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            PlayerIconButton {
+            DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/subtitles.svg");
                 tooltip: @tr("SUBTITLES" => "Subtitles");
-                disabled: subtitles-tracks.length == 0;
+                enabled: subtitles-tracks.length > 0;
                 active: show-subtitles-menu;
                 clicked => {
                     show-subtitles-menu = !show-subtitles-menu;
@@ -1456,10 +1655,11 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            PlayerIconButton {
+            DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/audio-tracks.svg");
                 tooltip: @tr("AUDIO_TRACKS" => "Audio Tracks");
-                disabled: audio-tracks.length == 0;
+                enabled: audio-tracks.length > 0;
                 active: show-audio-menu;
                 clicked => {
                     show-audio-menu = !show-audio-menu;
@@ -1472,9 +1672,12 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            PlayerIconButton {
+            if (root.width > 1180px) : DeckToolButton {
+                compact: false;
                 icon-source: @image-url("../assets/images/icons/settings-upscaler.svg");
-                tooltip: active-shader-preset == 0 ? @tr("Upscaler") : shader-preset-names[active-shader-preset];
+                tooltip: active-shader-preset == 0
+                    ? @tr("Upscaler")
+                    : shader-preset-names[active-shader-preset];
                 active: show-upscaler-menu;
                 clicked => {
                     show-upscaler-menu = !show-upscaler-menu;
@@ -1487,18 +1690,22 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            if (is-series) : PlayerIconButton {
+            if (root.is-series) : DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/episodes.svg");
                 tooltip: @tr("Episode list");
                 active: show-playlist-drawer;
-                clicked => {
-                    root.toggle-player-side-drawer();
-                }
+                clicked => { root.toggle-player-side-drawer(); }
             }
 
-            PlayerIconButton {
+            if (root.width > 1180px) : DeckToolButton {
+                compact: false;
                 icon-source: @image-url("../assets/images/icons/scale.svg");
-                tooltip: video-scale-mode == 0 ? @tr("PLAYER_SCALE_FIT" => "Fit") : (video-scale-mode == 1 ? @tr("PLAYER_SCALE_CROP" => "Crop") : @tr("PLAYER_SCALE_STRETCH" => "Stretch"));
+                tooltip: video-scale-mode == 0
+                    ? @tr("PLAYER_SCALE_FIT" => "Fit")
+                    : (video-scale-mode == 1
+                        ? @tr("PLAYER_SCALE_CROP" => "Crop")
+                        : @tr("PLAYER_SCALE_STRETCH" => "Stretch"));
                 clicked => {
                     video-scale-mode = Math.mod(video-scale-mode + 1, 3);
                     change-video-scale(video-scale-mode);
@@ -1507,7 +1714,8 @@ export component PlayerPage inherits Rectangle {
                 }
             }
 
-            PlayerIconButton {
+            DeckToolButton {
+                compact: root.compact-deck;
                 icon-source: @image-url("../assets/images/icons/more-horizontal.svg");
                 tooltip: @tr("More playback options");
                 active: show-options-menu;
@@ -1520,6 +1728,13 @@ export component PlayerPage inherits Rectangle {
                     show-upscaler-menu = false;
                     show-playlist-drawer = false;
                 }
+            }
+
+            DeckToolButton {
+                compact: root.compact-deck;
+                icon-source: @image-url("../assets/images/icons/maximize.svg");
+                tooltip: @tr("CTX_FULLSCREEN" => "Fullscreen") + " (F)";
+                clicked => { toggle-fullscreen(); }
             }
         }
     }
@@ -1655,7 +1870,7 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-cast-menu) : cast-menu := PopupMenuSurface {
         x: parent.width - cast-menu.width - 64px;
-        y: parent.height - cast-menu.height - 120px;
+        y: parent.height - cast-menu.height - 226px;
         width: 280px;
         height: min(300px, 72px + max(1, cast-devices.length) * 52px);
         background: Theme.card-background;
@@ -1707,7 +1922,7 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-options-menu) : options-menu := DropdownMenuSurface {
         x: parent.width - options-menu.width - 64px;
-        y: parent.height - options-menu.height - 120px;
+        y: parent.height - options-menu.height - 226px;
         width: 256px;
         height: min(
             available-streams.length > 1 ? 472px : 408px,
@@ -2093,7 +2308,7 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-subtitles-menu) : subtitles-menu := PopupMenuSurface {
         x: parent.width - subtitles-menu.width - 64px;
-        y: parent.height - subtitles-menu.height - 120px;
+        y: parent.height - subtitles-menu.height - 226px;
         width: min(1040px, parent.width - 128px);
         height: min(400px, parent.height - 208px);
         background: Theme.card-background;
@@ -2382,7 +2597,7 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-audio-menu) : audio-menu := PopupMenuSurface {
         x: parent.width - audio-menu.width - 64px;
-        y: parent.height - audio-menu.height - 120px;
+        y: parent.height - audio-menu.height - 226px;
         width: 320px;
         height: min(440px, parent.height - 200px);
         background: Theme.card-background;
