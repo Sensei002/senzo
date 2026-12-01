@@ -7,7 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -576,11 +576,22 @@ async function verifyPublicAsset(asset) {
         redirect: "follow",
         signal: AbortSignal.timeout(15 * 60 * 1000),
       });
+      if (response.status === 403 || response.status === 429 || response.status === 503) {
+        const error = new Error(`public download was blocked with HTTP ${response.status}`);
+        error.publicChallenge = true;
+        throw error;
+      }
       if (!response.ok || !response.body) {
         throw new Error(`HTTP ${response.status}`);
       }
       if (!response.url.startsWith("https://")) {
         throw new Error("public download left HTTPS");
+      }
+      const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+      if (contentType.includes("text/html")) {
+        const error = new Error("public download returned an HTML challenge");
+        error.publicChallenge = true;
+        throw error;
       }
       const contentLength = Number(response.headers.get("content-length") || 0);
       if (contentLength && contentLength !== asset.size) {
@@ -605,6 +616,102 @@ async function verifyPublicAsset(asset) {
     }
   }
   throw new Error(`Public verification failed for ${asset.filename}: ${lastError?.message || lastError}`);
+}
+
+async function hashFile(filePath) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk);
+  }
+  return hash.digest("hex");
+}
+
+async function verifySftpAsset(asset, version, sftp, directory) {
+  const remotePath = `${FRS_PATH}/${version}/${asset.filename}`;
+  const localPath = path.join(directory, asset.filename);
+  await fs.mkdir(directory, { recursive: true });
+  await fs.rm(localPath, { force: true });
+  try {
+    await runLftp(
+      `${lftpPreamble(sftp)}\nset xfer:clobber on\nget ${lftpQuote(remotePath)} -o ${lftpQuote(localPath)}`,
+      `get ${asset.filename}`,
+    );
+    const stat = await fs.stat(localPath);
+    if (stat.size !== asset.size) {
+      throw new Error(`SFTP size is ${stat.size}, expected ${asset.size}`);
+    }
+    const digest = await hashFile(localPath);
+    if (digest !== asset.sha256) {
+      throw new Error("SFTP SHA-256 does not match the manifest");
+    }
+  } finally {
+    await fs.rm(localPath, { force: true });
+  }
+}
+
+async function readPublicReleaseSizes(version) {
+  const url = `https://sourceforge.net/projects/senzo/rss?path=/releases/${version}`;
+  let lastError;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const xml = await response.text();
+      const sizes = new Map();
+      for (const item of xml.split("<item>").slice(1)) {
+        const title = /<title><!\[CDATA\[([^\]]+)\]\]><\/title>/.exec(item)?.[1];
+        const size = /filesize="(\d+)"/.exec(item)?.[1];
+        if (title && size) {
+          sizes.set(path.posix.basename(title.trim()), Number(size));
+        }
+      }
+      if (sizes.size === 0) {
+        throw new Error("RSS has no file entries");
+      }
+      return sizes;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 4) await sleep(5_000 * attempt);
+    }
+  }
+  throw new Error(`Could not read public file sizes: ${lastError?.message || lastError}`);
+}
+
+async function verifyMirroredAssets(mirroredAssets, version, sftp, directory) {
+  let challenged = false;
+  for (const asset of mirroredAssets) {
+    try {
+      await verifyPublicAsset(asset);
+    } catch (error) {
+      if (!error.publicChallenge) throw error;
+      challenged = true;
+      console.warn(`Public download blocked for ${asset.filename}; verifying remote bytes over SFTP`);
+      await verifySftpAsset(asset, version, sftp, directory);
+    }
+  }
+  if (!challenged) return;
+
+  let sizes = null;
+  try {
+    sizes = await readPublicReleaseSizes(version);
+  } catch (error) {
+    console.warn(`SourceForge public RSS size check unavailable: ${error.message}`);
+  }
+  if (sizes) {
+    for (const asset of mirroredAssets) {
+      const publicSize = sizes.get(asset.filename);
+      if (publicSize !== asset.size) {
+        throw new Error(`public SourceForge size for ${asset.filename} is ${publicSize ?? "missing"}, expected ${asset.size}`);
+      }
+    }
+    console.log("Public SourceForge file sizes verified through RSS");
+  }
 }
 
 async function verifyPublicManifest(expectedText) {
@@ -734,14 +841,13 @@ async function main() {
   await uploadFile(`${FRS_PATH}/${version}/SHA256SUMS.txt`, sumsPath, sftp);
 
   const mirroredAssets = [...Object.values(manifest.assets), checksumAsset];
+  const verifyDirectory = path.join(workDir, "verify");
   try {
-    for (const asset of mirroredAssets) {
-      await verifyPublicAsset(asset);
-    }
+    await verifyMirroredAssets(mirroredAssets, version, sftp, verifyDirectory);
   } catch (firstError) {
     // A same-sized remote file can still be corrupt. Force one clean re-upload
     // instead of leaving a rerun stuck on the size-only resume check.
-    console.warn(`Public verification failed; forcing a full re-upload: ${firstError.message}`);
+    console.warn(`Mirror verification failed; forcing a full re-upload: ${firstError.message}`);
     for (const file of Object.values(downloaded)) {
       await uploadFile(
         `${FRS_PATH}/${version}/${file.filename}`,
@@ -751,9 +857,7 @@ async function main() {
       );
     }
     await uploadFile(`${FRS_PATH}/${version}/SHA256SUMS.txt`, sumsPath, sftp, { force: true });
-    for (const asset of mirroredAssets) {
-      await verifyPublicAsset(asset);
-    }
+    await verifyMirroredAssets(mirroredAssets, version, sftp, verifyDirectory);
   }
 
   const manifestTempPath = path.join(workDir, "latest.json.tmp");
