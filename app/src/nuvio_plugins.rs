@@ -1746,6 +1746,10 @@ pub fn setup(
     };
     let _ = MANAGER.set(manager.clone());
     manager.project();
+    // The stock repository is part of a fresh profile, but its provider records
+    // only arrive after a fetch. Start that fetch now so the first details query
+    // can use the default sources without opening Add-ons first.
+    ensure_loaded();
 
     ui.on_plugins_master_changed({
         let manager = manager.clone();
