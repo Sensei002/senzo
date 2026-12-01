@@ -611,11 +611,14 @@ async function verifyPublicAsset(asset) {
       }
       return;
     } catch (error) {
+      if (error.publicChallenge) throw error;
       lastError = error;
       if (attempt < 4) await sleep(10_000 * attempt);
     }
   }
-  throw new Error(`Public verification failed for ${asset.filename}: ${lastError?.message || lastError}`);
+  const error = new Error(`Public verification failed for ${asset.filename}: ${lastError?.message || lastError}`);
+  if (lastError?.publicChallenge) error.publicChallenge = true;
+  throw error;
 }
 
 async function hashFile(filePath) {
