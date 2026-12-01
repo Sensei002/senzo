@@ -383,7 +383,20 @@ async function runLftp(script, label) {
 }
 
 async function ensureRemoteDir(remoteDir, sftp) {
-  await runLftp(`${lftpPreamble(sftp)}\nmkdir -p ${lftpQuote(remoteDir)}`, `mkdir ${remoteDir}`);
+  try {
+    await runLftp(`${lftpPreamble(sftp)}\nmkdir -p ${lftpQuote(remoteDir)}`, `mkdir ${remoteDir}`);
+    return;
+  } catch (error) {
+    // SourceForge's SFTP endpoint returns a generic failure when `mkdir -p`
+    // targets a directory that already exists. Confirm the directory is usable
+    // before treating the original error as real.
+    try {
+      await runLftp(`${lftpPreamble(sftp)}\ncd ${lftpQuote(remoteDir)}`, `cd ${remoteDir}`);
+      return;
+    } catch {
+      throw error;
+    }
+  }
 }
 
 async function remoteSize(remotePath, sftp) {
