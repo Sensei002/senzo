@@ -31,7 +31,7 @@ jobs:
 
       - name: Synchronize and verify SourceForge release
         env:
-          GITHUB_REF_NAME: ${{ inputs.tag }}
+          SENZO_RELEASE_TAG: ${{ inputs.tag }}
           GITHUB_TOKEN: ${{ github.token }}
           SOURCEFORGE_USERNAME: ${{ secrets.SOURCEFORGE_USERNAME }}
           SOURCEFORGE_SSH_PRIVATE_KEY: ${{ secrets.SOURCEFORGE_SSH_PRIVATE_KEY }}

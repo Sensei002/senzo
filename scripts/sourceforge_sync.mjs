@@ -639,7 +639,7 @@ async function verifyPublicManifest(expectedText) {
 }
 
 async function main() {
-  const tag = requiredEnv("GITHUB_REF_NAME");
+  const tag = process.env.SENZO_RELEASE_TAG?.trim() || requiredEnv("GITHUB_REF_NAME");
   const parsed = parseStableTag(tag);
   if (!parsed) {
     throw new Error(`Refusing non-stable tag: ${tag}`);
