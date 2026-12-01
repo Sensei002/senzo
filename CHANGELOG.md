@@ -2,6 +2,14 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.1.9 - 2026-12-02
+
+### Updates
+
+- Desktop stable builds now check the SourceForge-hosted update manifest, so routine update checks no longer depend on the GitHub API rate limit. GitHub Releases remains the official release page and keeps the full release notes.
+- Every mirrored release asset is verified against its published size and SHA-256 before the public manifest is published, and the updater verifies that same digest again before staging an installer.
+- The SourceForge mirror keeps only the newest stable release and removes the previous one only after the replacement has been verified.
+
 ## 0.1.8 - 2026-12-01
 
 ### Add-ons
