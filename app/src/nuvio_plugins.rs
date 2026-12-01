@@ -52,7 +52,10 @@ impl Default for PluginsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            group_by_repository: false,
+            // Grouped by repository is the calm default: the stock All-in-One
+            // Nuvio repository reads as one source collection, not 66 loose
+            // rows. The provider search still works across every repository.
+            group_by_repository: true,
             repositories: vec![PluginRepository::default()],
             providers: Vec::new(),
         }
@@ -651,6 +654,7 @@ impl NuvioPlugins {
             }
         });
         let provider_total = providers.len();
+        let enabled_provider_total = providers.iter().filter(|provider| provider.enabled).count();
         let repository_filters = repository_filter_labels(&config.repositories);
         let stored_repository = self
             .inner
@@ -790,6 +794,9 @@ impl NuvioPlugins {
             ui.set_plugin_providers(slint::ModelRc::new(slint::VecModel::from(providers)));
         }
         ui.set_plugin_provider_total(i32::try_from(provider_total).unwrap_or(i32::MAX));
+        ui.set_plugin_enabled_provider_total(
+            i32::try_from(enabled_provider_total).unwrap_or(i32::MAX),
+        );
     }
 
     fn set_message(&self, message: &str, error: bool) {
@@ -881,7 +888,11 @@ impl NuvioPlugins {
                 filename: scraper.filename,
                 source_url,
                 supported_types: scraper.supported_types,
-                enabled: old.is_some_and(|provider| provider.enabled),
+                // A repository the user chose to install is a trust decision.
+                // New providers therefore start enabled when their manifest
+                // allows it; a provider the user switched off stays off across
+                // refreshes because its previous state is kept below.
+                enabled: old.map_or(scraper.enabled, |provider| provider.enabled),
                 manifest_enabled: scraper.enabled,
                 has_settings: scraper.has_settings,
                 settings: old

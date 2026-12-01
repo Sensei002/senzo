@@ -2,6 +2,20 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.1.8 - 2026-12-01
+
+### Add-ons
+
+- A fresh install now opens with the official All-in-One Nuvio source enabled and its providers ready, so there is no setup step before the first stream.
+- The Add-ons page is now a simple readiness screen: it shows how many providers are active, keeps the technical repository list behind **Manage repositories**, and offers a single **Turn on all** action when every provider is off.
+- Adding a repository enables its new providers by default when the manifest allows it, and newly fetched providers keep any previous on/off choice.
+
+### Player
+
+- Desktop: the bottom controls are now the floating **SENZO Command Deck** with a gradient-lit panel, large time pills, a slim timeline, a centre play orb and a dock of compact tools.
+- Every existing control is still available in the deck: cast, stats, speed, subtitles, audio, upscaler, scale, episodes, more, fullscreen, seek, volume, mute, play/pause and next episode.
+- The deck compacts itself on narrower windows and reflows its menus above the panel.
+
 ## 0.1.7 - 2026-11-30
 
 ### Local-first
