@@ -37,6 +37,7 @@ export component OnboardingModal inherits Rectangle {
 
     callback completed();
     callback skip();
+    callback torrentio-choice(bool);
     callback open-github-requested();
     callback language-changed(int);
     callback upscaler-changed(int);
@@ -94,7 +95,7 @@ export component OnboardingModal inherits Rectangle {
             spacing: 6px;
             alignment: center;
 
-            for step-idx in 4 : Rectangle {
+            for step-idx in 5 : Rectangle {
                 width: root.active-step == step-idx ? 24px : 6px;
                 height: 6px;
                 border-radius: 3px;
@@ -685,8 +686,161 @@ export component OnboardingModal inherits Rectangle {
             }
         }
 
-        // ================= SLIDE 3: What's New & GitHub Changelogs =================
+        // ================= SLIDE 3: Torrentio Add-on =================
         if (root.active-step == 3) : VerticalLayout {
+            x: 24px;
+            y: 36px;
+            width: parent.width - 48px;
+            height: 420px;
+            spacing: 12px;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: center;
+                height: 32px;
+
+                Image {
+                    width: 32px;
+                    height: 32px;
+                    source: @image-url("../assets/images/icons/magnet-link.svg");
+                    colorize: Theme.text-secondary;
+                    image-fit: contain;
+                }
+            }
+
+            Text {
+                text: @tr("One more thing");
+                color: Theme.primary-foreground;
+                font-size: 24px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: @tr("Torrentio adds torrent-based stream sources to SENZO.");
+                color: Theme.text-secondary;
+                font-size: 13px;
+                font-weight: 500;
+                horizontal-alignment: center;
+            }
+
+            Rectangle {
+                width: parent.width;
+                height: 186px;
+                border-radius: 14px;
+                background: Theme.card-background;
+                border-width: 1px;
+                border-color: Theme.card-border;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    alignment: center;
+
+                    Text {
+                        width: parent.width;
+                        text: @tr("Do you want to install Torrentio Add-on?");
+                        color: Theme.primary-foreground;
+                        font-size: 17px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        width: parent.width;
+                        text: @tr("You can install or remove it later from the Add-ons tab.");
+                        color: Theme.text-muted;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle {
+                        width: parent.width;
+                        height: 68px;
+                        border-radius: 10px;
+                        background: Theme.warning.with-alpha(0.1);
+                        border-width: 1px;
+                        border-color: Theme.warning.with-alpha(0.35);
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            Image {
+                                width: 16px;
+                                height: 16px;
+                                source: @image-url("../assets/images/icons/warning.svg");
+                                colorize: Theme.warning;
+                                image-fit: contain;
+                            }
+
+                            Text {
+                                width: parent.width - 24px;
+                                text: @tr("In some countries, torrent streaming is illegal. Choose carefully and only stream content you have the right to access.");
+                                color: Theme.warning;
+                                font-size: 11px;
+                                font-weight: 500;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                height: 44px;
+                spacing: 12px;
+                alignment: center;
+
+                ButtonSurface {
+                    width: 180px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.primary-accent;
+                    clicked => {
+                        root.torrentio-choice(true);
+                        root.active-step = 4;
+                    }
+
+                    Text {
+                        text: @tr("Yes, install Torrentio");
+                        color: Theme.primary-foreground;
+                        font-size: 13px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                ButtonSurface {
+                    width: 120px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.overlay;
+                    border-width: 1px;
+                    border-color: Theme.card-border;
+                    clicked => {
+                        root.torrentio-choice(false);
+                        root.active-step = 4;
+                    }
+
+                    Text {
+                        text: @tr("No, thanks");
+                        color: Theme.primary-foreground;
+                        font-size: 13px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // ================= SLIDE 4: What's New & GitHub Changelogs =================
+        if (root.active-step == 4) : VerticalLayout {
             x: 24px;
             y: 36px;
             width: parent.width - 48px;
@@ -826,12 +980,12 @@ export component OnboardingModal inherits Rectangle {
 
             // Next / Get Started Primary Pill Button
             ButtonSurface {
-                width: root.active-step == 3 ? 130px : 100px;
+                width: root.active-step == 4 ? 130px : 100px;
                 height: 38px;
                 border-radius: 19px;
                 background: Theme.primary-accent;
                 clicked => {
-                    if (root.active-step < 3) {
+                    if (root.active-step < 4) {
                         root.active-step += 1;
                     } else {
                         root.completed();
@@ -839,7 +993,7 @@ export component OnboardingModal inherits Rectangle {
                 }
 
                 Text {
-                    text: root.active-step == 3 ? @tr("Get Started") : @tr("Next");
+                    text: root.active-step == 4 ? @tr("Get Started") : @tr("Next");
                     color: Theme.primary-foreground;
                     font-size: 14px;
                     font-weight: 700;

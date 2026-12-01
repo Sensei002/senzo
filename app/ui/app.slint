@@ -3,7 +3,7 @@ import { Theme, IconData } from "theme.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { MediaCardItem } from "components/media_card.slint";
 import { SearchBox, SearchSuggestion } from "components/search.slint";
-import { ButtonSurface, MenuButton, PillButton, IconAction, IconActionPair } from "components/button.slint";
+import { ButtonSurface, PillButton, IconAction, IconActionPair } from "components/button.slint";
 import { Checkbox } from "components/checkbox.slint";
 import { RadioButton } from "components/radio_button.slint";
 import { NumberInput } from "components/number_input.slint";
@@ -192,7 +192,6 @@ export component MainWindow inherits Window {
     forward-focus: app-shortcuts;
     property <length> ui-unit: root.width >= 2800px ? 18px :
         (root.width >= 2200px ? 16px : (root.width >= 1600px ? 15px : 14px));
-    in-out property <bool> profile-menu-open: false;
     in-out property <bool> hotkey-editor-open: false;
     in-out property <[HotkeyItem]> hotkey-items: [];
     in-out property <string> hotkey-conflict: "";
@@ -241,8 +240,7 @@ export component MainWindow inherits Window {
         { label: @tr("Loading"), value: "loading" },
         { label: @tr("Empty"), value: "empty" },
         { label: @tr("Continue watching only"), value: "continue-only" },
-        { label: @tr("Catalogs only"), value: "catalogs-only" },
-        { label: @tr("Profile menu"), value: "profile-menu" }
+        { label: @tr("Catalogs only"), value: "catalogs-only" }
     ];
     private property <[DebugStateOption]> debug-discover-states: [
         { label: @tr("CATALOG" => "Catalog"), value: "catalog" },
@@ -1052,6 +1050,7 @@ export component MainWindow inherits Window {
     callback downloads-reveal(string);
     callback downloads-refresh();
     callback onboarding-completed();
+    callback onboarding-torrentio-choice(bool);
     callback play-url-magnet-from-clipboard();
 
     // Player Callbacks
@@ -1404,80 +1403,36 @@ export component MainWindow inherits Window {
                     Rectangle { horizontal-stretch: 1; }
 
                     VerticalLayout {
-                        width: root.console-shell-active ? 12 * root.ui-unit : 9.5 * root.ui-unit;
+                        width: root.console-shell-active ? 5 * root.ui-unit : 4 * root.ui-unit;
                         height: 100%;
                         alignment: center;
 
                         HorizontalLayout {
                             width: 100%;
-                            spacing: 0.5 * root.ui-unit;
-                            alignment: root.console-shell-active ? end : center;
-
-                        Rectangle {
-                            width: 3.5 * root.ui-unit;
-                            height: 3.5 * root.ui-unit;
-                            border-radius: 0.75 * root.ui-unit;
-                            background: top-fullscreen.has-hover ? Theme.overlay : transparent;
-                            animate background {
-                                duration: Theme.motion-control;
-                                easing: ease-out;
-                            }
-                            top-fullscreen := TouchArea {
-                                clicked => { root.player-toggle-fullscreen(); }
-                            }
-                             Image {
-                                source: @image-url("assets/images/icons/maximize.svg");
-                                width: 2 * root.ui-unit;
-                                height: 2 * root.ui-unit;
-                                x: (parent.width - self.width) / 2;
-                                y: (parent.height - self.height) / 2;
-                                opacity: 0.6;
-                                image-fit: contain;
-                            }
-                        }
-
-                        Rectangle {
-                            width: 5.5 * root.ui-unit;
-                            height: 3.5 * root.ui-unit;
-                            border-radius: 0.75 * root.ui-unit;
-                            background: profile-area.has-hover ? Theme.overlay : transparent;
-                            animate background {
-                                duration: Theme.motion-control;
-                                easing: ease-out;
-                            }
-
-                            profile-area := TouchArea {
-                                clicked => { root.profile-menu-open = !root.profile-menu-open; }
-                            }
+                            spacing: 0;
+                            alignment: center;
 
                             Rectangle {
-                                x: 0.55 * root.ui-unit;
-                                y: 0.55 * root.ui-unit;
-                                width: 2.4 * root.ui-unit;
-                                height: 2.4 * root.ui-unit;
-                                background: Theme.accent;
-                                border-radius: self.width / 2;
-                                border-width: 0.15 * root.ui-unit;
-                                border-color: Theme.accent;
-                                clip: true;
-                            
-                                Image {
-                                    source: anonymous-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
+                                width: 3.5 * root.ui-unit;
+                                height: 3.5 * root.ui-unit;
+                                border-radius: 0.75 * root.ui-unit;
+                                background: top-fullscreen.has-hover ? Theme.overlay : transparent;
+                                animate background {
+                                    duration: Theme.motion-control;
+                                    easing: ease-out;
                                 }
-                            }
-
-                            Image {
-                                x: parent.width - self.width - 0.55 * root.ui-unit;
-                                y: (parent.height - self.height) / 2;
-                                width: root.ui-unit;
-                                height: root.ui-unit;
-                                source: @image-url("assets/images/icons/caret-down.svg");
-                                colorize: Theme.text-primary;
-                                opacity: 0.6;
-                                image-fit: contain;
+                                top-fullscreen := TouchArea {
+                                    clicked => { root.player-toggle-fullscreen(); }
+                                }
+                                Image {
+                                    source: @image-url("assets/images/icons/maximize.svg");
+                                    width: 2 * root.ui-unit;
+                                    height: 2 * root.ui-unit;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    opacity: 0.6;
+                                    image-fit: contain;
+                                }
                             }
                         }
                     }
@@ -1615,131 +1570,6 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-                if (root.profile-menu-open) : Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: root.width;
-                    height: root.height;
-                    background: transparent;
-                    z: 190;
-
-                    TouchArea {
-                        clicked => { root.profile-menu-open = false; }
-                    }
-                }
-
-                if (root.profile-menu-open) : Rectangle {
-                    x: parent.width - 23 * root.ui-unit;
-                    y: (root.console-shell-active ? 7.9 : 6.0) * root.ui-unit;
-                    width: 22 * root.ui-unit;
-                    height: layout.preferred-height;
-                    border-radius: 0.75 * root.ui-unit;
-                    background: Theme.modal-background;
-                    clip: true;
-                    z: 200;
-
-                    layout := VerticalLayout {
-                        spacing: 0px;
-
-                        HorizontalLayout {
-                            height: 7 * root.ui-unit;
-                            padding-left: root.ui-unit;
-                            padding-right: root.ui-unit;
-                            spacing: root.ui-unit;
-                            alignment: start;
-
-                            Rectangle {
-                                width: 4 * root.ui-unit;
-                                height: 4 * root.ui-unit;
-                                border-radius: self.width / 2;
-                                background: Theme.text-primary;
-                                clip: true;
-                                y: (parent.height - self.height) / 2;
-
-                                Image {
-                                    source: anonymous-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 0.5 * root.ui-unit;
-                                Text {
-                                    text: @tr("ANONYMOUS_USER" => "Guest");
-                                    color: Theme.text-primary;
-                                    font-size: root.ui-unit;
-                                    font-weight: 600;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: @tr("Local profile · on this device");
-                                    color: Theme.text-muted;
-                                    font-size: 0.82 * root.ui-unit;
-                                }
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode");
-                            show-icon: true;
-                            icon-source: root.is-fullscreen ? @image-url("assets/images/icons/minimize.svg") : @image-url("assets/images/icons/maximize.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.toggle-fullscreen();
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("SETTINGS" => "Settings");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/settings.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.tab-changed(4);
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("ADDONS" => "Addons");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/addons.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.tab-changed(3);
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet link");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/magnet-link.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.play-url-magnet-from-clipboard();
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("HELP_FEEDBACK" => "Help & Feedback");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/help.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                            }
-                        }
-
-                    }
-                }
-
             }
 
             // Lower Content Area (Sidebar on left, main content page on right)
@@ -3097,6 +2927,9 @@ export component MainWindow inherits Window {
                 root.onboarding-dialog-open = false;
                 root.onboarding-completed();
             }
+            torrentio-choice(install) => {
+                root.onboarding-torrentio-choice(install);
+            }
             language-changed(idx) => {
                 if (idx >= 0 && idx < root.settings-interface-language-options.length) {
                     root.settings-interface-language = root.settings-interface-language-options[idx];
@@ -3217,7 +3050,6 @@ export component MainWindow inherits Window {
         selected-state: root.debug-preview-state;
         open <=> root.debug-menu-open;
         page-selected(page) => {
-            root.profile-menu-open = false;
             root.debug-preview-page = page;
             root.debug-preview-state = page == 0 ? "loaded"
                 : (page == 1 ? "catalog"
@@ -3231,7 +3063,6 @@ export component MainWindow inherits Window {
                 : (page == 10 ? "theme-studio" : "paused")))))))));
         }
         state-selected(state) => {
-            root.profile-menu-open = root.debug-preview-page == 0 && state == "profile-menu";
             root.onboarding-dialog-open = state == "onboarding-modal";
             root.update-dialog-open = state == "update-dialog";
             if (state == "update-dialog") {

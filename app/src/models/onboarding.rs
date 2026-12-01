@@ -2,6 +2,8 @@ use crate::MainWindow;
 use crate::config::AppConfig;
 use slint::ComponentHandle;
 
+const TORRENTIO_MANIFEST: &str = "https://torrentio.strem.fun/manifest.json";
+
 pub fn fetch_github_changelog(ui: &MainWindow) {
     let ui_weak = ui.as_weak();
     tokio::spawn(async move {
@@ -88,6 +90,22 @@ pub fn setup(ui: &MainWindow, config: &AppConfig) {
         );
         ui.set_onboarding_dialog_open(true);
     }
+
+    // The welcome page offers Torrentio, but never installs it without a
+    // deliberate Yes. The normal add-on installer handles validation,
+    // persistence, and duplicate protection.
+    let torrentio_ui = ui.as_weak();
+    ui.on_onboarding_torrentio_choice({
+        move |install| {
+            if !install {
+                return;
+            }
+            if let Some(ui) = torrentio_ui.upgrade() {
+                tracing::info!("Installing Torrentio from onboarding");
+                ui.invoke_install_addon(TORRENTIO_MANIFEST.into());
+            }
+        }
+    });
 
     // Bind onboarding completed callback
     let ui_handle = ui.as_weak();
