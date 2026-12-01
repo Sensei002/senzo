@@ -40,17 +40,28 @@ component PlayerIconButton inherits IconAction {
     active-foreground-color: Theme.accent;
 }
 
-component DeckToolButton inherits ButtonSurface {
+component DeckToolButton inherits Rectangle {
+    callback clicked;
     in property <bool> compact: false;
     in property <string> tooltip: "";
     in property <image> icon-source;
     in property <bool> active: false;
+    in property <bool> enabled: true;
+    out property <bool> has-hover: pointer.has-hover;
 
     width: root.compact ? 38px : 40px;
     height: root.compact ? 38px : 40px;
     border-radius: 13px;
     background: transparent;
-    accessible-name: root.tooltip;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.tooltip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
 
     Rectangle {
         width: parent.width;
@@ -71,6 +82,12 @@ component DeckToolButton inherits ButtonSurface {
         source: root.icon-source;
         colorize: root.active ? Theme.accent : Theme.text-primary;
         image-fit: contain;
+    }
+
+    pointer := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
     }
 }
 
