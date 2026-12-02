@@ -731,6 +731,10 @@ jobs:
   android:
     name: Android Build
     uses: ./.github/workflows/android.yml
+    # The called workflow writes to a release, so the caller has to grant it:
+    # a reusable workflow can never widen its own token.
+    permissions:
+      contents: write
     secrets: inherit
 
   release:
