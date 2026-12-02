@@ -44,6 +44,11 @@ pub struct AppConfig {
     /// can turn this off in Settings.
     #[serde(default = "default_true")]
     pub esc_exit_fullscreen: bool,
+    /// Global interface motion. Turning it off resolves every transition in
+    /// the UI to zero duration for users who are sensitive to movement or
+    /// prefer an instant interface.
+    #[serde(default = "default_true")]
+    pub motion_enabled: bool,
 }
 
 fn default_true() -> bool {
@@ -190,6 +195,7 @@ impl Default for AppConfig {
             plugins: crate::nuvio_plugins::PluginsConfig::default(),
             living_room_mode: true,
             esc_exit_fullscreen: true,
+            motion_enabled: true,
         }
     }
 }
@@ -707,6 +713,29 @@ mod tests {
         config.theme.text_primary = "#ffffff".to_string();
         config.theme.text_secondary = "#8d8a9f".to_string();
         config
+    }
+
+    #[test]
+    fn motion_defaults_on_and_can_be_disabled() {
+        assert!(AppConfig::default().motion_enabled);
+
+        // A configuration stored before the field existed keeps motion on.
+        let stored_before_field: AppConfig = {
+            let mut value = serde_json::to_value(AppConfig::default()).unwrap();
+            value
+                .as_object_mut()
+                .unwrap()
+                .remove("motion_enabled")
+                .expect("default config carries the field");
+            serde_json::from_value(value).unwrap()
+        };
+        assert!(stored_before_field.motion_enabled);
+
+        let mut config = AppConfig::default();
+        config.motion_enabled = false;
+        let round_trip: AppConfig =
+            serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert!(!round_trip.motion_enabled);
     }
 
     #[test]

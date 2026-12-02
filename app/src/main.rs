@@ -341,6 +341,7 @@ impl AppSession {
 
 fn apply_theme(ui: &MainWindow, config: &config::AppConfig) {
     let theme = ui.global::<Theme>();
+    theme.set_motion_enabled(config.motion_enabled);
     macro_rules! set_color {
         ($value:expr, $setter:ident) => {
             if let Some(color) = config::parse_color($value) {
@@ -429,6 +430,7 @@ async fn finish_startup(
     apply_theme(&ui, &config);
     ui.set_settings_living_room_mode(config.living_room_mode);
     ui.set_settings_esc_exit_fullscreen(config.esc_exit_fullscreen);
+    ui.set_settings_motion_enabled(config.motion_enabled);
     ui.set_settings_hardware_acceleration(config.hardware_acceleration);
     ui.set_settings_thumbnail_previews(config.thumbnail_previews_enabled);
     ui.set_settings_tidb_api_key(if secure_settings::has_tidb_api_key() {

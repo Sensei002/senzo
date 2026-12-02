@@ -864,21 +864,30 @@ pub fn setup(
             "bt_enable_dht",
             "bt_enable_pex",
             "bt_enable_lsd",
+            "bt_discovery_defaults",
         ])
         .await
         .unwrap_or_default();
+        // Peer discovery used to inherit the streaming server defaults, which
+        // ship DHT, PEX and LSD disabled: a swarm could then only grow from a
+        // tracker announce, so the first piece waited on the slowest tracker of
+        // the set. Every mainstream client fills a swarm from DHT and PEX within
+        // seconds, so SENZO seeds all three on once. The marker preserves a
+        // deliberate opt-out: once it exists, the stored values win.
+        let seed_discovery = !db_settings.contains_key("bt_discovery_defaults");
         let db_seeding = db_settings
             .get("seeding_enabled")
             .map(|value| value == "true");
-        let db_dht = db_settings
-            .get("bt_enable_dht")
-            .map(|value| value == "true");
-        let db_pex = db_settings
-            .get("bt_enable_pex")
-            .map(|value| value == "true");
-        let db_lsd = db_settings
-            .get("bt_enable_lsd")
-            .map(|value| value == "true");
+        let stored_discovery = |key: &str| {
+            if seed_discovery {
+                Some(true)
+            } else {
+                db_settings.get(key).map(|value| value == "true")
+            }
+        };
+        let db_dht = stored_discovery("bt_enable_dht");
+        let db_pex = stored_discovery("bt_enable_pex");
+        let db_lsd = stored_discovery("bt_enable_lsd");
 
         if let Ok(snapshot) = conn_init.get_settings_snapshot().await {
             let mut settings = snapshot.settings;
@@ -923,6 +932,13 @@ pub fn setup(
                 }
             } else {
                 missing_settings.push(("bt_enable_lsd", lsd_value.as_str()));
+            }
+
+            if seed_discovery {
+                missing_settings.push(("bt_discovery_defaults", "1"));
+                missing_settings.push(("bt_enable_dht", "true"));
+                missing_settings.push(("bt_enable_pex", "true"));
+                missing_settings.push(("bt_enable_lsd", "true"));
             }
 
             if !missing_settings.is_empty() {
@@ -1479,6 +1495,17 @@ pub fn setup(
     ui.on_settings_change_quit_on_close({
         let runtime = runtime.clone();
         move |value| update_profile_settings(&runtime, |settings| settings.quit_on_close = value)
+    });
+    ui.on_settings_change_motion_enabled({
+        let ui_handle = ui.as_weak();
+        move |value| {
+            if let Some(ui) = ui_handle.upgrade() {
+                ui.global::<crate::Theme>().set_motion_enabled(value);
+            }
+            let mut config = crate::config::load_config();
+            config.motion_enabled = value;
+            crate::config::save_config(&config);
+        }
     });
     ui.on_settings_change_living_room_mode(|value| {
         let mut config = crate::config::load_config();

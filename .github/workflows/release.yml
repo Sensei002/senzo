@@ -1,10 +1,10 @@
 
-name: SENZO desktop builds
+name: SENZO Builds
 
 on:
-  # Tag releases use this combined workflow. Development pushes use the
-  # dedicated build-windows/build-linux/build-macos workflows instead, so a
-  # failure on one OS never blocks or cancels the other three.
+  # One release pipeline for every platform. Tag pushes build desktop and
+  # Android together, publish the GitHub Release, then mirror the verified
+  # assets to SourceForge. Development OS builds stay separate for fast tests.
   workflow_dispatch:
   push:
     tags: ["v*"]
@@ -729,12 +729,12 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android APK
+    name: Android Build
     uses: ./.github/workflows/android.yml
     secrets: inherit
 
   release:
-    name: Publish tagged release
+    name: Publish Tagged Release
     needs: [windows, linux, macos, arch, fedora, android]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')
@@ -828,11 +828,12 @@ jobs:
               echo "::warning::Website revalidation failed. The GitHub release remains published."
               exit 0
             }
+
   # GitHub Releases remains the official distribution. SourceForge is a
-  # normal update mirror, so it is populated only after the release job has
-  # uploaded every official asset.
+  # normal update mirror, so it is populated only after every official asset
+  # is attached to the GitHub Release.
   sourceforge:
-    name: Mirror release to SourceForge
+    name: Mirror Release to SourceForge
     needs: release
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
     runs-on: ubuntu-24.04

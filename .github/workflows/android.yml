@@ -1,6 +1,6 @@
-# The mobile client has its own dedicated pipeline. Desktop builds live in
-# build-windows.yml, build-linux.yml and build-macos.yml so one OS can be
-# rerun without waiting for the others; release.yml is kept for tag releases.
+# Reusable Android pipeline. SENZO Builds calls this for tagged releases;
+# workflow_dispatch builds an APK on its own for testing without touching the
+# desktop workflows.
 name: SENZO Android build
 
 on:
@@ -15,10 +15,6 @@ on:
         description: "Version name override (for example 0.1.9)"
         required: false
         type: string
-  # A published release also ships the phone build, which is what the
-  # in-app update check looks for.
-  release:
-    types: [published]
   push:
     branches: ["development"]
     paths:
@@ -34,7 +30,7 @@ concurrency:
 
 jobs:
   apk:
-    name: Android APK
+    name: Android Build
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -148,10 +144,10 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
       - name: Update the release checksum for the phone build
-        if: ${{ (github.event_name == 'release' && !github.event.release.draft) || github.event.inputs.release_tag != '' }}
+        if: ${{ github.event.inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.inputs.release_tag || github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
@@ -179,10 +175,10 @@ jobs:
           gh release upload "$tag" "$checksum" --clobber
       # The update check in Settings reads these assets from the release.
       - name: Attach the phone build to the release
-        if: ${{ (github.event_name == 'release' && !github.event.release.draft) || github.event.inputs.release_tag != '' }}
+        if: ${{ github.event.inputs.release_tag != '' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || github.event.release.tag_name }}
+          tag_name: ${{ github.event.inputs.release_tag }}
           files: dist/*.apk
           fail_on_unmatched_files: true
       # Kept so a stack trace from a release build can be retraced to real names.

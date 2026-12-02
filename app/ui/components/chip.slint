@@ -40,8 +40,8 @@ export component Chip inherits ButtonSurface {
         }
     }
 
-    animate background { duration: Theme.motion-fast; easing: ease-out; }
-    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+    animate background { duration: Theme.motion-fast; easing: ease-out; enabled: Theme.motion-enabled; }
+    animate opacity { duration: Theme.motion-fast; easing: ease-out; enabled: Theme.motion-enabled; }
 
     label-text := Text {
         x: 1.75 * root.unit;

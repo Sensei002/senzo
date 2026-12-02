@@ -258,6 +258,12 @@ export component BoardPage inherits Rectangle {
     }
 
     changed sections => {
+        // The list is only visible once the catalogue exists, so the entrance
+        // is armed here rather than at page load. A timer keeps the state
+        // change after the first frame, which is what makes it animate.
+        if (root.sections.length > 0) {
+            board-reveal-timer.restart();
+        }
         if (root.focus-row >= root.sections.length) {
             root.focus-row = max(0, root.sections.length - 1);
             root.focus-col = 0;
@@ -268,6 +274,15 @@ export component BoardPage inherits Rectangle {
     }
 
     background: transparent;
+
+    board-reveal-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            sections-view.settled = true;
+        }
+    }
 
     if (root.loading && root.sections.length == 0) : ListView {
         x: root.unit;
@@ -295,13 +310,16 @@ export component BoardPage inherits Rectangle {
     }
 
     // A faint console ambience sits behind the shelves without competing with
-    // poster artwork or reducing text contrast.
+    // poster artwork or reducing text contrast. The tint fades out on both
+// axes: the old angled gradient started and ended at full accent, so its
+// left and right ends drew bright blobs at the window edges and its bottom
+// edge cut the tint off in a straight line under the hero.
     if (root.console-mode) : Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: min(parent.height, root.hero-height + 6 * root.unit);
-        background: @linear-gradient(118deg, Theme.primary-accent 0%, #00000000 42%, Theme.primary-accent 100%);
+        background: @linear-gradient(180deg, Theme.primary-accent 0%, #00000000 72%);
         opacity: 0.045;
     }
 
@@ -309,15 +327,41 @@ export component BoardPage inherits Rectangle {
     // every off-screen catalogue from becoming part of the active image set.
     sections-view := ListView {
         x: root.unit;
-        y: 0px;
         width: max(0px, root.width - 2 * root.unit);
         height: root.sections.length > 0 ? parent.height : 0px;
         visible: root.sections.length > 0;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
+        // One restrained entrance for the whole board when the catalogue
+        // lands. Rows themselves never animate on mount: the list is
+        // virtualized, so a per-row reveal would fire every time the user
+        // scrolls a shelf into being.
+        //
+        // This moves the list and never fades it. A reveal that starts at
+        // zero opacity leaves the board invisible but still clickable when
+        // its trigger is missed, which is exactly what happened once the
+        // catalogue was already loaded at construction and the change
+        // handler never ran.
+        private property <bool> settled: false;
+        init => { board-reveal-timer.restart(); }
+        y: self.settled ? 0px : 10px;
+
+        animate y {
+            duration: Theme.motion-enter;
+            easing: Theme.easing-enter;
+            enabled: Theme.motion-enabled;
+        }
+
+        // Parallax source: how far the user has scrolled past the hero,
+        // clamped to the hero's own height so the shelves below never move.
+        private property <length> hero-drift: min(max(0px, -self.viewport-y), root.hero-height);
+
         for section[index] in root.sections : Rectangle {
             property <string> p-shape: section.poster-shape != "" ? section.poster-shape : "poster";
             property <length> section-card-height: root.card-height-for(p-shape);
+            // Scroll-driven drift for the hero artwork only. Reading the
+            // scroll position here keeps every other row motion-free.
+            property <length> board-hero-drift: sections-view.hero-drift;
 
             width: parent.width;
             height: section.is-hero
@@ -343,6 +387,7 @@ export component BoardPage inherits Rectangle {
                 console-step-token: root.hero-step-token;
                 console-step-dx: root.hero-step-dx;
                 console-activate-token: root.hero-activate-token;
+                parallax-x: board-hero-drift;
                 play-requested(id, media-type) => { root.hero-play-requested(id, media-type); }
                 details-requested(id, media-type) => { root.hero-details-requested(id, media-type); }
             }

@@ -20,7 +20,7 @@ export component NavTabButton inherits Rectangle {
         ? Theme.overlay-hover
         : (button.has-hover ? Theme.overlay-color : transparent);
 
-    animate background, height { duration: Theme.motion-fast; easing: ease-out; }
+    animate background, height { duration: Theme.motion-fast; easing: ease-out; enabled: Theme.motion-enabled; }
 
     if (root.selected) : Rectangle {
         x: 0px;
@@ -55,7 +55,7 @@ export component NavTabButton inherits Rectangle {
         opacity: root.has-logo ? 1 : (root.selected ? 1 : (button.has-hover ? 0.95 : 0.80));
         image-fit: contain;
 
-        animate y { duration: Theme.motion-fast; }
+        animate y { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
     }
 
     if (root.selected || button.has-hover) : Text {

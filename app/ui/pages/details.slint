@@ -65,7 +65,7 @@ component SourceRow inherits Rectangle {
 
     height: 6.3 * root.unit;
     background: area.has-hover ? Theme.overlay-hover : transparent;
-    animate background { duration: Theme.motion-fast; }
+    animate background { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
 
     // Keep the row tap target clear of the trailing Download button. The
     // button is the last layout child and owns its own clicks; without this

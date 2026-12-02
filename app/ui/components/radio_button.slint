@@ -23,7 +23,7 @@ export component RadioButton inherits Rectangle {
     forward-focus: radio-focus;
     accessible-action-default => { root.toggle(); }
 
-    animate border-color { duration: Theme.motion-control; easing: ease-in-out; }
+    animate border-color { duration: Theme.motion-control; easing: ease-in-out; enabled: Theme.motion-enabled; }
 
     public function toggle() {
         if (root.enabled) {
@@ -43,8 +43,8 @@ export component RadioButton inherits Rectangle {
         background: root.selected ? Theme.primary-accent : transparent;
         opacity: root.selected ? 1 : 0;
 
-        animate opacity { duration: Theme.motion-control; easing: ease-in-out; }
-        animate background { duration: Theme.motion-control; easing: ease-in-out; }
+        animate opacity { duration: Theme.motion-control; easing: ease-in-out; enabled: Theme.motion-enabled; }
+        animate background { duration: Theme.motion-control; easing: ease-in-out; enabled: Theme.motion-enabled; }
     }
 
     if (root.has-focus) : Rectangle {

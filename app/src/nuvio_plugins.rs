@@ -2207,6 +2207,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stock_nuvio_plugins_are_enabled_by_default() {
+        let config = PluginsConfig::default();
+        assert!(config.enabled);
+        assert_eq!(config.repositories.len(), 1);
+        assert_eq!(config.repositories[0].manifest_url, DEFAULT_MANIFEST_URL);
+    }
+
+    #[test]
     fn provider_defaults_are_disabled() {
         let provider = PluginProvider::default();
         assert!(!provider.enabled);

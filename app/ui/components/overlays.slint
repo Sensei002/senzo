@@ -17,6 +17,30 @@ export component PopupMenuSurface inherits Rectangle {
     drop-shadow-color: Theme.outer-glow-color;
     clip: true;
 
+    // Menus mount on open, so the entrance runs from a plain flag that init
+    // clears: opacity rises from nothing while the panel grows the last few
+    // percent, which reads as the menu unfolding from its trigger.
+    private property <bool> settled: false;
+    init => { settle-timer.restart(); }
+    settle-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.settled = true;
+        }
+    }
+    // Grows into place without ever being transparent, so a missed timer can
+    // only cost the flourish, never the menu itself.
+    transform-origin: { x: self.width / 2, y: 0px };
+    transform-scale: self.settled ? 100% : 96%;
+
+    animate transform-scale {
+        duration: Theme.motion-enter;
+        easing: Theme.easing-enter;
+        enabled: Theme.motion-enabled;
+    }
+
     @children
 }
 
@@ -351,6 +375,7 @@ export component BottomSheet inherits Rectangle {
         animate y {
             duration: drag-area.pressed ? 0ms : Theme.motion-fast;
             easing: ease-out;
+            enabled: Theme.motion-enabled;
         }
 
         changed y => {
@@ -467,7 +492,7 @@ export component ContextMenuSurface inherits Rectangle {
     forward-focus: menu-focus;
     z: 100000;
 
-    animate opacity { duration: Theme.motion-fast; }
+    animate opacity { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
 
     TouchArea {
         clicked => {
