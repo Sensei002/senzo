@@ -351,6 +351,7 @@ export component BottomSheet inherits Rectangle {
         animate y {
             duration: drag-area.pressed ? 0ms : Theme.motion-fast;
             easing: ease-out;
+            enabled: Theme.motion-enabled;
         }
 
         changed y => {
@@ -467,7 +468,7 @@ export component ContextMenuSurface inherits Rectangle {
     forward-focus: menu-focus;
     z: 100000;
 
-    animate opacity { duration: Theme.motion-fast; }
+    animate opacity { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
 
     TouchArea {
         clicked => {

@@ -14,7 +14,7 @@ export component SeeAllButton inherits ButtonSurface {
     opacity: root.has-hover || root.has-focus ? 1 : 0.6;
     accessible-name: root.label;
 
-    animate background, opacity { duration: Theme.motion-fast; }
+    animate background, opacity { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
 
     Rectangle {
         x: (parent.width - self.width) / 2;

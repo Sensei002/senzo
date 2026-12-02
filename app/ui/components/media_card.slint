@@ -75,19 +75,19 @@ export component MediaCard inherits Rectangle {
         : (root.poster-shape == "square"
             ? root.poster-width
             : root.poster-width * Theme.poster-shape-ratio);
-// Pointer-down compression for the whole card. Cards are frequently the
-// most repeated element on screen, so only the render transform changes.
-property <bool> card-held: card-button.pressed;
-private property <float> pressed-scale:
- root.card-held && Theme.motion-enabled ? Theme.press-scale : 1.0;
-transform-origin: { x: self.width / 2, y: self.height / 2 };
-transform-scale: root.pressed-scale * 100%;
-animate transform-scale {
- duration: Theme.motion-enabled
- ? (root.card-held ? Theme.motion-press : Theme.motion-spring)
- : Theme.motion-off;
- easing: root.card-held ? Theme.easing-out : Theme.easing-spring;
-}
+    // Pointer-down compression for the whole card. Cards are the most repeated
+    // element on screen, so only the render transform changes; timing stays
+    // constant because Slint 1.17 crashes on animation timing that reads a
+    // property used nowhere else.
+    property <bool> card-held: card-button.pressed;
+    private property <float> pressed-scale:
+        root.card-held && Theme.motion-enabled ? Theme.press-scale : 1.0;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: root.pressed-scale * 100%;
+    animate transform-scale {
+        duration: Theme.motion-enabled ? Theme.motion-spring : Theme.motion-off;
+        easing: Theme.easing-spring;
+    }
     property <bool> highlighted: card-button.has-hover || close-button.has-hover
         || card-button.has-focus || root.selected || root.menu-open || root.console-focused;
 
@@ -145,7 +145,7 @@ animate transform-scale {
         drop-shadow-blur: root.console-focused ? 0.9 * root.unit : 0px;
         drop-shadow-color: Theme.primary-accent;
         background: transparent;
-        animate drop-shadow-blur { duration: Theme.motion-focus; easing: ease-out; }
+        animate drop-shadow-blur { duration: Theme.motion-focus; easing: ease-out; enabled: Theme.motion-enabled; }
     }
 
     poster-container := Rectangle {
@@ -184,7 +184,7 @@ animate transform-scale {
             // Render-only scaling keeps the repeated card geometry stable, so a
             // hover never reflows the shelf or the horizontal scroll extent.
             transform-scale: root.highlighted && root.enable-hover-scale ? 106% : 100%;
-            animate transform-scale { duration: Theme.motion-control; easing: Theme.easing-out; }
+            animate transform-scale { duration: Theme.motion-control; easing: Theme.easing-out; enabled: Theme.motion-enabled; }
         }
 
         if (root.item.show-checkmark) : Rectangle {
@@ -219,7 +219,7 @@ animate transform-scale {
             accessible-name: @tr("WARNING_STREAMING_SERVER_DISMISS" => "Dismiss");
             clicked => { root.remove-clicked(); }
 
-            animate opacity { duration: Theme.motion-fast; easing: ease-in; }
+            animate opacity { duration: Theme.motion-fast; easing: ease-in; enabled: Theme.motion-enabled; }
 
             Image {
                 x: (parent.width - self.width) / 2;

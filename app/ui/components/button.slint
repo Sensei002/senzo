@@ -53,6 +53,7 @@ export component ButtonSurface inherits Rectangle {
     animate transform-scale {
         duration: Theme.motion-enabled ? Theme.motion-spring : Theme.motion-off;
         easing: Theme.easing-spring;
+        enabled: Theme.motion-enabled;
     }
 
     // Shared reset curve. Background and opacity carry the hover hand-off;
@@ -62,10 +63,12 @@ export component ButtonSurface inherits Rectangle {
     animate background, opacity {
         duration: Theme.motion-enabled ? Theme.motion-hover : Theme.motion-off;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: Theme.motion-enabled;
     }
     animate border-color {
         duration: 90ms;
         easing: ease-out;
+        enabled: Theme.motion-enabled;
     }
 
     @children
@@ -330,6 +333,7 @@ export component ChevronTextButton inherits ButtonSurface {
     animate background {
         duration: 180ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: Theme.motion-enabled;
     }
 
     HorizontalLayout {
@@ -403,6 +407,7 @@ export component IconAction inherits ButtonSurface {
     animate background {
         duration: 180ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: Theme.motion-enabled;
     }
 
     HorizontalLayout {
@@ -473,6 +478,7 @@ export component IconActionPair inherits Rectangle {
             animate background {
                 duration: 180ms;
                 easing: cubic-bezier(0.22, 1, 0.36, 1);
+                enabled: Theme.motion-enabled;
             }
             clicked => { root.first-clicked(); }
 
@@ -499,6 +505,7 @@ export component IconActionPair inherits Rectangle {
             animate background {
                 duration: 180ms;
                 easing: cubic-bezier(0.22, 1, 0.36, 1);
+                enabled: Theme.motion-enabled;
             }
             clicked => { root.second-clicked(); }
 
