@@ -310,13 +310,16 @@ export component BoardPage inherits Rectangle {
     }
 
     // A faint console ambience sits behind the shelves without competing with
-    // poster artwork or reducing text contrast.
+    // poster artwork or reducing text contrast. The tint fades out on both
+// axes: the old angled gradient started and ended at full accent, so its
+// left and right ends drew bright blobs at the window edges and its bottom
+// edge cut the tint off in a straight line under the hero.
     if (root.console-mode) : Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: min(parent.height, root.hero-height + 6 * root.unit);
-        background: @linear-gradient(118deg, Theme.primary-accent 0%, #00000000 42%, Theme.primary-accent 100%);
+        background: @linear-gradient(180deg, Theme.primary-accent 0%, #00000000 72%);
         opacity: 0.045;
     }
 

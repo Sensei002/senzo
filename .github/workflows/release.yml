@@ -734,7 +734,7 @@ jobs:
     secrets: inherit
 
   release:
-    name: Publish GitHub Release
+    name: Publish Tagged Release
     needs: [windows, linux, macos, arch, fedora, android]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')

@@ -2,6 +2,24 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.2.0 - 2026-12-02
+
+### Playback
+
+- Torrent streams now join the swarm the way every mainstream client does: DHT, PEX and LSD are on by default, so peers arrive in seconds instead of waiting on a single tracker announce. Turning them off in Settings still sticks; the new defaults are applied once.
+- A start with no peers now asks the DHT as well as the trackers for peers, instead of waiting for the next periodic announce.
+
+### Interface
+
+- One **Interface motion** switch now stills every animation in the app, from the shell and cards to the player deck and the boot mark.
+- Hover, press, enter, exit and chrome timings are shared tokens measured in milliseconds, and every control answers a press with the same 90 ms squeeze.
+- The browse page, the hero and the player deck each have one restrained entrance, and no entrance can leave a control invisible: entrances only move or scale.
+- The hero artwork drifts with the scroll and cross-fades on rotation. The console ambience behind it now fades to nothing on every side instead of drawing its own edges.
+
+### Release
+
+- Every release is built by one **SENZO Builds** pipeline: Windows, Linux, macOS, Arch, Fedora and Android, then the tagged release, then the SourceForge mirror.
+
 ## 0.1.9 - 2026-12-02
 
 ### Updates

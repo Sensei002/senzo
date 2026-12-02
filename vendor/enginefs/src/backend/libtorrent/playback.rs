@@ -1413,6 +1413,9 @@ impl LibtorrentPlaybackCoordinator {
             };
             if should_reannounce {
                 handle.force_reannounce_with_flags(true, true);
+                // DHT ignores tracker minimum intervals, so ask it for peers
+                // too instead of waiting for the next periodic announce.
+                handle.force_dht_announce();
                 tracing::warn!(
                     info_hash = %info_hash,
                     file_idx,
