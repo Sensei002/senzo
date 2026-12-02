@@ -223,14 +223,16 @@ component DeckMenuSurface inherits Rectangle {
     // reads as part of the Command Deck. Flyouts unmount on close, which
     // makes the exit immediate by design: a closing panel must never hold
     // the pointer or the focus that just left it.
-    property <bool> settled: false;
+    private property <bool> settled: false;
     init => {
-        settled = true;
+        // Assigning in init (not binding) keeps this a real state change, so
+        // the entrance animation runs once when the panel is mounted.
+        self.settled = true;
     }
 
-    opacity: root.settled ? 1.0 : 0.0;
+    opacity: self.settled ? 1.0 : 0.0;
     transform-origin: { x: self.width / 2, y: self.height };
-    transform-scale: root.settled ? 100% : 97%;
+    transform-scale: self.settled ? 100% : 97%;
 
     animate opacity, transform-scale {
         duration: Theme.motion-enabled ? Theme.motion-enter : Theme.motion-off;
@@ -1202,7 +1204,9 @@ export component PlayerPage inherits Rectangle {
     // Official Stremio player navigation. These items are positioned
     // explicitly instead of being put in a nested layout so their anchors do
     // not collapse when the video texture changes size. The bar stays
-    // mounted and fades, so hiding the chrome while watching never pops.
+    // mounted and fades, so hiding the chrome while watching never pops. Its
+    // buttons exist only while the chrome is shown, so a faded-out bar never
+    // leaves invisible hit targets on top of the video.
     top-chrome := Rectangle {
         visible: !pip-active;
         y: controls-visible ? 0px : -14px;
@@ -1219,7 +1223,7 @@ export component PlayerPage inherits Rectangle {
             easing: controls-visible ? Theme.easing-out : Theme.easing-exit;
         }
 
-        PlayerIconButton {
+        if (root.controls-visible) : PlayerIconButton {
             x: 16px;
             y: 16px;
             width: 56px;
@@ -1269,7 +1273,7 @@ export component PlayerPage inherits Rectangle {
             }
         }
 
-        PlayerIconButton {
+        if (root.controls-visible) : PlayerIconButton {
             x: parent.width - 72px;
             y: 16px;
             width: 56px;
@@ -1642,7 +1646,7 @@ export component PlayerPage inherits Rectangle {
             active: true;
         }
 
-        Slider {
+        if (root.controls-visible) : Slider {
             x: 108px;
             y: 61px;
             width: max(40px, parent.width - 216px);
@@ -1758,7 +1762,7 @@ export component PlayerPage inherits Rectangle {
             border-color: Theme.divider;
         }
 
-        DeckToolButton {
+        if (root.controls-visible) : DeckToolButton {
             x: 25px;
             y: 110px;
             compact: true;
@@ -1773,7 +1777,7 @@ export component PlayerPage inherits Rectangle {
             clicked => { toggle-mute(); }
         }
 
-        if (root.width > 1000px) : Slider {
+        if (root.controls-visible && root.width > 1000px) : Slider {
             x: 64px;
             y: 110px;
             width: 136px;
@@ -1795,7 +1799,9 @@ export component PlayerPage inherits Rectangle {
             changed(value) => { change-volume(value); }
         }
 
-        HorizontalLayout {
+        // Interactive deck content exists only while the chrome is shown, so
+        // a deck faded out over the video never intercepts a click.
+        if (root.controls-visible) : HorizontalLayout {
             x: (parent.width - self.width) / 2;
             y: 99px;
             width: root.compact-deck
@@ -1845,7 +1851,7 @@ export component PlayerPage inherits Rectangle {
             border-color: Theme.divider;
         }
 
-        HorizontalLayout {
+        if (root.controls-visible) : HorizontalLayout {
             x: parent.width - root.deck-tool-width - 18px;
             y: 110px;
             width: root.deck-tool-width;
