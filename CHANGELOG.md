@@ -2,6 +2,17 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.2.1 - 2026-12-02
+
+### Updates
+
+- Desktop builds now install updates in the app instead of opening the GitHub release page. A development build was refused the in-app install, so pressing **Install Update** handed the download to the browser and the app stayed on its old version. The button now downloads, verifies and runs the installer from whichever build you are running.
+- Automatic update checks stay off for development builds, so a branch build is still never nagged to replace itself; pressing **Check Now** and **Install Update** is treated as an explicit request.
+
+### Release
+
+- The SourceForge mirror no longer fails when its RSS index lags a fresh upload or when a release directory already exists, which is what left 0.2.0 published but invisible to the updater.
+
 ## 0.2.0 - 2026-12-02
 
 ### Playback

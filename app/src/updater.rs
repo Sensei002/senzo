@@ -29,9 +29,10 @@ const SOURCEFORGE_RELEASES_URL: &str = "https://sourceforge.net/projects/senzo/f
 const UPDATE_MANIFEST_SCHEMA: u32 = 1;
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 10;
-// Injected by build.rs from CI. `development` builds are intentionally kept
-// away from the stable release feed: a branch build must never replace
-// itself with the last published `main` release.
+// Injected by build.rs from CI. A `development` build never checks the stable
+// feed on its own, so a branch build is not nagged to replace itself; a person
+// who presses Check Now and Install Update is asking for exactly that, and the
+// install is allowed from either channel.
 const UPDATE_CHANNEL: &str = env!("SENZO_UPDATE_CHANNEL");
 
 fn is_stable_channel() -> bool {
@@ -430,8 +431,13 @@ fn fetch_latest_stable() -> Result<Option<AvailableUpdate>> {
     }
 
     let asset = selected_manifest_asset(&manifest).cloned();
-    let can_install = is_stable_channel()
-        && cfg!(target_os = "windows")
+    // A development build used to refuse the in-app install and send the user
+    // to the release page instead, which reads as "the desktop app cannot
+    // update itself". Somebody who pressed a button called Install Update has
+    // already asked to replace this build, and the manifest only ever names a
+    // stable release, so the running channel decides nothing here: the installer
+    // for this platform decides it.
+    let can_install = cfg!(target_os = "windows")
         && asset
             .as_ref()
             .is_some_and(|asset| asset.kind == "installer");
