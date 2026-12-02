@@ -315,9 +315,16 @@ export component BoardPage inherits Rectangle {
         visible: root.sections.length > 0;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
+        // Parallax source: how far the user has scrolled past the hero,
+        // clamped to the hero's own height so the shelves below never move.
+        private property <length> hero-drift: min(max(0px, -self.viewport-y), root.hero-height);
+
         for section[index] in root.sections : Rectangle {
             property <string> p-shape: section.poster-shape != "" ? section.poster-shape : "poster";
             property <length> section-card-height: root.card-height-for(p-shape);
+            // Scroll-driven drift for the hero artwork only. Reading the
+            // scroll position here keeps every other row motion-free.
+            property <length> board-hero-drift: sections-view.hero-drift;
 
             width: parent.width;
             height: section.is-hero
@@ -343,6 +350,7 @@ export component BoardPage inherits Rectangle {
                 console-step-token: root.hero-step-token;
                 console-step-dx: root.hero-step-dx;
                 console-activate-token: root.hero-activate-token;
+                parallax-x: board-hero-drift;
                 play-requested(id, media-type) => { root.hero-play-requested(id, media-type); }
                 details-requested(id, media-type) => { root.hero-details-requested(id, media-type); }
             }

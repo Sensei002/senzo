@@ -235,6 +235,7 @@ export component SettingsPage inherits Rectangle {
     in-out property <string> seek-duration: "10";
     in-out property <bool> pause-on-minimize: false;
     in-out property <bool> quit-on-close: true;
+    in-out property <bool> motion-enabled: true;
     in property <bool> export-loading: false;
     in property <int> export-state: 0;
     in property <string> export-detail: "";
@@ -327,6 +328,7 @@ export component SettingsPage inherits Rectangle {
     callback change-seek-duration(string);
     callback change-pause-on-minimize(bool);
     callback change-quit-on-close(bool);
+    callback change-motion-enabled(bool);
     callback change-subtitles-text-color(color);
     callback change-subtitles-background-color(color);
     callback change-subtitles-outline-color(color);
@@ -739,6 +741,12 @@ export component SettingsPage inherits Rectangle {
                         unit: root.unit;
                         label: @tr("SETTINGS_BLUR_UNWATCHED_IMAGE" => "Blur unwatched episodes image");
                         ToggleSwitch { unit: root.unit; checked: root.hide-spoilers; toggled => { root.change-hide-spoilers(self.checked); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("SETTINGS_MOTION" => "Interface motion");
+                        description: @tr("SETTINGS_MOTION_DESC" => "Animates hovers, presses, menus and the player controls. Turn it off for an instant interface with no movement.");
+                        ToggleSwitch { unit: root.unit; checked: root.motion-enabled; toggled => { root.change-motion-enabled(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;

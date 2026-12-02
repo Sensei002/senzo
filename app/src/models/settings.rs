@@ -1480,6 +1480,17 @@ pub fn setup(
         let runtime = runtime.clone();
         move |value| update_profile_settings(&runtime, |settings| settings.quit_on_close = value)
     });
+    ui.on_settings_change_motion_enabled({
+        let ui_handle = ui.as_weak();
+        move |value| {
+            if let Some(ui) = ui_handle.upgrade() {
+                ui.global::<crate::Theme>().set_motion_enabled(value);
+            }
+            let mut config = crate::config::load_config();
+            config.motion_enabled = value;
+            crate::config::save_config(&config);
+        }
+    });
     ui.on_settings_change_living_room_mode(|value| {
         let mut config = crate::config::load_config();
         config.living_room_mode = value;

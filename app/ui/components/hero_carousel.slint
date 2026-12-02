@@ -30,6 +30,12 @@ export component HeroCarousel inherits Rectangle {
     in-out property <int> console-step-token: 0;
     in property <int> console-step-dx: 0;
     in-out property <int> console-activate-token: 0;
+    // Horizontal drift in pixels supplied by the board while the user scrolls
+    // past the hero. Only the artwork responds; the copy stays anchored.
+    in property <length> parallax-x: 0px;
+    private property <length> parallax-y:
+        min(root.parallax-max, max(0px, root.parallax-x) * 0.35);
+    private property <length> parallax-max: 0.06 * root.height;
 
     callback play-requested(string, string);
     callback details-requested(string, string);
@@ -114,9 +120,15 @@ export component HeroCarousel inherits Rectangle {
         }
     }
 
+    // Parallax: the artwork drifts at roughly a third of the scroll speed and
+    // is oversized so the drift never exposes an uncovered edge. Only the
+    // render transform moves; the hero's box never changes, so the shelf
+    // below never shifts while the user scrolls.
     if (root.slides.length > 0) : Image {
-        width: 100%;
-        height: 100%;
+        x: -root.parallax-x;
+        y: -root.parallax-y;
+        width: parent.width + 2 * root.parallax-x;
+        height: parent.height + 2 * root.parallax-max;
         source: root.current.background;
         image-fit: cover;
         opacity: root.fading ? 0.45 : 1.0;

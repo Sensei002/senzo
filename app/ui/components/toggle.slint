@@ -25,7 +25,10 @@ export component ToggleSwitch inherits ButtonSurface {
         root.toggled();
     }
 
-    animate background { duration: Theme.motion-fast; easing: ease-in-out; }
+    animate background {
+        duration: Theme.motion-enabled ? Theme.motion-hover : Theme.motion-off;
+        easing: Theme.easing-out;
+    }
 
     Rectangle {
         width: 1.2 * root.unit;
@@ -35,6 +38,13 @@ export component ToggleSwitch inherits ButtonSurface {
         border-radius: self.width / 2;
         background: root.thumb-color;
 
-        animate x { duration: Theme.motion-fast; easing: ease-in-out; }
+        // The thumb overshoots past its resting position and settles, the
+        // only place in the interface where a spring reads as mechanical.
+        animate x {
+            duration: Theme.motion-enabled
+                ? (root.checked ? Theme.motion-spring : Theme.motion-fast)
+                : Theme.motion-off;
+            easing: root.checked ? Theme.easing-spring : Theme.easing-out;
+        }
     }
 }

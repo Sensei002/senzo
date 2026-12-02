@@ -41,12 +41,25 @@ export component ButtonSurface inherits Rectangle {
     }
     forward-focus: keyboard-focus;
 
+// Pointer-down compression. Only transform-scale is animated, so no layout
+// or paint work happens while the user holds the button. The press ramps
+// fast so the control snaps under the pointer; the release uses the spring
+// curve and settles back with a single small overshoot.
+transform-origin: { x: self.width / 2, y: self.height / 2 };
+transform-scale: root.pressed && root.interaction-enabled ? Theme.press-scale * 100% : 100%;
+animate transform-scale {
+duration: Theme.motion-enabled
+? (root.pressed ? Theme.motion-press : Theme.motion-spring)
+: Theme.motion-off;
+easing: root.pressed ? Theme.easing-out : Theme.easing-spring;
+}
+
     // Shared reset curve. Background and opacity carry the hover hand-off;
     // the outline color settles faster so leaving a control never leaves a
     // stale ring behind. Border width is intentionally not animated: a
     // shrinking width reads as a delayed release even when the color is gone.
     animate background, opacity {
-        duration: 180ms;
+ duration: root.has-hover || root.pressed ? Theme.motion-hover : Theme.motion-fast;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate border-color {

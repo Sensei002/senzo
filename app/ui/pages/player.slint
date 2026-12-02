@@ -142,21 +142,64 @@ component DeckPlayButton inherits Rectangle {
         border-color: Theme.primary-accent.with-alpha(0.25);
     }
 
-    TouchArea {
+    touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 
-    Image {
-        width: root.compact ? 23px : 26px;
-        height: root.compact ? 23px : 26px;
-        x: (parent.width - self.width) / 2 + (root.paused ? 2px : 0px);
-        y: (parent.height - self.height) / 2;
-        source: root.paused
-            ? @image-url("../assets/images/icons/play.svg")
-            : @image-url("../assets/images/icons/pause.svg");
-        colorize: Theme.background;
-        image-fit: contain;
+    // The disc compresses on press and springs back; the glyphs crossfade
+    // inside it so play/pause never changes the button's size or position.
+    disc := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: touch.pressed ? Theme.press-scale * 100% : 100%;
+
+        animate transform-scale {
+            duration: Theme.motion-enabled
+                ? (touch.pressed ? Theme.motion-press : Theme.motion-spring)
+                : Theme.motion-off;
+            easing: touch.pressed ? Theme.easing-out : Theme.easing-spring;
+        }
+
+        // Both glyphs stay mounted and crossfade, so the transition reads as
+        // one icon turning over rather than a swap.
+        glyph-play := Image {
+            width: root.compact ? 23px : 26px;
+            height: root.compact ? 23px : 26px;
+            x: (parent.width - self.width) / 2 + 2px;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("../assets/images/icons/play.svg");
+            colorize: Theme.background;
+            image-fit: contain;
+            opacity: root.paused ? 1.0 : 0.0;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: root.paused ? 100% : 72%;
+
+            animate opacity, transform-scale {
+                duration: Theme.motion-enabled ? Theme.motion-hover : Theme.motion-off;
+                easing: Theme.easing-enter;
+            }
+        }
+
+        glyph-pause := Image {
+            width: root.compact ? 23px : 26px;
+            height: root.compact ? 23px : 26px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("../assets/images/icons/pause.svg");
+            colorize: Theme.background;
+            image-fit: contain;
+            opacity: root.paused ? 0.0 : 1.0;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: root.paused ? 72% : 100%;
+
+            animate opacity, transform-scale {
+                duration: Theme.motion-enabled ? Theme.motion-hover : Theme.motion-off;
+                easing: Theme.easing-enter;
+            }
+        }
     }
 }
 
@@ -175,6 +218,24 @@ component DeckMenuSurface inherits Rectangle {
     drop-shadow-blur: 32px;
     drop-shadow-color: Theme.background-dark-40;
     clip: true;
+
+    // Panels unfold upward from the deck on a short fade, so opening one
+    // reads as part of the Command Deck. Flyouts unmount on close, which
+    // makes the exit immediate by design: a closing panel must never hold
+    // the pointer or the focus that just left it.
+    property <bool> settled: false;
+    init => {
+        settled = true;
+    }
+
+    opacity: root.settled ? 1.0 : 0.0;
+    transform-origin: { x: self.width / 2, y: self.height };
+    transform-scale: root.settled ? 100% : 97%;
+
+    animate opacity, transform-scale {
+        duration: Theme.motion-enabled ? Theme.motion-enter : Theme.motion-off;
+        easing: Theme.easing-enter;
+    }
 
     @children
 }
@@ -1140,13 +1201,23 @@ export component PlayerPage inherits Rectangle {
 
     // Official Stremio player navigation. These items are positioned
     // explicitly instead of being put in a nested layout so their anchors do
-    // not collapse when the video texture changes size.
-    if (controls-visible && !pip-active) : Rectangle {
-        y: 0px;
+    // not collapse when the video texture changes size. The bar stays
+    // mounted and fades, so hiding the chrome while watching never pops.
+    top-chrome := Rectangle {
+        visible: !pip-active;
+        y: controls-visible ? 0px : -14px;
         width: 100%;
         height: 128px;
         background: @linear-gradient(180deg, Theme.scrim.with-alpha(0.35) 0%, Theme.scrim.with-alpha(0) 100%);
         z: 150;
+        opacity: controls-visible ? 1.0 : 0.0;
+
+        animate y, opacity {
+            duration: Theme.motion-enabled
+                ? (controls-visible ? Theme.motion-chrome : Theme.motion-exit)
+                : Theme.motion-off;
+            easing: controls-visible ? Theme.easing-out : Theme.easing-exit;
+        }
 
         PlayerIconButton {
             x: 16px;
@@ -1488,11 +1559,22 @@ export component PlayerPage inherits Rectangle {
 
     // SENZO Command Deck: a floating instrument panel rather than a
     // full-width Stremio-style strip. Timeline capsule, play orb, tool dock.
-    if (controls-visible && !pip-active) : Rectangle {
+    // The deck sinks and fades with the rest of the chrome instead of
+    // disappearing between frames.
+    command-deck := Rectangle {
+        visible: !pip-active;
         x: max(20px, (parent.width - self.width) / 2);
-        y: parent.height - self.height - 24px;
+        y: parent.height - self.height - (controls-visible ? 24px : 8px);
         width: min(parent.width - 40px, 1180px);
         height: 192px;
+        opacity: controls-visible ? 1.0 : 0.0;
+
+        animate y, opacity {
+            duration: Theme.motion-enabled
+                ? (controls-visible ? Theme.motion-chrome : Theme.motion-exit)
+                : Theme.motion-off;
+            easing: controls-visible ? Theme.easing-out : Theme.easing-exit;
+        }
         border-radius: 26px;
         background: @linear-gradient(125deg,
             Theme.modal-background.with-alpha(0.96) 0%,

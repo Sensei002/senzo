@@ -757,6 +757,7 @@ export component MainWindow inherits Window {
     in-out property <bool> settings-quit-on-close: true;
     in-out property <bool> settings-living-room-mode: true;
     in-out property <bool> settings-esc-exit-fullscreen: true;
+    in-out property <bool> settings-motion-enabled: true;
     // Living-room mode replaces the desktop chrome everywhere in the app: one
     // persistent console bar, no sidebar, and a shared section header. Details
     // keep their own full-bleed route so the back stack stays intact.
@@ -875,6 +876,7 @@ export component MainWindow inherits Window {
     callback settings-change-quit-on-close(bool);
     callback settings-change-living-room-mode(bool);
     callback settings-change-esc-exit-fullscreen(bool);
+    callback settings-change-motion-enabled(bool);
     in-out property <length> library-scroll-y: 0px;
 
     // Icons from Rust Iconflow
@@ -1986,6 +1988,7 @@ export component MainWindow inherits Window {
                         quit-on-close: settings-quit-on-close;
                         living-room-mode: settings-living-room-mode;
                         esc-exit-fullscreen: settings-esc-exit-fullscreen;
+                        motion-enabled: settings-motion-enabled;
                         export-loading: root.debug-preview-enabled && root.debug-preview-page == 4
                             ? root.debug-preview-state == "exporting"
                             : settings-export-loading;
@@ -2106,6 +2109,13 @@ export component MainWindow inherits Window {
                         change-esc-exit-fullscreen(val) => {
                             root.settings-esc-exit-fullscreen = val;
                             settings-change-esc-exit-fullscreen(val);
+                        }
+                        change-motion-enabled(val) => {
+                            root.settings-motion-enabled = val;
+                            // Show the choice immediately; Rust persists it and
+                            // keeps the Theme global in sync on the next launch.
+                            Theme.motion-enabled = val;
+                            settings-change-motion-enabled(val);
                         }
                         open-external-url(url) => { root.open-external-url(url); }
                         open-theme-studio => { root.theme-studio-open = true; }

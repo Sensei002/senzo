@@ -75,6 +75,19 @@ export component MediaCard inherits Rectangle {
         : (root.poster-shape == "square"
             ? root.poster-width
             : root.poster-width * Theme.poster-shape-ratio);
+// Pointer-down compression for the whole card. Cards are frequently the
+// most repeated element on screen, so only the render transform changes.
+property <bool> card-held: card-button.pressed;
+private property <float> pressed-scale:
+ root.card-held && Theme.motion-enabled ? Theme.press-scale : 1.0;
+transform-origin: { x: self.width / 2, y: self.height / 2 };
+transform-scale: root.pressed-scale * 100%;
+animate transform-scale {
+ duration: Theme.motion-enabled
+ ? (root.card-held ? Theme.motion-press : Theme.motion-spring)
+ : Theme.motion-off;
+ easing: root.card-held ? Theme.easing-out : Theme.easing-spring;
+}
     property <bool> highlighted: card-button.has-hover || close-button.has-hover
         || card-button.has-focus || root.selected || root.menu-open || root.console-focused;
 
@@ -168,9 +181,10 @@ export component MediaCard inherits Rectangle {
             image-fit: cover;
             opacity: 0.9;
             transform-origin: { x: self.width / 2, y: self.height / 2 };
+            // Render-only scaling keeps the repeated card geometry stable, so a
+            // hover never reflows the shelf or the horizontal scroll extent.
             transform-scale: root.highlighted && root.enable-hover-scale ? 106% : 100%;
-            // Render-only scaling keeps the repeated card geometry stable.
-            animate transform-scale { duration: Theme.motion-control; easing: ease-out; }
+            animate transform-scale { duration: Theme.motion-control; easing: Theme.easing-out; }
         }
 
         if (root.item.show-checkmark) : Rectangle {
