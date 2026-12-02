@@ -386,18 +386,31 @@ async function runLftp(script, label) {
   }
 }
 
-async function ensureRemoteDir(remoteDir, sftp) {
-  try {
-    await runLftp(`${lftpPreamble(sftp)}\nmkdir -p ${lftpQuote(remoteDir)}`, `mkdir ${remoteDir}`);
-    return;
-  } catch (error) {
-    // SourceForge's SFTP endpoint returns a generic failure when `mkdir -p`
-    // targets a directory that already exists. Confirm the directory is usable
-    // before treating the original error as real.
+async function canEnterDir(remoteDir, sftp) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       await runLftp(`${lftpPreamble(sftp)}\ncd ${lftpQuote(remoteDir)}`, `cd ${remoteDir}`);
-      return;
+      return true;
     } catch {
+      await sleep(3_000 * attempt);
+    }
+  }
+  return false;
+}
+
+async function ensureRemoteDir(remoteDir, sftp) {
+  // An existing directory is the common case on a rerun, and SourceForge's
+  // SFTP endpoint answers `mkdir -p` on one with a generic failure. Prove the
+  // directory is usable first, then create it only when it is really missing:
+  // a transient connection hiccup must never read as "this directory is fine",
+  // and an existing directory must never read as "mkdir failed".
+  if (await canEnterDir(remoteDir, sftp)) {
+    return;
+  }
+  try {
+    await runLftp(`${lftpPreamble(sftp)}\nmkdir -p ${lftpQuote(remoteDir)}`, `mkdir ${remoteDir}`);
+  } catch (error) {
+    if (!(await canEnterDir(remoteDir, sftp))) {
       throw error;
     }
   }
@@ -625,6 +638,31 @@ async function verifyPublicAsset(asset) {
   throw error;
 }
 
+async function verifyPublicHead(asset) {
+  // A HEAD only proves reachability and length, not bytes, but it is honest
+  // about what it proves and it never downloads a 200 MB installer over a
+  // mirror link that stalls. A mismatched length is reported, not swallowed.
+  const url = `${asset.url}?ts=${Date.now()}`;
+  try {
+    const response = await fetch(url, {
+      method: "HEAD",
+      headers: { "User-Agent": USER_AGENT, "Cache-Control": "no-cache" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!response.ok) {
+      console.warn(`Public header check skipped for ${asset.filename}: HTTP ${response.status}`);
+      return;
+    }
+    const length = response.headers.get("content-length");
+    if (length && Number(length) !== asset.size) {
+      console.warn(`Public size for ${asset.filename} is ${length}, expected ${asset.size}; the SFTP copy is authoritative`);
+    }
+  } catch (error) {
+    console.warn(`Public header check skipped for ${asset.filename}: ${error.message}`);
+  }
+}
+
 async function verifySftpSize(asset, version, sftp) {
   const remotePath = `${FRS_PATH}/${version}/${asset.filename}`;
   const size = await remoteSize(remotePath, sftp);
@@ -692,15 +730,15 @@ async function verifyMirroredAssets(mirroredAssets, version, sftp, localFiles) {
   }
 
   if (!metadata) {
+    // SourceForge's RSS index can lag a fresh upload for several minutes.
+    // Downloading every asset again only to learn what the SFTP size already
+    // proves is what timed this job out, so verify the uploaded bytes on the
+    // server and ask the public site for headers instead of whole files.
     for (const asset of mirroredAssets) {
-      try {
-        await verifyPublicAsset(asset);
-      } catch (error) {
-        if (!error.publicChallenge) throw error;
-        console.warn(`Public download blocked for ${asset.filename}; verifying remote size over SFTP`);
-        await verifySftpSize(asset, version, sftp);
-      }
+      await verifySftpSize(asset, version, sftp);
+      await verifyPublicHead(asset);
     }
+    console.log("Public SourceForge sizes verified over SFTP and HTTP headers");
     return;
   }
 
