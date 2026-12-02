@@ -1213,15 +1213,20 @@ export component PlayerPage inherits Rectangle {
         z: 20;
 
         buffer-mark := Rectangle {
-            width: buffer-pulse ? buffer-logo-width * 1.04 : buffer-logo-width;
-            height: buffer-pulse ? buffer-logo-height * 1.04 : buffer-logo-height;
+            width: buffer-logo-width;
+            height: buffer-logo-height;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             background: transparent;
             opacity: buffer-pulse ? 1.0 : 0.52;
 
-            animate width { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
-            animate height { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
+            // The breathing mark is a render transform, not a resize: the
+            // mark used to animate its own width and height, which relaid out
+            // the overlay on every frame of a one-second loop.
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: buffer-pulse ? 104% : 100%;
+
+            animate transform-scale { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
             animate opacity { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
 
             Image {
