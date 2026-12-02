@@ -17,6 +17,21 @@ export component PopupMenuSurface inherits Rectangle {
     drop-shadow-color: Theme.outer-glow-color;
     clip: true;
 
+    // Menus mount on open, so the entrance runs from a plain flag that init
+    // clears: opacity rises from nothing while the panel grows the last few
+    // percent, which reads as the menu unfolding from its trigger.
+    private property <bool> settled: false;
+    init => { self.settled = true; }
+    transform-origin: { x: self.width / 2, y: 0px };
+    opacity: self.settled ? 1.0 : 0.0;
+    transform-scale: self.settled ? 100% : 96%;
+
+    animate opacity, transform-scale {
+        duration: Theme.motion-enter;
+        easing: Theme.easing-enter;
+        enabled: Theme.motion-enabled;
+    }
+
     @children
 }
 

@@ -10,9 +10,11 @@ export component BootScreen inherits Rectangle {
     background: Theme.background;
     clip: true;
 
+    // With motion disabled the ring stays still and the timer stops with it,
+    // so a reduced-motion start costs no repaint loop at all.
     Timer {
         interval: 16ms;
-        running: root.active;
+        running: root.active && Theme.motion-enabled;
         triggered => {
             root.spin-angle += 5deg;
             if (root.spin-angle >= 360deg) {
@@ -51,7 +53,20 @@ export component BootScreen inherits Rectangle {
                 x: (parent.width - self.width) / 2;
                 source: @image-url("../assets/images/senzo-logo.png");
                 image-fit: contain;
-                opacity: 0.96;
+
+                // The mark is the first thing anyone sees, so it settles into
+                // place instead of appearing fully formed.
+                private property <bool> settled: false;
+                init => { self.settled = true; }
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale: self.settled ? 100% : 92%;
+                opacity: self.settled ? 0.96 : 0.0;
+
+                animate opacity, transform-scale {
+                    duration: Theme.motion-spring;
+                    easing: Theme.easing-spring;
+                    enabled: Theme.motion-enabled;
+                }
             }
         }
 
