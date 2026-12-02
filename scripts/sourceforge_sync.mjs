@@ -722,11 +722,25 @@ async function readPublicReleaseMetadata(version) {
 }
 
 async function verifyMirroredAssets(mirroredAssets, version, sftp, localFiles) {
+  // SourceForge's RSS index can lag a fresh upload by minutes, and a release
+  // is not broken because the index has not caught up yet. Retry it for a few
+  // minutes, then prove the files it still has not listed from the server.
   let metadata = null;
-  try {
-    metadata = await readPublicReleaseMetadata(version);
-  } catch (error) {
-    console.warn(`SourceForge public RSS metadata unavailable; falling back to full downloads: ${error.message}`);
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      metadata = await readPublicReleaseMetadata(version);
+    } catch (error) {
+      console.warn(`SourceForge public RSS metadata unavailable; falling back to server verification: ${error.message}`);
+      metadata = null;
+      break;
+    }
+    const unlisted = mirroredAssets.filter((asset) => !metadata.get(asset.filename));
+    if (unlisted.length === 0 || attempt === 5) break;
+    const delay = 30_000 * attempt;
+    console.log(
+      `SourceForge RSS has not listed ${unlisted.length} uploaded file(s) yet; retrying in ${Math.round(delay / 1000)}s`,
+    );
+    await sleep(delay);
   }
 
   if (!metadata) {
@@ -745,7 +759,12 @@ async function verifyMirroredAssets(mirroredAssets, version, sftp, localFiles) {
   for (const asset of mirroredAssets) {
     const publicFile = metadata.get(asset.filename);
     if (!publicFile) {
-      throw new Error(`public SourceForge metadata is missing ${asset.filename}`);
+      // Still unlisted after the retries: the uploaded bytes on the server are
+      // the authority, and a public HEAD proves the file resolves.
+      await verifySftpSize(asset, version, sftp);
+      await verifyPublicHead(asset);
+      console.warn(`SourceForge RSS has not listed ${asset.filename}; verified it on the server instead`);
+      continue;
     }
     if (publicFile.size !== asset.size) {
       throw new Error(`public SourceForge size for ${asset.filename} is ${publicFile.size}, expected ${asset.size}`);
@@ -760,7 +779,7 @@ async function verifyMirroredAssets(mirroredAssets, version, sftp, localFiles) {
     }
     await verifySftpSize(asset, version, sftp);
   }
-  console.log("Public SourceForge sizes and MD5s verified through RSS");
+  console.log("Public SourceForge files verified through the RSS index and on the server");
 }
 
 async function verifyPublicManifest(expectedText) {
