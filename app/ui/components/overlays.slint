@@ -30,11 +30,12 @@ export component PopupMenuSurface inherits Rectangle {
             root.settled = true;
         }
     }
+    // Grows into place without ever being transparent, so a missed timer can
+    // only cost the flourish, never the menu itself.
     transform-origin: { x: self.width / 2, y: 0px };
-    opacity: self.settled ? 1.0 : 0.0;
     transform-scale: self.settled ? 100% : 96%;
 
-    animate opacity, transform-scale {
+    animate transform-scale {
         duration: Theme.motion-enter;
         easing: Theme.easing-enter;
         enabled: Theme.motion-enabled;

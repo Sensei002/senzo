@@ -333,11 +333,17 @@ export component BoardPage inherits Rectangle {
         // lands. Rows themselves never animate on mount: the list is
         // virtualized, so a per-row reveal would fire every time the user
         // scrolls a shelf into being.
+        //
+        // This moves the list and never fades it. A reveal that starts at
+        // zero opacity leaves the board invisible but still clickable when
+        // its trigger is missed, which is exactly what happened once the
+        // catalogue was already loaded at construction and the change
+        // handler never ran.
         private property <bool> settled: false;
+        init => { board-reveal-timer.restart(); }
         y: self.settled ? 0px : 10px;
-        opacity: self.settled ? 1.0 : 0.0;
 
-        animate y, opacity {
+        animate y {
             duration: Theme.motion-enter;
             easing: Theme.easing-enter;
             enabled: Theme.motion-enabled;

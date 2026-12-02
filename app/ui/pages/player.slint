@@ -242,12 +242,14 @@ component DeckMenuSurface inherits Rectangle {
         }
     }
 
-    opacity: self.settled ? 1.0 : 0.0;
+    // The panel grows into place but is never transparent: an entrance that
+    // starts hidden leaves a live but unreadable menu if its timer is ever
+    // missed, so opacity stays at one and only the transform animates.
     transform-origin: { x: self.width / 2, y: self.height };
     transform-scale: self.settled ? 100% : 97%;
 
-    animate opacity, transform-scale {
-        duration: Theme.motion-enabled ? Theme.motion-enter : Theme.motion-off;
+    animate transform-scale {
+        duration: Theme.motion-enter;
         easing: Theme.easing-enter;
         enabled: Theme.motion-enabled;
     }
