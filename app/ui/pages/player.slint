@@ -228,9 +228,18 @@ component DeckMenuSurface inherits Rectangle {
     // the pointer or the focus that just left it.
     private property <bool> settled: false;
     init => {
-        // Assigning in init (not binding) keeps this a real state change, so
-        // the entrance animation runs once when the panel is mounted.
-        self.settled = true;
+        // Restarting a timer rather than assigning in init keeps this a real
+        // state change after the first frame, which is what makes the
+        // entrance animate instead of appearing already settled.
+        settle-timer.restart();
+    }
+    settle-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.settled = true;
+        }
     }
 
     opacity: self.settled ? 1.0 : 0.0;
@@ -290,7 +299,7 @@ component TrackItem inherits Rectangle {
         }
     }
 
-    if (active) : Rectangle {
+    if (active) : active-dot := Rectangle {
         x: parent.width - 32px;
         y: (parent.height - 8px) / 2;
         width: 8px;
@@ -301,7 +310,15 @@ component TrackItem inherits Rectangle {
         // The dot is mounted with the row, so it starts at zero and springs to
         // full size once, marking the switch of the active track.
         private property <bool> settled: false;
-        init => { self.settled = true; }
+        init => { settle-timer.restart(); }
+        settle-timer := Timer {
+            interval: 1ms;
+            running: false;
+            triggered => {
+                self.stop();
+                active-dot.settled = true;
+            }
+        }
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: self.settled ? 100% : 0%;
         opacity: self.settled ? 1.0 : 0.0;

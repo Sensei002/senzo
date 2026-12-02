@@ -47,7 +47,7 @@ export component BootScreen inherits Rectangle {
             height: 6 * root.unit;
             background: transparent;
 
-            Image {
+            mark := Image {
                 width: 15 * root.unit;
                 height: 6 * root.unit;
                 x: (parent.width - self.width) / 2;
@@ -57,7 +57,15 @@ export component BootScreen inherits Rectangle {
                 // The mark is the first thing anyone sees, so it settles into
                 // place instead of appearing fully formed.
                 private property <bool> settled: false;
-                init => { self.settled = true; }
+                init => { settle-timer.restart(); }
+                settle-timer := Timer {
+                    interval: 1ms;
+                    running: false;
+                    triggered => {
+                        self.stop();
+                        mark.settled = true;
+                    }
+                }
                 transform-origin: { x: self.width / 2, y: self.height / 2 };
                 transform-scale: self.settled ? 100% : 92%;
                 opacity: self.settled ? 0.96 : 0.0;

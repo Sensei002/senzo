@@ -258,6 +258,12 @@ export component BoardPage inherits Rectangle {
     }
 
     changed sections => {
+        // The list is only visible once the catalogue exists, so the entrance
+        // is armed here rather than at page load. A timer keeps the state
+        // change after the first frame, which is what makes it animate.
+        if (root.sections.length > 0) {
+            board-reveal-timer.restart();
+        }
         if (root.focus-row >= root.sections.length) {
             root.focus-row = max(0, root.sections.length - 1);
             root.focus-col = 0;
@@ -268,6 +274,15 @@ export component BoardPage inherits Rectangle {
     }
 
     background: transparent;
+
+    board-reveal-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            sections-view.settled = true;
+        }
+    }
 
     if (root.loading && root.sections.length == 0) : ListView {
         x: root.unit;
@@ -309,11 +324,24 @@ export component BoardPage inherits Rectangle {
     // every off-screen catalogue from becoming part of the active image set.
     sections-view := ListView {
         x: root.unit;
-        y: 0px;
         width: max(0px, root.width - 2 * root.unit);
         height: root.sections.length > 0 ? parent.height : 0px;
         visible: root.sections.length > 0;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        // One restrained entrance for the whole board when the catalogue
+        // lands. Rows themselves never animate on mount: the list is
+        // virtualized, so a per-row reveal would fire every time the user
+        // scrolls a shelf into being.
+        private property <bool> settled: false;
+        y: self.settled ? 0px : 10px;
+        opacity: self.settled ? 1.0 : 0.0;
+
+        animate y, opacity {
+            duration: Theme.motion-enter;
+            easing: Theme.easing-enter;
+            enabled: Theme.motion-enabled;
+        }
 
         // Parallax source: how far the user has scrolled past the hero,
         // clamped to the hero's own height so the shelves below never move.

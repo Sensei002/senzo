@@ -21,7 +21,15 @@ export component PopupMenuSurface inherits Rectangle {
     // clears: opacity rises from nothing while the panel grows the last few
     // percent, which reads as the menu unfolding from its trigger.
     private property <bool> settled: false;
-    init => { self.settled = true; }
+    init => { settle-timer.restart(); }
+    settle-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.settled = true;
+        }
+    }
     transform-origin: { x: self.width / 2, y: 0px };
     opacity: self.settled ? 1.0 : 0.0;
     transform-scale: self.settled ? 100% : 96%;
