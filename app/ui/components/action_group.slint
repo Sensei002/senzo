@@ -42,7 +42,7 @@ export component ActionsGroup inherits Rectangle {
                 colorize: Theme.primary-foreground;
                 opacity: action-button.has-hover || action-button.has-focus || action.active ? 1 : 0.7;
                 image-fit: contain;
-                animate opacity { duration: Theme.motion-fast; }
+                animate opacity { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
             }
         }
     }

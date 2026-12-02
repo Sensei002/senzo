@@ -381,7 +381,7 @@ export component MainWindow inherits Window {
     // animation and hero autoplay use this to avoid needless repaints.
     in-out property <bool> window-active: true;
     private property <float> boot-opacity: 1.0;
-    animate boot-opacity { duration: 420ms; easing: ease-out; }
+    animate boot-opacity { duration: 420ms; easing: ease-out; enabled: Theme.motion-enabled; }
     changed boot-loading => {
         if (!boot-loading) {
             root.boot-opacity = 0.0;
@@ -1422,6 +1422,7 @@ export component MainWindow inherits Window {
                                 animate background {
                                     duration: Theme.motion-control;
                                     easing: ease-out;
+                                    enabled: Theme.motion-enabled;
                                 }
                                 top-fullscreen := TouchArea {
                                     clicked => { root.player-toggle-fullscreen(); }
@@ -1644,6 +1645,7 @@ export component MainWindow inherits Window {
                             animate opacity {
                                 duration: root.route-fade-duration;
                                 easing: cubic-bezier(0.22, 1, 0.36, 1);
+                                enabled: Theme.motion-enabled;
                             }
 
                     if (root.routed-tab == 0) : BoardPage {

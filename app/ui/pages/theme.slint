@@ -70,7 +70,7 @@ component AccordionSection inherits VerticalLayout {
         clip: true;
         visible: self.height > 0px;
 
-        animate height { duration: 150ms; easing: ease-in-out; }
+        animate height { duration: 150ms; easing: ease-in-out; enabled: Theme.motion-enabled; }
 
         content-layout := VerticalLayout {
             padding-left: 0.5 * root.unit;

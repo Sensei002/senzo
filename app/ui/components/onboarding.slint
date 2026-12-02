@@ -101,8 +101,8 @@ export component OnboardingModal inherits Rectangle {
                 border-radius: 3px;
                 background: root.active-step == step-idx ? Theme.primary-accent : Theme.primary-foreground.with-alpha(0.3);
 
-                animate width { duration: Theme.motion-control; easing: ease-out; }
-                animate background { duration: Theme.motion-control; }
+                animate width { duration: Theme.motion-control; easing: ease-out; enabled: Theme.motion-enabled; }
+                animate background { duration: Theme.motion-control; enabled: Theme.motion-enabled; }
             }
         }
 

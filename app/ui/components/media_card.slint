@@ -85,8 +85,9 @@ export component MediaCard inherits Rectangle {
     transform-origin: { x: self.width / 2, y: self.height / 2 };
     transform-scale: root.pressed-scale * 100%;
     animate transform-scale {
-        duration: Theme.motion-enabled ? Theme.motion-spring : Theme.motion-off;
+        duration: Theme.motion-spring;
         easing: Theme.easing-spring;
+        enabled: Theme.motion-enabled;
     }
     property <bool> highlighted: card-button.has-hover || close-button.has-hover
         || card-button.has-focus || root.selected || root.menu-open || root.console-focused;

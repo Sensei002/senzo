@@ -17,8 +17,8 @@ component CrashActionButton inherits ButtonSurface {
                   : root.has-hover ? Theme.primary-accent.with-alpha(0.5)
                   : Theme.card-border;
 
-    animate background { duration: 120ms; }
-    animate border-color { duration: 120ms; }
+    animate background { duration: 120ms; enabled: Theme.motion-enabled; }
+    animate border-color { duration: 120ms; enabled: Theme.motion-enabled; }
 
     HorizontalLayout {
         padding-left: 11px;

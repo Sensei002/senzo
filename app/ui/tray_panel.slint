@@ -13,7 +13,7 @@ component TrayMenuItem inherits Rectangle {
     border-radius: 6px;
     opacity: root.enabled ? 1.0 : 0.4;
 
-    animate background { duration: 100ms; }
+    animate background { duration: 100ms; enabled: Theme.motion-enabled; }
 
     touch := TouchArea {
         enabled: root.enabled;
@@ -157,7 +157,7 @@ export component TrayPanel inherits Window {
                         horizontal-stretch: 0;
                         border-radius: 4px;
                         background: close-touch.has-hover ? Theme.overlay-hover : transparent;
-                        animate background { duration: 100ms; }
+                        animate background { duration: 100ms; enabled: Theme.motion-enabled; }
                         y: parent.height / 2 - 14px;
 
                         close-touch := TouchArea {

@@ -32,7 +32,7 @@ export component StreamRow inherits Rectangle {
     border-radius: Theme.border-radius;
     background: root.selected || area.has-hover ? Theme.overlay-hover : transparent;
 
-    animate background { duration: Theme.motion-fast; easing: ease-out; }
+    animate background { duration: Theme.motion-fast; easing: ease-out; enabled: Theme.motion-enabled; }
 
     if (root.selected || area.has-hover) : Rectangle {
         x: 0px;
@@ -376,8 +376,8 @@ export component EpisodeRow inherits Rectangle {
         clicked => { root.selected(); }
         long-pressed => { root.context-requested(); }
 
-        animate background { duration: Theme.motion-fast; }
-        animate border-color { duration: Theme.motion-fast; easing: ease-in-out; }
+        animate background { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
+        animate border-color { duration: Theme.motion-fast; easing: ease-in-out; enabled: Theme.motion-enabled; }
 
         thumbnail-frame := Rectangle {
             visible: root.has-thumbnail;

@@ -94,35 +94,35 @@ export global Theme {
     in-out property <duration> motion-console: 320ms;
     in-out property <duration> long-press-threshold: 400ms;
 
-// SENZO motion contract. Interaction surfaces stay springy and quick;
-// panels and page chrome move slower and calmer so the video never reads
-// as unstable. Every consumer honours Theme.motion-enabled: a disabled
-// transition resolves to motion-off because an animate block cannot be
-// switched off from a binding.
-in-out property <bool> motion-enabled: true;
-// Hover settle.
-in-out property <duration> motion-hover: 160ms;
-// Pointer-down compression. Fast enough to read as contact.
-in-out property <duration> motion-press: 90ms;
-// Release and selection overshoot. Long enough for the spring to read.
-in-out property <duration> motion-spring: 260ms;
-// Flyout and drawer entrance.
-in-out property <duration> motion-enter: 220ms;
-// Flyout and drawer exit. Always shorter than the entrance.
-in-out property <duration> motion-exit: 140ms;
-// Player chrome auto-hide.
-in-out property <duration> motion-chrome: 220ms;
-in-out property <duration> motion-off: 0ms;
+    // SENZO motion contract. Interaction surfaces stay springy and quick;
+    // panels and page chrome move slower and calmer so the video never reads
+    // as unstable. Every animate block sets enabled: Theme.motion-enabled, so
+    // one switch stills the whole interface, including transitions that were
+    // here before the contract existed.
+    in-out property <bool> motion-enabled: true;
+    // Hover settle.
+    in-out property <duration> motion-hover: 160ms;
+    // Pointer-down compression. Fast enough to read as contact.
+    in-out property <duration> motion-press: 90ms;
+    // Release and selection overshoot. Long enough for the spring to read.
+    in-out property <duration> motion-spring: 260ms;
+    // Flyout and drawer entrance.
+    in-out property <duration> motion-enter: 220ms;
+    // Flyout and drawer exit. Always shorter than the entrance.
+    in-out property <duration> motion-exit: 140ms;
+    // Player chrome auto-hide.
+    in-out property <duration> motion-chrome: 220ms;
+    in-out property <duration> motion-off: 0ms;
 
-// Overshoot curve for bouncy affordances. cubic-bezier cannot express a
-// physical spring, but this lands, overshoots once, and settles without a
-// visible second bounce.
-in-out property <easing> easing-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-in-out property <easing> easing-out: cubic-bezier(0.22, 1, 0.36, 1);
-in-out property <easing> easing-enter: cubic-bezier(0.16, 1, 0.3, 1);
-in-out property <easing> easing-exit: cubic-bezier(0.4, 0, 1, 1);
-// Pointer-down compression factor shared by every pressable surface.
-in-out property <float> press-scale: 0.97;
+    // Overshoot curve for bouncy affordances. cubic-bezier cannot express a
+    // physical spring, but this lands, overshoots once, and settles without a
+    // visible second bounce.
+    in-out property <easing> easing-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    in-out property <easing> easing-out: cubic-bezier(0.22, 1, 0.36, 1);
+    in-out property <easing> easing-enter: cubic-bezier(0.16, 1, 0.3, 1);
+    in-out property <easing> easing-exit: cubic-bezier(0.4, 0, 1, 1);
+    // Pointer-down compression factor shared by every pressable surface.
+    in-out property <float> press-scale: 0.97;
 
     in-out property <length> outer-glow-blur: 15px;
     in-out property <color> outer-glow-color: #A855F740;

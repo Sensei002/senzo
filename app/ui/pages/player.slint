@@ -161,6 +161,7 @@ component DeckPlayButton inherits Rectangle {
                 ? (touch.pressed ? Theme.motion-press : Theme.motion-spring)
                 : Theme.motion-off;
             easing: touch.pressed ? Theme.easing-out : Theme.easing-spring;
+            enabled: Theme.motion-enabled;
         }
 
         // Both glyphs stay mounted and crossfade, so the transition reads as
@@ -180,6 +181,7 @@ component DeckPlayButton inherits Rectangle {
             animate opacity, transform-scale {
                 duration: Theme.motion-enabled ? Theme.motion-hover : Theme.motion-off;
                 easing: Theme.easing-enter;
+                enabled: Theme.motion-enabled;
             }
         }
 
@@ -198,6 +200,7 @@ component DeckPlayButton inherits Rectangle {
             animate opacity, transform-scale {
                 duration: Theme.motion-enabled ? Theme.motion-hover : Theme.motion-off;
                 easing: Theme.easing-enter;
+                enabled: Theme.motion-enabled;
             }
         }
     }
@@ -237,6 +240,7 @@ component DeckMenuSurface inherits Rectangle {
     animate opacity, transform-scale {
         duration: Theme.motion-enabled ? Theme.motion-enter : Theme.motion-off;
         easing: Theme.easing-enter;
+        enabled: Theme.motion-enabled;
     }
 
     @children
@@ -259,7 +263,7 @@ component TrackItem inherits Rectangle {
         : (active ? Theme.overlay-hover : transparent);
     opacity: root.available ? 1.0 : 0.45;
 
-    animate background { duration: Theme.motion-control; }
+    animate background { duration: Theme.motion-control; enabled: Theme.motion-enabled; }
 
     VerticalLayout {
         x: 24px;
@@ -344,7 +348,7 @@ component PlayerMenuRow inherits Rectangle {
     opacity: root.enabled ? 1.0 : 0.4;
     forward-focus: row-focus;
 
-    animate background { duration: Theme.motion-control; }
+    animate background { duration: Theme.motion-control; enabled: Theme.motion-enabled; }
 
     HorizontalLayout {
         width: parent.width;
@@ -504,7 +508,7 @@ component PlayerSideDrawerButton inherits ButtonSurface {
         image-fit: contain;
         opacity: root.has-hover || root.has-focus ? 1 : 0.6;
 
-        animate opacity { duration: Theme.motion-panel; easing: ease-in-out; }
+        animate opacity { duration: Theme.motion-panel; easing: ease-in-out; enabled: Theme.motion-enabled; }
     }
 }
 
@@ -1173,9 +1177,9 @@ export component PlayerPage inherits Rectangle {
             background: transparent;
             opacity: buffer-pulse ? 1.0 : 0.52;
 
-            animate width { duration: 1s; easing: ease-in-out; }
-            animate height { duration: 1s; easing: ease-in-out; }
-            animate opacity { duration: 1s; easing: ease-in-out; }
+            animate width { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
+            animate height { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
+            animate opacity { duration: 1s; easing: ease-in-out; enabled: Theme.motion-enabled; }
 
             Image {
                 width: 100%;
@@ -1221,6 +1225,7 @@ export component PlayerPage inherits Rectangle {
                 ? (controls-visible ? Theme.motion-chrome : Theme.motion-exit)
                 : Theme.motion-off;
             easing: controls-visible ? Theme.easing-out : Theme.easing-exit;
+            enabled: Theme.motion-enabled;
         }
 
         if (root.controls-visible) : PlayerIconButton {
@@ -1333,7 +1338,7 @@ export component PlayerPage inherits Rectangle {
         private property <int> reveal-index: root.active-episode-idx;
         private property <int> reveal-season: root.active-season;
 
-        animate x { duration: 300ms; easing: ease-in-out; }
+        animate x { duration: 300ms; easing: ease-in-out; enabled: Theme.motion-enabled; }
 
         init => { episode-reveal-timer.restart(); }
         changed reveal-index => { episode-reveal-timer.restart(); }
@@ -1528,8 +1533,8 @@ export component PlayerPage inherits Rectangle {
         border-color: Theme.divider;
         z: 160;
 
-        animate y { duration: Theme.motion-panel; easing: ease-out; }
-        animate background { duration: Theme.motion-fast; }
+        animate y { duration: Theme.motion-panel; easing: ease-out; enabled: Theme.motion-enabled; }
+        animate background { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
 
         touch-area := TouchArea {
             clicked => { root.skip-segment(); }
@@ -1578,6 +1583,7 @@ export component PlayerPage inherits Rectangle {
                 ? (controls-visible ? Theme.motion-chrome : Theme.motion-exit)
                 : Theme.motion-off;
             easing: controls-visible ? Theme.easing-out : Theme.easing-exit;
+            enabled: Theme.motion-enabled;
         }
         border-radius: 26px;
         background: @linear-gradient(125deg,
