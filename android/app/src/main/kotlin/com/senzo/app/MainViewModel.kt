@@ -1,8 +1,6 @@
 package com.senzo.app
 
 import android.app.Application
-import android.content.Intent
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -182,13 +180,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TorrentCache.rotate(java.io.File(application.cacheDir, "torrents"))
         }
 
-        // The plugin repository that ships with the app only knows its file list
-        // after one manifest fetch, so fill it in quietly on first start.
-        if (pluginRuntime.config().providers.isEmpty()) {
+        // Refresh every installed repository quietly. Besides filling the
+        // provider list on first start, this picks up provider fixes (NovaHD's
+        // direct-HLS URL/visitor changes) without making the viewer remove and
+        // re-add the repository after every update.
+        val installedRepositories = pluginRuntime.config().repositories
+        if (installedRepositories.isNotEmpty()) {
             viewModelScope.launch {
-                pluginRuntime.config().repositories.forEach { repository ->
-                    refreshPluginRepository(repository.url)
+                var refreshed = false
+                installedRepositories.forEach { repository ->
+                    if (pluginRuntime.install(repository.url).isSuccess) refreshed = true
                 }
+                if (refreshed) updatePlugins()
             }
         }
 
@@ -843,22 +846,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun play(item: StreamItem) {
         if (item.external) {
-            openInBrowser(item.url)
+            // A provider handed us a watch page, not a media URL. Never bounce
+            // the viewer into a browser (ads, popups, another app); the plugin
+            // must resolve the page to HLS itself.
+            _state.update {
+                it.copy(message = "This source is a web page, not a direct video. Update the provider to play it in SENZO.")
+            }
             return
         }
         val details = _state.value.details ?: return
         val meta = details.meta ?: return
         startPlayback(meta, details.selectedVideo, item)
-    }
-
-    /** Providers use this for a watch page that only its own web player can open. */
-    private fun openInBrowser(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val opened = runCatching { getApplication<Application>().startActivity(intent) }.isSuccess
-        if (!opened) {
-            _state.update { it.copy(message = "No browser is available to open this source.") }
-        }
     }
 
     /** Plays the stream the current ranking puts first. */
