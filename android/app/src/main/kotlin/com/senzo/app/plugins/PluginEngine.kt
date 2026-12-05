@@ -32,6 +32,8 @@ data class PluginStream(
     val headers: Map<String, String>,
     val seeders: Int?,
     val provider: String = "",
+    /** Provider-declared format, for example `hls`, used to pick a media source. */
+    val format: String? = null,
 )
 
 /**
@@ -253,6 +255,7 @@ class PluginEngine(private val context: Context) {
             if (!playable && !validHash) continue
             val fileIdx = objectValue.intField("fileIdx", "file_idx")
             val headers = headerMap(objectValue)
+            val format = stringField(objectValue, "format", "type")?.lowercase()
             val quality = stringField(objectValue, "quality", "resolution")
             val displayName = when {
                 quality != null && name != null && !name.contains(quality) -> "$name · $quality"
@@ -280,6 +283,7 @@ class PluginEngine(private val context: Context) {
                     fileIdx = fileIdx,
                     headers = headers,
                     seeders = seeders,
+                    format = format,
                 ),
             )
             if (streams.size >= MAX_RESULT_STREAMS) break

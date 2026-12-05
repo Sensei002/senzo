@@ -777,6 +777,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sizeBytes = traits.sizeBytes,
             seeds = seeders,
             torrent = if (link == null) magnet else null,
+            format = format,
         )
     }
 
@@ -997,6 +998,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     startPositionMs = start,
                     progress = entry,
                     hasNext = next != null,
+                    format = item.format,
                 ),
             )
         }

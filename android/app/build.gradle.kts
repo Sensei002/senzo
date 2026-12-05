@@ -149,6 +149,10 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     implementation("androidx.media3:media3-exoplayer:1.7.1")
+    // NovaHD and the other scrapers return signed HLS playlists without a file
+    // extension; Media3 needs the HLS module and a declared MIME type to use it.
+    implementation("androidx.media3:media3-exoplayer-hls:1.7.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.7.1")
     implementation("androidx.media3:media3-ui:1.7.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.7.1")
     // AC3, EAC3, DTS and TrueHD decode in software, which is what most of the

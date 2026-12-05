@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
@@ -95,6 +96,7 @@ import androidx.media3.ui.PlayerView
 import com.senzo.app.Playback
 import com.senzo.app.PlayerEngine
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
@@ -189,6 +191,8 @@ private fun ExoPlayerScreen(
             val dataSource = OkHttpDataSource.Factory(playbackClient)
                 .setDefaultRequestProperties(headers)
                 .setUserAgent("SENZO Android")
+            val mediaItem = MediaItem.Builder().setUri(url)
+            mediaMimeType(playback.format, url)?.let(mediaItem::setMimeType)
             ExoPlayer.Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
                 .setRenderersFactory(SenzoRenderersFactory(context))
@@ -203,7 +207,7 @@ private fun ExoPlayerScreen(
                             .build(),
                         true,
                     )
-                    setMediaItem(MediaItem.fromUri(url))
+                    setMediaItem(mediaItem.build())
                     playWhenReady = true
                     prepare()
                 }
@@ -800,6 +804,22 @@ internal fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
         if (selected) {
             Text("Selected", style = MaterialTheme.typography.labelSmall, color = Accent)
         }
+    }
+}
+
+/** A signed playlist URL has no extension, so use the provider's declared format. */
+@OptIn(UnstableApi::class)
+private fun mediaMimeType(format: String?, url: String): String? {
+    when (format?.trim()?.lowercase(Locale.US)) {
+        "hls", "m3u8", "application/vnd.apple.mpegurl", "application/x-mpegurl" ->
+            return MimeTypes.APPLICATION_M3U8
+        "dash", "mpd", "application/dash+xml" -> return MimeTypes.APPLICATION_MPD
+    }
+    val path = url.substringBefore('?').lowercase(Locale.US)
+    return when {
+        path.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
+        path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+        else -> null
     }
 }
 
