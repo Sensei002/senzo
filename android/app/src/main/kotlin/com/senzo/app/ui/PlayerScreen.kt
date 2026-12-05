@@ -190,7 +190,11 @@ private fun ExoPlayerScreen(
             val headers = playback.headers.filterValues { it.isNotBlank() }
             val dataSource = OkHttpDataSource.Factory(playbackClient)
                 .setDefaultRequestProperties(headers)
-                .setUserAgent("SENZO Android")
+            // NovaHD pins signed tokens to the visitor user agent. Only add the
+            // app's own agent for addons that did not supply one.
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                dataSource.setUserAgent("SENZO Android")
+            }
             val mediaItem = MediaItem.Builder().setUri(url)
             mediaMimeType(playback.format, url)?.let(mediaItem::setMimeType)
             ExoPlayer.Builder(context)
