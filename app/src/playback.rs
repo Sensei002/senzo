@@ -444,11 +444,22 @@ impl PlaybackSelections {
             } else {
                 continue;
             };
-            let headers = if selection.format.as_deref() == Some("hls") {
-                // stremio-core's /proxy route percent-decodes the embedded
-                // https:// origin and returns 400 before it reaches the CDN.
-                // Play HLS directly instead; NovaHD's signed URLs are
-                // IP-bound and do not need the provider's browser headers.
+            // stremio-core's /proxy route percent-decodes the embedded https://
+            // origin and returns 400 before it reaches the CDN. NovaHD's signed
+            // URLs are IP-bound and need no browser headers, so play its HLS
+            // directly. Keep the proxy (and its headers) for every other
+            // provider: their playlists may require a Referer or cookie.
+            let is_novahd = selection.provider_name.eq_ignore_ascii_case("NovaHD")
+                || selection
+                    .url
+                    .as_deref()
+                    .and_then(|url| url::Url::parse(url).ok())
+                    .and_then(|url| url.host_str().map(str::to_owned))
+                    .is_some_and(|host| {
+                        host.eq_ignore_ascii_case("v.edgemaster.site")
+                            || host.ends_with(".workers.dev")
+                    });
+            let headers = if selection.format.as_deref() == Some("hls") && is_novahd {
                 HashMap::new()
             } else {
                 selection
