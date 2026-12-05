@@ -39,8 +39,8 @@ data class PluginStream(
  *
  * The desktop client hosts these scripts with QuickJS; Android uses the same
  * engine through a JNI wrapper, so the provider corpus runs unchanged. Every
- * bridge the scripts can reach is deliberately narrow: HTTP, sleeping timers,
- * URL parsing, text encoding, crypto, and an HTML selector facade.
+ * bridge the scripts can reach is deliberately narrow: HTTP, host-driven
+ * timers, URL parsing, text encoding, crypto, and an HTML selector facade.
  */
 class PluginEngine(private val context: Context) {
 
@@ -102,12 +102,6 @@ class PluginEngine(private val context: Context) {
                 if (logs.size < MAX_LOG_LINES) {
                     logs.add(level + ": " + message.take(800))
                 }
-                null
-            })
-            global.setProperty("__senzo_sleep", function { args ->
-                checkDeadline(deadline)
-                val millis = (args.firstOrNull() as? Number)?.toLong() ?: 0L
-                Thread.sleep(millis.coerceIn(0, 60_000))
                 null
             })
             global.setProperty("__senzo_fetch", function { args ->
@@ -199,6 +193,18 @@ class PluginEngine(private val context: Context) {
             runtime.evaluate(cryptoShim)
             runtime.evaluate(script)
             runtime.evaluate(CALL_CODE)
+            var ticks = 0
+            while (capturedResult == null && capturedError == null && ticks < MAX_TIMER_TICKS) {
+                checkDeadline(deadline)
+                val wait = (runtime.evaluate("__senzo_timer_delay()") as? Number)?.toLong() ?: -1L
+                if (wait < 0) break
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0) break
+                val pause = if (wait == 0L) 1L else minOf(wait, remaining)
+                Thread.sleep(pause.coerceAtLeast(1L))
+                runtime.evaluate("__senzo_run_timers()")
+                ticks++
+            }
         } catch (error: Throwable) {
             capturedError = capturedError ?: (error.message ?: "the provider crashed.")
         } finally {
@@ -406,6 +412,7 @@ class PluginEngine(private val context: Context) {
         const val MAX_LOG_LINES = 80
         const val MAX_RESULT_STREAMS = 48
         const val MAX_SCRIPT_CHARS = 4 * 1024 * 1024
+        const val MAX_TIMER_TICKS = 10_000
         val SEED_MARKERS = listOf("👤", "Seeders:", "Seeders", "Seeds:", "Seeds")
         const val PRELUDE = "var module = { exports: {} };\nvar exports = module.exports;\n"
         const val CALL_CODE = """
