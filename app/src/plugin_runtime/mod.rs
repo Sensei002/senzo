@@ -51,9 +51,6 @@ impl PluginStream {
         if self.is_torrent() {
             return true;
         }
-        if self.format.as_deref().is_some_and(is_stream_format) {
-            return true;
-        }
         let Some(url) = self.url.as_deref() else {
             return false;
         };
@@ -62,6 +59,9 @@ impl PluginStream {
         };
         if !matches!(url.scheme(), "http" | "https") {
             return false;
+        }
+        if self.format.as_deref().is_some_and(is_stream_format) {
+            return true;
         }
         let path = url.path().to_ascii_lowercase();
         if has_media_extension(&path) {
@@ -184,6 +184,15 @@ mod tests {
         };
         assert!(hls("https://v.edgemaster.site/m/abc").is_playable());
         assert!(hls("https://nova-edge.example.workers.dev/?e=token").is_playable());
+        assert!(!hls("").is_playable());
+        assert!(!hls("file:///tmp/playlist.m3u8").is_playable());
+        assert!(
+            !PluginStream {
+                format: Some("hls".to_owned()),
+                ..stream(None, None)
+            }
+            .is_playable()
+        );
         assert!(
             !PluginStream {
                 format: Some("movie".to_owned()),
