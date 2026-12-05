@@ -1336,6 +1336,7 @@ impl NuvioPlugins {
                 title: stream.name,
                 description: stream.description,
                 url: stream.url,
+                format: stream.format,
                 info_hash: stream.info_hash,
                 file_idx: stream.file_idx,
                 headers: stream.headers,

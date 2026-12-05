@@ -61,6 +61,10 @@ pub struct PluginSelection {
     pub title: String,
     pub description: String,
     pub url: Option<String>,
+    /// Provider-declared media format. HLS playlists bypass stremio-core's
+    /// header proxy: that proxy mangles the embedded target URL on desktop,
+    /// and the signed NovaHD playlists need no extra request headers.
+    pub format: Option<String>,
     pub info_hash: Option<String>,
     pub file_idx: Option<u16>,
     pub headers: Vec<(String, String)>,
@@ -440,14 +444,21 @@ impl PlaybackSelections {
             } else {
                 continue;
             };
-            let headers =
+            let headers = if selection.format.as_deref() == Some("hls") {
+                // stremio-core's /proxy route percent-decodes the embedded
+                // https:// origin and returns 400 before it reaches the CDN.
+                // Play HLS directly instead; NovaHD's signed URLs are
+                // IP-bound and do not need the provider's browser headers.
+                HashMap::new()
+            } else {
                 selection
                     .headers
                     .iter()
                     .fold(HashMap::new(), |mut headers, (name, value)| {
                         headers.insert(name.clone(), value.clone());
                         headers
-                    });
+                    })
+            };
             let stream_request = selection.video_id.as_ref().and_then(|video_id| {
                 let meta_request = meta_request.as_ref()?;
                 Some(ResourceRequest {
