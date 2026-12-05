@@ -56,12 +56,12 @@
     };
   });
 
-  // QuickJS has no event loop. The host sleeps on the provider's worker thread
-  // and then resolves the callback through the microtask queue. This keeps
-  // `await new Promise(resolve => setTimeout(resolve, 100))` working without a
-  // second thread or a runaway timer queue.
+  // QuickJS has no event loop, so timers are stored here and driven by the host
+  // after each microtask drain. A provider that races its work against a
+  // timeout therefore gets the work's result before the timeout fires.
   var __plugin_timer_id = 0;
   var __plugin_timers = Object.create(null);
+  var __plugin_clock = function () { return Date.now(); };
 
   function __plugin_delay(value, interval) {
     var duration = Number(value);
@@ -70,28 +70,57 @@
     return interval && duration < 1 ? 1 : duration;
   }
 
-  globalThis.setTimeout = function (callback, delay) {
+  function __plugin_schedule(callback, delay, interval, args) {
     if (typeof callback !== 'function') throw new TypeError('Timer callback must be a function');
     var id = ++__plugin_timer_id;
-    var args = Array.prototype.slice.call(arguments, 2);
-    __plugin_timers[id] = true;
-    __senzo_sleep(__plugin_delay(delay, false));
-    Promise.resolve().then(function () {
-      if (!__plugin_timers[id]) return;
-      delete __plugin_timers[id];
-      try { callback.apply(globalThis, args); } catch (error) { console.error('[PluginRuntime] timer callback failed:', error); }
-    });
+    __plugin_timers[id] = {
+      callback: callback,
+      args: args,
+      due: __plugin_clock() + __plugin_delay(delay, interval),
+      interval: interval ? Math.max(1, __plugin_delay(delay, true)) : 0
+    };
     return id;
+  }
+
+  globalThis.setTimeout = function (callback, delay) {
+    return __plugin_schedule(callback, delay, false, Array.prototype.slice.call(arguments, 2));
   };
   globalThis.clearTimeout = function (id) { delete __plugin_timers[id]; };
   globalThis.setInterval = function (callback, delay) {
-    if (typeof callback !== 'function') throw new TypeError('Timer callback must be a function');
-    // A synchronous host cannot run a true interval without blocking forever.
-    // Run one tick so polling loops make progress, then let the provider finish.
-    return globalThis.setTimeout(callback, delay, ...Array.prototype.slice.call(arguments, 2));
+    return __plugin_schedule(callback, delay, true, Array.prototype.slice.call(arguments, 2));
   };
   globalThis.clearInterval = globalThis.clearTimeout;
   globalThis.queueMicrotask = function (callback) { Promise.resolve().then(callback); };
+
+  // The host reads the earliest deadline, sleeps natively, then calls
+  // __senzo_run_timers. -1 means the timer queue is empty.
+  globalThis.__senzo_timer_delay = function () {
+    var earliest = -1;
+    for (var id in __plugin_timers) {
+      var wait = __plugin_timers[id].due - __plugin_clock();
+      if (wait < 0) wait = 0;
+      if (earliest < 0 || wait < earliest) earliest = wait;
+    }
+    return earliest;
+  };
+  globalThis.__senzo_run_timers = function () {
+    var fired = 0;
+    for (var guard = 0; guard < 1000; guard++) {
+      var now = __plugin_clock();
+      var next = null;
+      for (var id in __plugin_timers) {
+        var timer = __plugin_timers[id];
+        if (timer && timer.due <= now && (next === null || timer.due < __plugin_timers[next].due)) next = id;
+      }
+      if (next === null) break;
+      var due = __plugin_timers[next];
+      if (due.interval) due.due = now + due.interval;
+      else delete __plugin_timers[next];
+      try { due.callback.apply(globalThis, due.args); } catch (error) { console.error('[PluginRuntime] timer callback failed:', error); }
+      fired++;
+    }
+    return fired;
+  };
 
   var AbortSignal = function () {
     this.aborted = false;

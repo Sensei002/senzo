@@ -28,6 +28,10 @@ pub struct PluginStream {
     pub name: String,
     pub description: String,
     pub url: Option<String>,
+    /// Provider-declared media format (for example `hls`). Playlist hosts can
+    /// return a signed, extension-less URL, so the format is a stronger signal
+    /// than the path suffix.
+    pub format: Option<String>,
     pub info_hash: Option<String>,
     pub file_idx: Option<u16>,
     pub headers: Vec<(String, String)>,
@@ -45,6 +49,9 @@ impl PluginStream {
     /// generators and HTML download pages must not become dead stream rows.
     pub fn is_playable(&self) -> bool {
         if self.is_torrent() {
+            return true;
+        }
+        if self.format.as_deref().is_some_and(is_stream_format) {
             return true;
         }
         let Some(url) = self.url.as_deref() else {
@@ -67,6 +74,27 @@ impl PluginStream {
         url.query()
             .is_some_and(|query| has_media_extension(&query.to_ascii_lowercase()))
     }
+}
+
+/// Formats a provider can declare for a verified playlist or media file.
+/// Used when a signed manifest URL has no file extension.
+pub(crate) fn is_stream_format(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "hls"
+            | "m3u8"
+            | "dash"
+            | "mpd"
+            | "mp4"
+            | "mkv"
+            | "webm"
+            | "avi"
+            | "mov"
+            | "m4v"
+            | "ts"
+            | "flv"
+            | "wmv"
+    )
 }
 
 fn has_media_extension(value: &str) -> bool {
@@ -117,6 +145,7 @@ mod tests {
             name: "Test".to_owned(),
             description: String::new(),
             url: url.map(str::to_owned),
+            format: None,
             info_hash: info_hash.map(str::to_owned),
             file_idx: None,
             headers: Vec::new(),
@@ -145,5 +174,22 @@ mod tests {
         assert!(stream(None, Some("0123456789abcdef0123456789abcdef01234567")).is_playable());
         assert!(!stream(Some("https://pixel.hubcloud.mov/?id=abc"), None).is_playable());
         assert!(!stream(Some("https://example.com/download-page"), None).is_playable());
+    }
+
+    #[test]
+    fn a_declared_stream_format_accepts_extensionless_playlists() {
+        let hls = |url: &str| PluginStream {
+            format: Some("hls".to_owned()),
+            ..stream(Some(url), None)
+        };
+        assert!(hls("https://v.edgemaster.site/m/abc").is_playable());
+        assert!(hls("https://nova-edge.example.workers.dev/?e=token").is_playable());
+        assert!(
+            !PluginStream {
+                format: Some("movie".to_owned()),
+                ..stream(Some("https://example.com/watch-page"), None)
+            }
+            .is_playable()
+        );
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! One runtime is created per provider query on a blocking worker thread. The
 //! runtime is memory-capped, stack-capped, and interrupted after a deadline.
-//! Native functions are intentionally narrow: fetch, sleeping timers, URL
+//! Native functions are intentionally narrow: fetch, host-driven timers, URL
 //! parsing, text encoding, RustCrypto, and an HTML selector facade.
 
 use std::{
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::{
     PluginStream, crypto,
     dom::{self, DomStore},
+    is_stream_format,
     net::{FetchRequest, SafeHttp},
 };
 
@@ -154,13 +155,43 @@ fn run(
 
         ctx.eval::<(), _>(CALL_CODE)
             .map_err(|_| "The provider could not be started.".to_owned())?;
-        // QuickJS has no event loop. Every native bridge resolves immediately,
-        // so draining the microtask queue is enough to finish the async
-        // getStreams call.
-        for _ in 0..100_000 {
-            if !ctx.execute_pending_job() {
+        // QuickJS has no event loop. Native fetch is synchronous, but provider
+        // scripts still schedule timers (request aborts and Promise.race
+        // budgets). Drain microtasks first, then advance the timer queue like a
+        // real event loop: sleep to the earliest deadline, fire callbacks, and
+        // drain the jobs they queue.
+        let deadline = Instant::now() + EXECUTION_DEADLINE;
+        loop {
+            for _ in 0..100_000 {
+                if !ctx.execute_pending_job() {
+                    break;
+                }
+            }
+            if captured.borrow().is_some() || captured_error.borrow().is_some() {
                 break;
             }
+            let wait_ms: f64 = match ctx.eval("__senzo_timer_delay()") {
+                Ok(wait) => wait,
+                Err(_) => break,
+            };
+            if !wait_ms.is_finite() || wait_ms < 0.0 {
+                break;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            if wait_ms > 0.0 {
+                let wait = Duration::from_millis(wait_ms as u64)
+                    .min(remaining)
+                    .min(Duration::from_millis(250));
+                std::thread::sleep(wait);
+            } else {
+                // A zero-delay timer that keeps rescheduling must still yield;
+                // otherwise this loop would spin at 100% CPU until the deadline.
+                std::thread::sleep(Duration::from_millis(1).min(remaining));
+            }
+            let _ = ctx.eval::<u32, _>("__senzo_run_timers()");
         }
 
         if let Some(error) = captured_error.borrow().clone() {
@@ -290,15 +321,6 @@ fn install<'js>(
                     })
                 },
             )
-            .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
-        )
-        .map_err(|_| "Could not install the plugin bridge.".to_owned())?;
-    globals
-        .set(
-            "__senzo_sleep",
-            Function::new(ctx.clone(), |milliseconds: u64| {
-                std::thread::sleep(Duration::from_millis(milliseconds.min(60_000)));
-            })
             .map_err(|_| "Could not install the plugin bridge.".to_owned())?,
         )
         .map_err(|_| "Could not install the plugin bridge.".to_owned())?;
@@ -595,6 +617,9 @@ fn parse_streams(
             .and_then(|value| u16::try_from(value).ok());
         let headers = header_map(object);
         let subtitles = subtitle_list(object);
+        let format = string_field(object, &["format", "type"])
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| is_stream_format(value));
         let quality = string_field(object, &["quality", "resolution"]);
         let display_name = match (quality, name) {
             (Some(quality), Some(name)) if !name.contains(&quality) => {
@@ -620,6 +645,7 @@ fn parse_streams(
             name: truncate(&display_name, 160),
             description: truncate(&description, 500),
             url: url.filter(|value| value.starts_with("http") || value.starts_with("magnet:")),
+            format,
             info_hash,
             file_idx,
             headers,
@@ -835,6 +861,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_provider_declared_stream_format() {
+        let raw = r#"[
+          {"name":"NovaHD","title":"FHD","url":"https://v.edgemaster.site/m/abc","format":"hls"},
+          {"name":"Page","url":"https://example.com/watch","type":"html"}
+        ]"#;
+        let streams = parse_streams("provider", "Provider", raw).unwrap();
+        assert_eq!(streams.len(), 2);
+        assert_eq!(streams[0].format.as_deref(), Some("hls"));
+        assert!(streams[0].is_playable());
+        assert_eq!(streams[1].format, None);
+        assert!(!streams[1].is_playable());
+    }
+
+    #[test]
     fn rejects_invalid_results() {
         let streams = parse_streams(
             "provider",
@@ -874,6 +914,66 @@ module.exports = { getStreams };
         assert!(outcome.streams[0].url.as_deref().is_some_and(|url| {
             url.ends_with("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         }));
+    }
+
+    #[test]
+    fn provider_work_wins_a_race_against_its_timeout() {
+        let script = r#"
+async function getStreams() {
+  var out = [];
+  var work = Promise.resolve().then(function () {
+    return Promise.resolve().then(function () {
+      out.push({ name: "Fast", url: "https://example.com/fast.m3u8" });
+      return out;
+    });
+  });
+  var timeout = new Promise(function (resolve) {
+    setTimeout(function () { resolve(out.slice()); }, 20);
+  });
+  return Promise.race([work, timeout]);
+}
+module.exports = { getStreams };
+"#;
+        let outcome = execute(
+            "test",
+            "Test",
+            script,
+            "{}",
+            &ProviderRequest {
+                tmdb_id: "0".to_owned(),
+                media_type: "movie".to_owned(),
+                season: None,
+                episode: None,
+            },
+        );
+        assert_eq!(outcome.error, None);
+        assert_eq!(outcome.streams.len(), 1);
+        assert_eq!(outcome.streams[0].name, "Fast");
+    }
+
+    #[test]
+    fn awaited_timeout_still_resolves() {
+        let script = r#"
+async function getStreams() {
+  await new Promise(function (resolve) { setTimeout(resolve, 5); });
+  return [{ name: "Slow", url: "https://example.com/slow.m3u8" }];
+}
+module.exports = { getStreams };
+"#;
+        let outcome = execute(
+            "test",
+            "Test",
+            script,
+            "{}",
+            &ProviderRequest {
+                tmdb_id: "0".to_owned(),
+                media_type: "movie".to_owned(),
+                season: None,
+                episode: None,
+            },
+        );
+        assert_eq!(outcome.error, None);
+        assert_eq!(outcome.streams.len(), 1);
     }
 
     #[test]
