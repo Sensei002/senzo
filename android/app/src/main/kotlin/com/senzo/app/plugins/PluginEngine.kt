@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -34,6 +35,8 @@ data class PluginStream(
     val provider: String = "",
     /** Provider-declared format, for example `hls`, used to pick a media source. */
     val format: String? = null,
+    /** The URL is a web page the provider wants opened in a browser. */
+    val external: Boolean = false,
 )
 
 /**
@@ -256,6 +259,7 @@ class PluginEngine(private val context: Context) {
             val fileIdx = objectValue.intField("fileIdx", "file_idx")
             val headers = headerMap(objectValue)
             val format = stringField(objectValue, "format", "type")?.lowercase()
+            val external = (objectValue["external"] as? JsonPrimitive)?.booleanOrNull == true
             val quality = stringField(objectValue, "quality", "resolution")
             val displayName = when {
                 quality != null && name != null && !name.contains(quality) -> "$name · $quality"
@@ -284,6 +288,7 @@ class PluginEngine(private val context: Context) {
                     headers = headers,
                     seeders = seeders,
                     format = format,
+                    external = external,
                 ),
             )
             if (streams.size >= MAX_RESULT_STREAMS) break

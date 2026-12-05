@@ -1,6 +1,8 @@
 package com.senzo.app
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -778,6 +780,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             seeds = seeders,
             torrent = if (link == null) magnet else null,
             format = format,
+            external = external,
         )
     }
 
@@ -839,9 +842,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun play(item: StreamItem) {
+        if (item.external) {
+            openInBrowser(item.url)
+            return
+        }
         val details = _state.value.details ?: return
         val meta = details.meta ?: return
         startPlayback(meta, details.selectedVideo, item)
+    }
+
+    /** Providers use this for a watch page that only its own web player can open. */
+    private fun openInBrowser(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opened = runCatching { getApplication<Application>().startActivity(intent) }.isSuccess
+        if (!opened) {
+            _state.update { it.copy(message = "No browser is available to open this source.") }
+        }
     }
 
     /** Plays the stream the current ranking puts first. */
