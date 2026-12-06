@@ -27,6 +27,20 @@ The desktop app is written in **Rust** with a **Slint** interface. The Android a
 
 > SENZO is actively developed. Features and platform support can change between development builds. See the [changelog](CHANGELOG.md) for current changes.
 
+## Support SENZO
+
+SENZO is built and maintained by one developer, in the open, without ads, telemetry or a paid tier. If the app has earned a place in your evenings, a donation helps cover code-signing certificates, release hosting, and the hours that go into testing every platform before each release.
+
+**USDT (TRC-20)**
+
+```
+TKG8qG6HRURoncfEnLJUHKmg3pk613d895
+```
+
+> Please send **USDT on the TRON network (TRC-20)** only. Funds sent on any other network to this address cannot be recovered.
+
+Not in a position to donate? A star, a bug report, or a shared plugin repository for [senzo-plugin](https://github.com/Sensei002/senzo-plugin) helps just as much. Thank you for using SENZO.
+
 ---
 
 ## One library, two native apps
