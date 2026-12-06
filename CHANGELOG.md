@@ -2,6 +2,25 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.2.2 - 2026-12-03
+
+### Plugins
+
+- SENZO now ships with its own provider repository, [senzo-plugin](https://github.com/Sensei002/senzo-plugin). It is installed on first launch, arrives with its providers ready, is refreshed with everything else, and is marked **Built in** on desktop and Android, so it cannot be removed by accident and never has to be added again.
+- The All-in-One Nuvio repository that used to be installed by default is removed, together with the providers it left behind; the plugin itself is gone, not hidden. Repositories added by URL are untouched and stay removable.
+- Removing a repository that is built in is refused with a message that points at the per-provider switches instead of dropping the sources.
+
+### Sources
+
+- Provider scripts are fetched in the background when the Plugins tab opens and after a refresh, so the first search no longer pays for the download.
+- Android no longer waits for the whole repository: each provider's sources are shown the moment they arrive, in completion order, and one failing provider cannot hold up or cancel the others.
+- Android starts playback after a shorter cushion of buffered media. The threshold is a duration, so a 4K HEVC source used to download several times the data of an H.264 one before the first frame; high-bitrate sources now open noticeably sooner while the after-rebuffer threshold still protects playback.
+- The player logs the codec, decoder and time from load to first frame, so a slow start can be traced to the source or the decoder instead of guessed at.
+
+### Documentation
+
+- README and docs/PLUGINS.md document the built-in SENZO repository, what it contains, and how extra repositories work alongside it.
+
 ## 0.2.1 - 2026-12-02
 
 ### Updates

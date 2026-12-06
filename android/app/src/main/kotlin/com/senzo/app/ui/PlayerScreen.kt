@@ -496,13 +496,21 @@ private enum class PlayerSheet { Speed, Audio, Subtitles, Info }
 /**
  * The buffer the desktop app gives a stream, sized for a phone: enough ahead of
  * a torrent to survive a slow peer, small enough for a few hundred MB of RAM.
+ *
+ * The start threshold is a duration, not a size, so a high-bitrate source has
+ * to download several times the data of a small one before the first frame.
+ * That is what made a 4K HEVC source feel slower to open than the H.264 file of
+ * the same film: 1.5 s of a 25 Mbps stream is ~4.7 MB, 1.5 s of a 5 Mbps stream
+ * is under 1 MB. 1.5 s still leaves playback starting against a comfortable
+ * cushion, and a source that cannot sustain it is covered by the after-rebuffer
+ * threshold below.
  */
 @OptIn(UnstableApi::class)
 private fun senzoLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
     .setBufferDurationsMs(
         15_000,
         60_000,
-        2_500,
+        1_500,
         4_000,
     )
     .setTargetBufferBytes(64 * 1024 * 1024)

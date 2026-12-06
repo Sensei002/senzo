@@ -115,7 +115,7 @@ SENZO does not bundle media catalogs or install Torrentio for you. Add-ons suppl
 3. Return to **Board** or **Discover** and open a catalog.
 4. Select a movie or episode to see its details.
 
-**Plugins** are separate from add-ons. The Plugins tab manages Nuvio-compatible provider repositories for extra stream sources. Installing a repository does not automatically enable every provider inside it; turn on the providers you trust.
+**Plugins** are separate from add-ons. The Plugins tab manages Nuvio-compatible provider repositories for extra stream sources. SENZO's own repository, [senzo-plugin](https://github.com/Sensei002/senzo-plugin), is built in and always present: it arrives on first launch, its sources are listed with the rest of your sources, and it is marked **Built in** rather than removable. Other repositories can be added from their manifest URL, and installing one does not automatically enable every provider inside it; turn on the providers you trust.
 
 #### 5. Play something
 
@@ -162,7 +162,23 @@ SENZO opens straight on the board with the official add-ons. No account or sign-
 
 Android supports both direct HTTP streams and torrent streams. Torrents may take a few seconds to start while the first pieces are verified. If playback is choppy with the default engine, open **Settings -> Player engine** and try **libmpv**; Media3 is usually lighter on battery.
 
-**Plugins** work on Android too: open the **Plugins** tab, install a compatible repository, enable the providers you want, and choose them from the stream list for a title.
+**Plugins** work on Android too. The same [senzo-plugin](https://github.com/Sensei002/senzo-plugin) repository is built in and cannot be removed; open the **Plugins** tab to turn its sources on or off, or to add repositories of your own from a manifest URL. Sources from either kind are chosen from the stream list for a title.
+
+---
+
+## SENZO's own source repository
+
+SENZO ships with a provider repository of its own instead of pointing at a community repository:
+
+```text
+https://raw.githubusercontent.com/Sensei002/senzo-plugin/refs/heads/main/manifest.json
+```
+
+That manifest belongs to [senzo-plugin](https://github.com/Sensei002/senzo-plugin), which is maintained alongside SENZO. It is installed on first launch, refreshed with the other repositories, and marked **Built in** in the Plugins tab, so it never has to be added again after an update or a fresh install and cannot be removed by accident.
+
+It is not meant to be switched off as a whole: every provider inside it has its own switch. Leave the sources you use on, switch off the rest, and the stream list only shows what you kept.
+
+Extra repositories are still welcome: paste a manifest URL into the Plugins tab on desktop or Android. Repositories installed that way stay removable and never affect the built-in one. The manifest format, sandbox limits, and execution model are described in [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ---
 
@@ -186,7 +202,7 @@ For playback bugs, include the platform, SENZO version, source type, and a playe
 
 - Stremio-compatible catalogs, metadata, and add-ons.
 - Local-first use with official add-ons and no account or cloud sync.
-- Provider plugins from Nuvio-compatible repositories, with per-provider controls.
+- SENZO's own provider repository built in, plus any Nuvio-compatible repositories you add, with per-provider controls.
 - Search, details, seasons, episodes, and ranked stream selection.
 - HTTP and torrent playback where the source supports it.
 - A focused, dark-first interface with OLED-friendly themes.

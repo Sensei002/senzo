@@ -31,6 +31,7 @@ export struct PluginRepositoryCard {
     status: string,
     status-error: bool,
     refreshing: bool,
+    built-in: bool,
 }
 
 component TinyButton inherits ButtonSurface {
@@ -316,12 +317,19 @@ component RepositoryRow inherits Rectangle {
                 enabled: root.repository.enabled-count > 0;
                 clicked => { root.enabled-all(root.repository.url, false); }
             }
-            TinyButton {
+            if (!root.repository.built-in) : TinyButton {
                 unit: root.unit;
                 width: 4.6 * root.unit;
                 label: "Remove";
                 danger: true;
                 clicked => { root.removed(root.repository.url); }
+            }
+            if (root.repository.built-in) : Text {
+                text: "Built in";
+                color: Theme.text-muted;
+                font-size: 0.66 * root.unit;
+                font-weight: 600;
+                vertical-alignment: center;
             }
         }
 
@@ -414,7 +422,7 @@ export component PluginsPage inherits Rectangle {
                         font-weight: 800;
                     }
                     Text {
-                        text: "Stream sources for every title. All-in-One Nuvio is installed and ready out of the box.";
+                        text: "Stream sources for every title. The SENZO source repository is built in and ready out of the box.";
                         color: Theme.text-muted;
                         font-size: 0.86 * root.unit;
                         wrap: word-wrap;
@@ -516,7 +524,7 @@ export component PluginsPage inherits Rectangle {
 
                         if (root.master-enabled) : Text {
                             text: root.provider-total == 0
-                                ? "SENZO installs All-in-One Nuvio automatically. This only takes a moment."
+                                ? "SENZO is loading its built-in source repository. This only takes a moment."
                                 : root.enabled-provider-total + " of " + root.provider-total
                                     + " sources are on. New sources start enabled automatically.";
                             color: Theme.text-secondary;
@@ -649,7 +657,7 @@ export component PluginsPage inherits Rectangle {
                     }
 
                     if (root.repositories.length == 0) : Text {
-                        text: "No repositories installed. SENZO normally ships with All-in-One Nuvio, so add one only if you removed it.";
+                        text: "No repositories installed. SENZO ships with its own source repository; add another only if you want more sources.";
                         color: Theme.text-muted;
                         font-size: 0.76 * root.unit;
                         wrap: word-wrap;
@@ -753,7 +761,7 @@ export component PluginsPage inherits Rectangle {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: "Fetching the All-in-One Nuvio manifest. Sources will appear here automatically.";
+                        text: "Fetching the SENZO source repository. Sources will appear here automatically.";
                         color: Theme.text-secondary;
                         font-size: 0.76 * root.unit;
                         vertical-alignment: center;

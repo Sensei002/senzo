@@ -34,7 +34,17 @@ use crate::{
     },
 };
 
+/// The plugin repository every install ships with.
+///
+/// SENZO's own repository is the only one preinstalled: one file per source,
+/// enabled by default, with no account and no key to paste.
 pub const DEFAULT_MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/Sensei002/senzo-plugin/refs/heads/main/manifest.json";
+/// The first-party repository the viewer could previously find built in.
+///
+/// It is no longer installed anywhere, but an existing profile may still list
+/// it, so the configuration loader drops it by this exact URL.
+pub const RETIRED_DEFAULT_MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/D3adlyRocket/All-in-One-Nuvio/refs/heads/main/manifest.json";
 const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SCRIPT_BYTES: usize = 4 * 1024 * 1024;
@@ -52,9 +62,10 @@ impl Default for PluginsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            // Grouped by repository is the calm default: the stock All-in-One
-            // Nuvio repository reads as one source collection, not 66 loose
-            // rows. The provider search still works across every repository.
+            // Grouped by repository is the calm default: the stock repository
+            // reads as one source collection, not a handful of loose rows on
+            // top of whatever the viewer installs later. The provider search
+            // still works across every repository.
             group_by_repository: true,
             repositories: vec![PluginRepository::default()],
             providers: Vec::new(),
@@ -76,12 +87,42 @@ impl Default for PluginRepository {
     fn default() -> Self {
         Self {
             manifest_url: DEFAULT_MANIFEST_URL.to_owned(),
-            name: "All-in-One-Nuvio".to_owned(),
+            name: "Senzo Plugin".to_owned(),
             version: String::new(),
-            description: "Community Nuvio provider repository.".to_owned(),
+            description: "SENZO's own source repository.".to_owned(),
             last_updated: 0,
         }
     }
+}
+
+/// Bring a saved plugin configuration up to what this build ships with.
+///
+/// Two things travel with the app rather than with the profile: the stock
+/// repository is always present (so removing it only hides it until the next
+/// read), and the repository SENZO used to preselect is gone for good, along
+/// with every provider it contributed.
+fn repair_stock_repository(mut config: PluginsConfig) -> PluginsConfig {
+    config.repositories.retain(|repository| {
+        repository.manifest_url != RETIRED_DEFAULT_MANIFEST_URL
+            && !repository.manifest_url.is_empty()
+    });
+    config
+        .providers
+        .retain(|provider| provider.repository_url != RETIRED_DEFAULT_MANIFEST_URL);
+    // A viewer who pasted the same repository under the `/main/` form keeps
+    // that entry: adding the canonical URL next to it would list every source
+    // twice, so an existing SENZO repository of the same name counts.
+    let has_stock = config.repositories.iter().any(|repository| {
+        repository.manifest_url == DEFAULT_MANIFEST_URL
+            || repository.name.trim().eq_ignore_ascii_case("senzo plugin")
+    });
+    if !has_stock {
+        config.repositories.push(PluginRepository::default());
+        config
+            .repositories
+            .sort_by(|left, right| left.name.cmp(&right.name));
+    }
+    config
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,11 +496,13 @@ static MANAGER: OnceLock<NuvioPlugins> = OnceLock::new();
 
 impl NuvioPlugins {
     fn config(&self) -> PluginsConfig {
-        self.inner
-            .config
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        repair_stock_repository(
+            self.inner
+                .config
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+        )
     }
 
     fn replace_config(&self, config: PluginsConfig) {
@@ -639,6 +682,7 @@ impl NuvioPlugins {
                     status: message.into(),
                     status_error: error,
                     refreshing: busy.repositories.contains(&repository.manifest_url),
+                    built_in: repository.manifest_url == DEFAULT_MANIFEST_URL,
                 }
             })
             .collect::<Vec<_>>();
@@ -920,6 +964,9 @@ impl NuvioPlugins {
         self.replace_config(config);
         self.set_status(manifest_url, format!("{count} providers ready"), false);
         self.set_message(&format!("Loaded {count} plugin provider(s)."), false);
+        // New providers mean new scripts; fetching them now keeps the first
+        // search local instead of paying for the download on every title.
+        warm_scripts();
     }
 
     async fn add_repository(&self, raw_url: &str) {
@@ -963,6 +1010,16 @@ impl NuvioPlugins {
     }
 
     fn remove_repository(&self, manifest_url: &str) {
+        if manifest_url == DEFAULT_MANIFEST_URL {
+            // The stock repository ships with the app and cannot be removed;
+            // its master switch and the per-source toggle are the way to turn
+            // it off.
+            self.set_message(
+                "The SENZO source repository is built in. Turn it off or switch off single sources instead.",
+                false,
+            );
+            return;
+        }
         let mut config = self.config();
         config
             .repositories
@@ -1167,6 +1224,25 @@ impl NuvioPlugins {
             .into_iter()
             .filter(|provider| provider.enabled && provider.supports_type(media_type))
             .collect()
+    }
+
+    /// Every enabled provider, whatever type it serves, for warming the script cache.
+    fn enabled_providers_for_warmup(&self) -> Vec<PluginProvider> {
+        self.config()
+            .providers
+            .into_iter()
+            .filter(|provider| provider.enabled && !provider.source_url.is_empty())
+            .collect()
+    }
+
+    /// Whether [source_url] is already in the script cache.
+    fn script_cached(&self, source_url: &str) -> bool {
+        self.inner
+            .scripts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(source_url)
+            .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(600))
     }
 }
 
@@ -1851,6 +1927,43 @@ pub fn setup(
     });
 }
 
+/// Fetches the provider scripts ahead of the first search.
+///
+/// A provider's first result costs two round trips: one for its JavaScript,
+/// one for whatever the script asks for. Warming the script cache while the
+/// viewer browses leaves only the second, so pressing play on a title does not
+/// wait on a download that has nothing to do with that title.
+pub fn warm_scripts() {
+    let Some(manager) = manager() else {
+        return;
+    };
+    if !manager.config().enabled {
+        return;
+    }
+    let providers = manager.enabled_providers_for_warmup();
+    if providers.is_empty() {
+        return;
+    }
+    tokio::spawn(async move {
+        let semaphore = Arc::new(Semaphore::new(4));
+        let mut tasks = FuturesUnordered::new();
+        for provider in providers {
+            if manager.script_cached(&provider.source_url) {
+                continue;
+            }
+            let manager = manager.clone();
+            let semaphore = semaphore.clone();
+            tasks.push(async move {
+                let Ok(_permit) = semaphore.acquire_owned().await else {
+                    return;
+                };
+                let _ = manager.script_for(&provider).await;
+            });
+        }
+        while tasks.next().await.is_some() {}
+    });
+}
+
 pub fn manager() -> Option<NuvioPlugins> {
     MANAGER.get().cloned()
 }
@@ -1887,6 +2000,9 @@ pub fn ensure_loaded() {
             manager.refresh_repository(&manifest_url).await;
         });
     }
+    // With the providers already known, their scripts can be fetched while the
+    // viewer is still browsing, so the first search only runs local code.
+    warm_scripts();
 }
 
 fn validate_manifest_url(raw_url: &str) -> Result<String, ()> {
@@ -2215,6 +2331,84 @@ mod tests {
         assert_eq!(config.repositories[0].manifest_url, DEFAULT_MANIFEST_URL);
     }
 
+    #[test]
+    fn retired_repository_is_dropped_with_its_providers() {
+        let retired = PluginRepository {
+            manifest_url: RETIRED_DEFAULT_MANIFEST_URL.to_owned(),
+            name: "All-in-One Nuvio".to_owned(),
+            ..PluginRepository::default()
+        };
+        let stale_provider = PluginProvider {
+            key: format!("{RETIRED_DEFAULT_MANIFEST_URL}#NovaHD"),
+            repository_url: RETIRED_DEFAULT_MANIFEST_URL.to_owned(),
+            name: "NovaHD".to_owned(),
+            ..PluginProvider::default()
+        };
+        let config = PluginsConfig {
+            repositories: vec![retired],
+            providers: vec![stale_provider],
+            ..PluginsConfig::default()
+        };
+
+        let repaired = repair_stock_repository(config);
+
+        assert!(
+            repaired
+                .repositories
+                .iter()
+                .all(|repository| repository.manifest_url != RETIRED_DEFAULT_MANIFEST_URL)
+        );
+        assert!(
+            repaired
+                .providers
+                .iter()
+                .all(|provider| provider.repository_url != RETIRED_DEFAULT_MANIFEST_URL)
+        );
+        assert_eq!(repaired.repositories.len(), 1);
+        assert_eq!(repaired.repositories[0].manifest_url, DEFAULT_MANIFEST_URL);
+    }
+
+    #[test]
+    fn stock_repository_is_added_once_and_keeps_the_other_repositories() {
+        let custom = PluginRepository {
+            manifest_url: "https://example.com/manifest.json".to_owned(),
+            name: "Example".to_owned(),
+            ..PluginRepository::default()
+        };
+        let config = PluginsConfig {
+            repositories: vec![custom.clone()],
+            ..PluginsConfig::default()
+        };
+
+        let repaired = repair_stock_repository(config);
+        assert_eq!(repaired.repositories.len(), 2);
+        assert!(repaired.repositories.contains(&custom));
+
+        // Running the migration again must not list the stock repository twice.
+        let again = repair_stock_repository(repaired.clone());
+        assert_eq!(again.repositories, repaired.repositories);
+    }
+
+    #[test]
+    fn stock_repository_survives_being_renamed() {
+        let renamed = PluginRepository {
+            manifest_url:
+                "https://raw.githubusercontent.com/Sensei002/senzo-plugin/main/manifest.json"
+                    .to_owned(),
+            name: "Senzo Plugin".to_owned(),
+            ..PluginRepository::default()
+        };
+        let config = PluginsConfig {
+            repositories: vec![renamed],
+            ..PluginsConfig::default()
+        };
+
+        let repaired = repair_stock_repository(config);
+
+        // A repository already named like the stock one is the stock one: the
+        // canonical URL is not added next to it, which would duplicate sources.
+        assert_eq!(repaired.repositories.len(), 1);
+    }
     #[test]
     fn provider_defaults_are_disabled() {
         let provider = PluginProvider::default();

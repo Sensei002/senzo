@@ -5,6 +5,12 @@ replaces the old sidebar entry for Direct Sources; the Direct Sources provider
 subsystem remains in the codebase, but it is no longer exposed as a separate
 navigation tab.
 
+SENZO ships with its own repository,
+[`senzo-plugin`](https://github.com/Sensei002/senzo-plugin), built in on both
+desktop and Android. It is always listed, is marked **Built in**, and cannot be
+removed with the remove action; its providers keep their own switches, so the
+sources a viewer does not want are turned off individually.
+
 ## Repository format
 
 A repository is an HTTPS URL to a manifest. The manifest lists individual
@@ -12,7 +18,7 @@ provider scripts:
 
 ```json
 {
-  "name": "All-in-One-Nuvio",
+  "name": "Example-Repository",
   "version": "1.0.0",
   "scrapers": [
     {
@@ -31,8 +37,14 @@ provider scripts:
 }
 ```
 
-The default repository is
-`https://raw.githubusercontent.com/D3adlyRocket/All-in-One-Nuvio/refs/heads/main/manifest.json`.
+The built-in repository is
+`https://raw.githubusercontent.com/Sensei002/senzo-plugin/refs/heads/main/manifest.json`.
+It is added back on every start when it is missing, matched by manifest URL, and
+any repository that used to be installed by default but is no longer shipped is
+dropped together with its providers.
+
+Adding a repository by URL is still supported, and repositories added that way
+are removable in the usual way.
 
 ## Behaviour
 
@@ -61,6 +73,13 @@ and are tagged with their provider name and a `PLUGIN` badge. Direct URLs use
 the existing MPV/streaming-server playback path; `infoHash` results use the
 existing torrent path.
 
+Provider scripts are also fetched in the background as soon as the Plugins tab
+is opened and after a repository is refreshed, so the first search of a session
+does not pay for the download. A provider's sources are shown the moment that
+provider answers instead of waiting for the slowest one in the repository, and
+on Android a high-bitrate source starts after the same short buffer as any
+other.
+
 The runtime provides the compatibility surface Nuvio providers use: `fetch`,
 `AbortController`, timers, `URL`/`URLSearchParams`, base64, `TextEncoder`/
 `TextDecoder`, `crypto-js`, a WebCrypto subset, `Buffer`, and a Cheerio-compatible
@@ -72,8 +91,10 @@ requests are rewritten to SENZO's metadata gateway; the script's placeholder
 
 - One QuickJS runtime per provider query, created on a blocking worker thread.
 - 128 MB memory limit, 2 MB stack limit, 60-second execution deadline.
-- At most eight providers run at once and at most twelve providers are queried
-  per title. Response bodies are capped at 12 MB; provider scripts at 4 MB.
+- On desktop at most sixteen providers run at once, and provider scripts are
+  warmed up four at a time. On Android up to 32 providers run in one wave, each
+  in its own QuickJS runtime. Response bodies are capped at 12 MB; provider
+  scripts at 4 MB.
 - No filesystem, database, credential-store, process, or UI access. Only the
   explicit `__senzo_*` native bridges are exposed.
 - Provider HTTP requests must be public HTTP/HTTPS hosts. DNS is checked before
