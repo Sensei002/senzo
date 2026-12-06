@@ -216,7 +216,7 @@ private fun SourcesHeader(
             Text(
                 text = when {
                     busy && state.streams.isEmpty() -> "Loading sources…"
-                    state.streamsPending > 0 -> "${state.streamsPending} addons still answering"
+                    busy -> "Searching more sources…"
                     state.streams.isEmpty() -> "No sources yet"
                     state.streams.size == 1 -> "1 FILE"
                     else -> "${state.streams.size} FILES"

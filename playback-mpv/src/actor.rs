@@ -8,7 +8,7 @@ use std::{
         mpsc::{self, Receiver, SyncSender, TryRecvError},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -1200,14 +1200,23 @@ fn actor_loop(
 ) {
     let mut state = PlaybackState::default();
     let mut running = true;
+    // When the current file was requested, so the first audible/visible frame
+    // can be reported with the codec and decoder that produced it.
+    let mut load_requested_at: Option<Instant> = None;
 
     while running {
         wake.wait(Duration::from_secs(1));
         loop {
             match receiver.try_recv() {
                 Ok(command) => {
-                    running =
-                        handle_command(&client, command, &mut state, &sink, &mut spatial_audio);
+                    running = handle_command(
+                        &client,
+                        command,
+                        &mut state,
+                        &sink,
+                        &mut spatial_audio,
+                        &mut load_requested_at,
+                    );
                     if !running {
                         break;
                     }
@@ -1223,7 +1232,14 @@ fn actor_loop(
             break;
         }
 
-        drain_events(&client, &mut state, &sink, &mut running, &spatial_audio);
+        drain_events(
+            &client,
+            &mut state,
+            &sink,
+            &mut running,
+            &spatial_audio,
+            &mut load_requested_at,
+        );
     }
 
     client.set_wakeup_callback(None, std::ptr::null_mut());
@@ -1280,6 +1296,7 @@ fn handle_command(
     state: &mut PlaybackState,
     sink: &Arc<dyn Fn(PlaybackEvent) + Send + Sync>,
     spatial_audio: &mut SpatialAudioRuntime,
+    load_requested_at: &mut Option<Instant>,
 ) -> bool {
     let fatal_error = matches!(&command, PlaybackCommand::Load { .. });
     let result = match command {
@@ -1298,6 +1315,7 @@ fn handle_command(
                 ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
+            *load_requested_at = Some(Instant::now());
             let file_options = load_file_options(&url, start_at);
             set_optional_double(client, "ab-loop-a", None)
                 .and_then(|()| set_optional_double(client, "ab-loop-b", None))
@@ -1582,6 +1600,7 @@ fn drain_events(
     sink: &Arc<dyn Fn(PlaybackEvent) + Send + Sync>,
     running: &mut bool,
     spatial_audio: &SpatialAudioRuntime,
+    load_requested_at: &mut Option<Instant>,
 ) {
     loop {
         let event = client.wait_event(0.0);
@@ -1614,6 +1633,17 @@ fn drain_events(
             }
             EVENT_PLAYBACK_RESTART => {
                 state.buffering = false;
+                if let Some(requested) = load_requested_at.take() {
+                    // One line per playback, so a slow start can be attributed
+                    // to the source, the codec or the decoder instead of being
+                    // guessed at.
+                    tracing::info!(
+                        codec = state.video_format.as_deref().unwrap_or("unknown"),
+                        hardware_decoder = state.hardware_decoder.as_deref().unwrap_or("none"),
+                        elapsed_ms = requested.elapsed().as_millis(),
+                        "playback started"
+                    );
+                }
                 sink(PlaybackEvent::State(Arc::new(state.clone())));
             }
             EVENT_PROPERTY_CHANGE => {

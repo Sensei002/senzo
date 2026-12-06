@@ -154,6 +154,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var boardJob: Job? = null
     private var detailsJob: Job? = null
+
+    /** The source lookup of the open episode, replaced when the viewer moves on. */
+    private var streamsJob: Job? = null
     private var communityJob: Job? = null
 
     init {
@@ -180,13 +183,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TorrentCache.rotate(java.io.File(application.cacheDir, "torrents"))
         }
 
-        // The plugin repository that ships with the app only knows its file list
-        // after one manifest fetch, so fill it in quietly on first start.
-        if (pluginRuntime.config().providers.isEmpty()) {
+        // Refresh every installed repository quietly. Besides filling the
+        // provider list on first start, this picks up provider fixes (NovaHD's
+        // direct-HLS URL/visitor changes) without making the viewer remove and
+        // re-add the repository after every update.
+        val installedRepositories = pluginRuntime.config().repositories
+        if (installedRepositories.isNotEmpty()) {
             viewModelScope.launch {
-                pluginRuntime.config().repositories.forEach { repository ->
-                    refreshPluginRepository(repository.url)
+                var refreshed = false
+                installedRepositories.forEach { repository ->
+                    if (pluginRuntime.install(repository.url).isSuccess) refreshed = true
                 }
+                if (refreshed) updatePlugins()
             }
         }
 
@@ -507,8 +515,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return runCatching { addonClient.meta(CINEMETA, type, id) }.getOrNull()
     }
 
+    /**
+     * Fills the source page while it is still open.
+     *
+     * Add-on rows and plugin rows land as they arrive: the first answer paints
+     * the list, and every provider that finishes afterwards adds its own
+     * sources, so a fast source can be played without waiting for the slowest
+     * provider in the repository.
+     */
     private fun loadStreams(type: String, videoId: String) {
-        viewModelScope.launch {
+        streamsJob?.cancel()
+        streamsJob = viewModelScope.launch {
             _state.update { current ->
                 current.copy(
                     details = current.details?.copy(
@@ -519,24 +536,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 )
             }
-            val items = streamsFor(type, videoId)
-            _state.update { current ->
-                val details = current.details ?: return@update current
-                if (details.selectedVideo?.id != videoId && details.type == "series") {
-                    return@update current
-                }
-                current.copy(
-                    details = details.copy(
-                        streamsLoading = false,
-                        streams = items,
-                        streamError = if (items.isEmpty()) {
-                            "No addon offered a playable stream for this title."
-                        } else {
-                            null
-                        },
-                    ),
-                )
+            val all = mutableListOf<StreamItem>()
+            streamsFor(type, videoId) { partial ->
+                all.clear()
+                all += partial
+                publishStreams(videoId, all.toList(), loading = true, emptyError = null)
             }
+            publishStreams(
+                videoId,
+                all.toList(),
+                loading = false,
+                emptyError = if (all.isEmpty()) {
+                    "No addon offered a playable stream for this title."
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    /**
+     * Writes the list to the page unless the viewer already moved to another
+     * episode: a late answer must not replace a newer one.
+     */
+    private fun publishStreams(
+        videoId: String,
+        items: List<StreamItem>,
+        loading: Boolean,
+        emptyError: String?,
+    ) {
+        _state.update { current ->
+            val details = current.details ?: return@update current
+            if (details.type == "series" && details.selectedVideo?.id != videoId) {
+                return@update current
+            }
+            current.copy(
+                details = details.copy(
+                    streamsLoading = loading,
+                    streams = items,
+                    streamError = emptyError,
+                ),
+            )
         }
     }
 
@@ -704,25 +744,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Runs the enabled plugin providers for the open title. */
-    private suspend fun pluginStreams(type: String, details: DetailsState): List<StreamItem> {
-        val meta = details.meta ?: return emptyList()
-        if (pluginRuntime.config().providers.none { it.enabled }) return emptyList()
-        val tmdbId = resolveTmdbId(meta, type) ?: return emptyList()
-        val mediaType = if (type == "series") "tv" else "movie"
-        val season = details.selectedVideo?.season ?: details.season
-        val episode = details.selectedVideo?.episode
-        val streams = pluginRuntime.streams(
-            ProviderRequest(
-                tmdbId = tmdbId,
-                mediaType = mediaType,
-                season = season,
-                episode = episode,
-            ),
-        )
-        return streams.mapNotNull { it.toItem() }
-    }
-
     /** Finds the TMDB id plugins expect, from the title metadata. */
     private suspend fun resolveTmdbId(meta: Meta, type: String): String? {
         val raw = meta.id.trim()
@@ -777,6 +798,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sizeBytes = traits.sizeBytes,
             seeds = seeders,
             torrent = if (link == null) magnet else null,
+            format = format,
+            external = external,
         )
     }
 
@@ -792,52 +815,108 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Every playable stream of a title, in the order the settings ask for. */
-    private suspend fun streamsFor(type: String, videoId: String): List<StreamItem> {
+    /**
+     * Every playable stream of a title, in the order the settings ask for.
+     *
+     * Add-ons and plugin providers answer from the network at the same time.
+     * Each one is reported through [onBatch] as soon as it lands, in the order
+     * they arrive, so the page never waits for the slowest source.
+     */
+    private suspend fun streamsFor(
+        type: String,
+        videoId: String,
+        onBatch: (List<StreamItem>) -> Unit,
+    ): List<StreamItem> {
+        val settings = _state.value.settings
+        // The page ranks by the viewer's mode itself; the order built here only
+        // has to match the one the original ordering would have shown.
+        val order = StreamOrder(
+            settings.preferHighestQuality &&
+                RankingMode.of(settings.streamRanking) == RankingMode.Original,
+        )
         val addons = _state.value.enabledAddons.filter { it.manifest.serves("stream", type) }
         val details = _state.value.details
-        // Addons and plugin providers both answer from the network, so they run
-        // together and the list keeps the addon order first.
-        val items = coroutineScope {
-            val addonJob = async {
-                val responses = addons
-                    .map { descriptor ->
-                        async {
-                            countPending(1)
-                            val list = runCatching {
-                                addonClient.streams(descriptor, type, videoId)
-                            }.getOrDefault(emptyList())
-                            countPending(-1)
-                            descriptor.manifest.name to list
-                        }
-                    }
-                    .awaitAll()
-                responses.flatMap { (addon, list) ->
-                    list.mapNotNull { stream -> stream.toItem(addon) }
+        coroutineScope {
+            val addonJobs = addons.map { descriptor ->
+                launch {
+                    countPending(1)
+                    val list = runCatching {
+                        addonClient.streams(descriptor, type, videoId)
+                    }.getOrDefault(emptyList())
+                    countPending(-1)
+                    order.add(list.mapNotNull { stream -> stream.toItem(descriptor.manifest.name) })
+                        ?.let(onBatch)
                 }
             }
-            val pluginJob = async {
+            val pluginJob = launch {
                 countPending(1)
-                val list = details?.let { state -> pluginStreams(type, state) }.orEmpty()
+                val meta = details?.meta
+                val tmdbId = meta?.let { resolveTmdbId(it, type) }
+                if (tmdbId != null && pluginRuntime.config().providers.any { it.enabled }) {
+                    val mediaType = if (type == "series") "tv" else "movie"
+                    val season = details.selectedVideo?.season ?: details?.season
+                    val episode = details.selectedVideo?.episode
+                    pluginRuntime.streamBatches(
+                        ProviderRequest(
+                            tmdbId = tmdbId,
+                            mediaType = mediaType,
+                            season = season,
+                            episode = episode,
+                        ),
+                    ) { streams ->
+                        // the provider wave runs on the IO dispatcher; the list
+                        // and the state it feeds belong to the main thread.
+                        withContext(Dispatchers.Main.immediate) {
+                            order.add(streams.mapNotNull { it.toItem() })?.let(onBatch)
+                        }
+                    }
+                }
                 countPending(-1)
-                list
             }
-            addonJob.await() + pluginJob.await()
+            addonJobs.forEach { it.join() }
+            pluginJob.join()
         }
-        val settings = _state.value.settings
-        // Original keeps the addons' order, unless the viewer asked for the
-        // highest quality first; every other mode ranks the page itself.
-        return if (
-            settings.preferHighestQuality &&
-            RankingMode.of(settings.streamRanking) == RankingMode.Original
-        ) {
-            items.sortedWith(compareByDescending<StreamItem> { it.qualityRank }.thenByDescending { it.seeds ?: 0 })
+        return order.snapshot()
+    }
+
+    /**
+     * Keeps the source list stable while it fills: a batch is only published
+     * when it changes what the viewer would see.
+     */
+    private class StreamOrder(private val highestFirst: Boolean) {
+        private val seen = HashSet<String>()
+        private val items = mutableListOf<StreamItem>()
+
+        @Synchronized
+        fun add(batch: List<StreamItem>): List<StreamItem>? {
+            val fresh = batch.filter { item ->
+                seen.add(item.url.ifEmpty { item.torrent ?: (item.addon + "|" + item.name) })
+            }
+            if (fresh.isEmpty()) return null
+            items += fresh
+            return snapshot()
+        }
+
+        @Synchronized
+        fun snapshot(): List<StreamItem> = if (highestFirst) {
+            items.sortedWith(
+                compareByDescending<StreamItem> { it.qualityRank }.thenByDescending { it.seeds ?: 0 },
+            )
         } else {
-            items
+            items.toList()
         }
     }
 
     fun play(item: StreamItem) {
+        if (item.external) {
+            // A provider handed us a watch page, not a media URL. Never bounce
+            // the viewer into a browser (ads, popups, another app); the plugin
+            // must resolve the page to HLS itself.
+            _state.update {
+                it.copy(message = "This source is a web page, not a direct video. Update the provider to play it in SENZO.")
+            }
+            return
+        }
         val details = _state.value.details ?: return
         val meta = details.meta ?: return
         startPlayback(meta, details.selectedVideo, item)
@@ -997,6 +1076,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     startPositionMs = start,
                     progress = entry,
                     hasNext = next != null,
+                    format = item.format,
                 ),
             )
         }
@@ -1047,7 +1127,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(message = "Loading the next episode…") }
             val mode = RankingMode.of(_state.value.settings.streamRanking)
-            val item = rankStreams(streamsFor(meta.type, next.id), mode, false)
+            val item = rankStreams(streamsFor(meta.type, next.id) {}, mode, false)
                 .firstOrNull()
                 ?.item
             if (item == null) {

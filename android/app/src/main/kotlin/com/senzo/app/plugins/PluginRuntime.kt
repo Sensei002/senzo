@@ -2,9 +2,10 @@ package com.senzo.app.plugins
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -37,6 +38,8 @@ data class PluginRepository(
     val name: String = "",
     val version: String = "",
     val addedAt: Long = 0,
+    /** The repository SENZO ships with: it stays installed and cannot be removed. */
+    val builtIn: Boolean = false,
 )
 
 /** One provider a repository declared. */
@@ -90,7 +93,9 @@ class PluginStore(context: Context) {
         val raw = prefs.getString(KEY, null) ?: return defaultConfig()
         val config = runCatching { json.decodeFromString<PluginConfig>(raw) }.getOrNull()
             ?: return defaultConfig()
-        return config
+        val repaired = repairStockRepository(config)
+        if (repaired != config) save(repaired)
+        return repaired
     }
 
     fun save(config: PluginConfig) {
@@ -100,11 +105,7 @@ class PluginStore(context: Context) {
     private fun defaultConfig(): PluginConfig {
         val config = PluginConfig(
             repositories = listOf(
-                PluginRepository(
-                    url = DEFAULT_MANIFEST_URL,
-                    name = "All-in-One Nuvio",
-                    addedAt = System.currentTimeMillis(),
-                ),
+                PluginRepository(DEFAULT_MANIFEST_URL, STOCK_REPOSITORY_NAME, builtIn = true),
             ),
         )
         save(config)
@@ -113,9 +114,51 @@ class PluginStore(context: Context) {
 
     private companion object {
         const val KEY = "config"
-        const val DEFAULT_MANIFEST_URL =
-            "https://raw.githubusercontent.com/D3adlyRocket/All-in-One-Nuvio/refs/heads/main/manifest.json"
     }
+}
+
+/** The repository every install ships with, and the one it used to ship with. */
+const val DEFAULT_MANIFEST_URL =
+    "https://raw.githubusercontent.com/Sensei002/senzo-plugin/refs/heads/main/manifest.json"
+const val RETIRED_MANIFEST_URL =
+    "https://raw.githubusercontent.com/D3adlyRocket/All-in-One-Nuvio/refs/heads/main/manifest.json"
+const val STOCK_REPOSITORY_NAME = "Senzo Plugin"
+
+/**
+ * Brings a saved configuration up to what this build ships with: the stock
+ * repository is always present, and the repository SENZO used to preselect is
+ * removed together with every provider it contributed.
+ */
+fun repairStockRepository(config: PluginConfig): PluginConfig {
+    val repositories = config.repositories.filter {
+        it.url != RETIRED_MANIFEST_URL && it.url.isNotBlank()
+    }
+    val providers = config.providers.filter { it.repository != RETIRED_MANIFEST_URL }
+    val hasStock = repositories.any { it.url == DEFAULT_MANIFEST_URL }
+    // A viewer who pasted the same repository under another URL form keeps
+    // that entry; adding the canonical URL next to it would list every source
+    // twice.
+    val renamed = repositories.any {
+        it.url != DEFAULT_MANIFEST_URL && it.name.trim().equals(STOCK_REPOSITORY_NAME, ignoreCase = true)
+    }
+    val withStock = if (hasStock || renamed) {
+        repositories.map {
+            if (it.url == DEFAULT_MANIFEST_URL || it.name.trim().equals(STOCK_REPOSITORY_NAME, ignoreCase = true)) {
+                it.copy(name = STOCK_REPOSITORY_NAME, builtIn = true)
+            } else {
+                it
+            }
+        }
+    } else {
+        val stock = PluginRepository(
+            url = DEFAULT_MANIFEST_URL,
+            name = STOCK_REPOSITORY_NAME,
+            addedAt = System.currentTimeMillis(),
+            builtIn = true,
+        )
+        (repositories + stock).sortedBy { it.name.lowercase(Locale.US) }
+    }
+    return config.copy(repositories = withStock, providers = providers)
 }
 
 /** Loads repository manifests and provider scripts over HTTPS. */
@@ -316,6 +359,8 @@ class PluginRuntime(private val context: Context) {
     private val client = PluginRepositoryClient()
     private val scripts = java.util.Collections.synchronizedMap(mutableMapOf<String, String>())
 
+    // Written from the UI thread and read from provider workers.
+    @Volatile
     private var cached: PluginConfig = store.load()
 
     fun config(): PluginConfig = cached
@@ -350,7 +395,10 @@ class PluginRuntime(private val context: Context) {
                         version = scraper.version,
                         sourceUrl = source,
                         types = scraper.types,
-                        enabled = old?.enabled ?: false,
+                        // A new source follows the manifest's own switch, so
+                        // the stock repository arrives ready to search; a source
+                        // the viewer already turned off stays off.
+                        enabled = old?.enabled ?: scraper.enabled,
                         hasSettings = scraper.hasSettings,
                         settings = old?.settings ?: "{}",
                         logo = scraper.logo,
@@ -358,11 +406,15 @@ class PluginRuntime(private val context: Context) {
                 }
                 .distinctBy { it.key }
                 .sortedBy { it.name.lowercase(Locale.US) }
+            val listed = current.repositories.firstOrNull { it.url == manifestUrl }
             val repository = PluginRepository(
                 url = manifestUrl,
-                name = content.name.ifBlank { current.repositories.firstOrNull { it.url == manifestUrl }?.name.orEmpty().ifBlank { manifestUrl } },
+                name = content.name.ifBlank { listed?.name.orEmpty().ifBlank { manifestUrl } },
                 version = content.version,
-                addedAt = System.currentTimeMillis(),
+                // A refresh keeps when it was added and the built-in mark; only
+                // the first install stamps the time.
+                addedAt = listed?.addedAt ?: System.currentTimeMillis(),
+                builtIn = manifestUrl == DEFAULT_MANIFEST_URL || listed?.builtIn == true,
             )
             val repositories = current.repositories.filterNot { it.url == manifestUrl } + repository
             replace(
@@ -376,6 +428,9 @@ class PluginRuntime(private val context: Context) {
     }
 
     fun removeRepository(url: String) {
+        // The stock repository ships with the app; its own switch and the
+        // per-source toggles are the way to turn it off.
+        if (url == DEFAULT_MANIFEST_URL) return
         val current = cached
         replace(
             current.copy(
@@ -419,16 +474,42 @@ class PluginRuntime(private val context: Context) {
     }
 
     /** Runs every enabled provider for [request] and collects their streams. */
-    suspend fun streams(request: ProviderRequest): List<PluginStream> = withContext(Dispatchers.IO) {
+    suspend fun streams(request: ProviderRequest): List<PluginStream> {
+        val collected = mutableListOf<PluginStream>()
+        streamBatches(request) { collected += it }
+        return collected.toList()
+    }
+
+    /**
+     * Runs every enabled provider and reports each one as soon as it answers.
+     *
+     * [onProvider] receives one batch per provider in completion order, so the
+     * source list can be drawn while the slowest provider is still working
+     * instead of after it.
+     */
+    suspend fun streamBatches(
+        request: ProviderRequest,
+        onProvider: suspend (List<PluginStream>) -> Unit,
+    ) = withContext(Dispatchers.IO) {
         val active = cached.providers.filter { provider ->
             provider.enabled && provider.sourceUrl.isNotEmpty() && request.mediaType in provider.types
         }
-        active.chunked(CONCURRENCY).flatMap { chunk ->
+        active.chunked(CONCURRENCY).forEach { chunk ->
             coroutineScope {
-                chunk.map { provider ->
-                    async(Dispatchers.IO) { runProvider(provider, request) }
-                }.awaitAll()
-            }.flatten()
+                // One channel per wave: a provider that answers early is reported
+                // straight away instead of queueing behind the slowest one in the
+                // chunk, which is what made the list appear all at once.
+                val answers = Channel<List<PluginStream>>(chunk.size)
+                chunk.forEach { provider ->
+                    launch(Dispatchers.IO) {
+                        answers.send(runProvider(provider, request))
+                    }
+                }
+                repeat(chunk.size) {
+                    val streams = answers.receive()
+                    if (streams.isNotEmpty()) onProvider(streams)
+                }
+            }
         }
     }
 
@@ -438,15 +519,25 @@ class PluginRuntime(private val context: Context) {
                 if (scripts.size > MAX_CACHED_SCRIPTS) scripts.clear()
                 scripts[provider.sourceUrl] = text
             }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
         } catch (error: Throwable) {
             return emptyList()
         }
-        val outcome = engine.execute(provider, script, request)
+        // One broken provider must not take the whole wave down with it.
+        val outcome = try {
+            engine.execute(provider, script, request)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            return emptyList()
+        }
         return outcome.streams.map { stream -> stream.copy(provider = provider.name) }
     }
 
     private companion object {
-        const val CONCURRENCY = 4
+        /** Providers run in waves of this size; each wave reports as it lands. */
+        const val CONCURRENCY = 32
         const val MAX_CACHED_SCRIPTS = 32
     }
 }

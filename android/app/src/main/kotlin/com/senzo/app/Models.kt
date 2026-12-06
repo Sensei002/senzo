@@ -241,6 +241,10 @@ data class StreamItem(
     val seeds: Int? = null,
     /** Set when the stream is a torrent the local engine has to fetch. */
     val torrent: String? = null,
+    /** Provider-declared media format, for example `hls` for a signed playlist URL. */
+    val format: String? = null,
+    /** The provider returned a watch page instead of a media file. */
+    val external: Boolean = false,
 ) {
     val qualityRank: Int
         get() = when (quality) {
@@ -253,6 +257,7 @@ data class StreamItem(
 
     val badge: String
         get() = when {
+            external -> "WEB"
             torrent != null -> quality ?: "P2P"
             quality != null -> quality
             else -> "HTTP"
@@ -281,6 +286,8 @@ data class Playback(
     val failure: String? = null,
     val torrent: String? = null,
     val stats: String? = null,
+    /** Declared media format; a signed playlist URL has no file extension. */
+    val format: String? = null,
 )
 
 /** One row of the board: a catalogue served by an installed addon. */

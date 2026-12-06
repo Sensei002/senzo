@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
@@ -95,6 +96,7 @@ import androidx.media3.ui.PlayerView
 import com.senzo.app.Playback
 import com.senzo.app.PlayerEngine
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
@@ -188,7 +190,13 @@ private fun ExoPlayerScreen(
             val headers = playback.headers.filterValues { it.isNotBlank() }
             val dataSource = OkHttpDataSource.Factory(playbackClient)
                 .setDefaultRequestProperties(headers)
-                .setUserAgent("SENZO Android")
+            // NovaHD pins signed tokens to the visitor user agent. Only add the
+            // app's own agent for addons that did not supply one.
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                dataSource.setUserAgent("SENZO Android")
+            }
+            val mediaItem = MediaItem.Builder().setUri(url)
+            mediaMimeType(playback.format, url)?.let(mediaItem::setMimeType)
             ExoPlayer.Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
                 .setRenderersFactory(SenzoRenderersFactory(context))
@@ -203,7 +211,7 @@ private fun ExoPlayerScreen(
                             .build(),
                         true,
                     )
-                    setMediaItem(MediaItem.fromUri(url))
+                    setMediaItem(mediaItem.build())
                     playWhenReady = true
                     prepare()
                 }
@@ -488,13 +496,21 @@ private enum class PlayerSheet { Speed, Audio, Subtitles, Info }
 /**
  * The buffer the desktop app gives a stream, sized for a phone: enough ahead of
  * a torrent to survive a slow peer, small enough for a few hundred MB of RAM.
+ *
+ * The start threshold is a duration, not a size, so a high-bitrate source has
+ * to download several times the data of a small one before the first frame.
+ * That is what made a 4K HEVC source feel slower to open than the H.264 file of
+ * the same film: 1.5 s of a 25 Mbps stream is ~4.7 MB, 1.5 s of a 5 Mbps stream
+ * is under 1 MB. 1.5 s still leaves playback starting against a comfortable
+ * cushion, and a source that cannot sustain it is covered by the after-rebuffer
+ * threshold below.
  */
 @OptIn(UnstableApi::class)
 private fun senzoLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
     .setBufferDurationsMs(
         15_000,
         60_000,
-        2_500,
+        1_500,
         4_000,
     )
     .setTargetBufferBytes(64 * 1024 * 1024)
@@ -800,6 +816,22 @@ internal fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
         if (selected) {
             Text("Selected", style = MaterialTheme.typography.labelSmall, color = Accent)
         }
+    }
+}
+
+/** A signed playlist URL has no extension, so use the provider's declared format. */
+@OptIn(UnstableApi::class)
+private fun mediaMimeType(format: String?, url: String): String? {
+    when (format?.trim()?.lowercase(Locale.US)) {
+        "hls", "m3u8", "application/vnd.apple.mpegurl", "application/x-mpegurl" ->
+            return MimeTypes.APPLICATION_M3U8
+        "dash", "mpd", "application/dash+xml" -> return MimeTypes.APPLICATION_MPD
+    }
+    val path = url.substringBefore('?').lowercase(Locale.US)
+    return when {
+        path.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
+        path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+        else -> null
     }
 }
 

@@ -236,8 +236,18 @@ private fun RepositoryCard(
                 IconButton(onClick = { actions.refreshRepository(repository.url) }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = TextMuted)
                 }
-                IconButton(onClick = { confirmRemove = true }) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = TextDim)
+                if (repository.builtIn) {
+                    // The stock repository ships with the app; the source
+                    // switches below are how it gets turned off.
+                    Text(
+                        text = "Built in",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextDim,
+                    )
+                } else {
+                    IconButton(onClick = { confirmRemove = true }) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = TextDim)
+                    }
                 }
             }
         }
@@ -387,7 +397,7 @@ private fun AddRepositoryDialog(
         text = {
             Column {
                 Text(
-                    text = "Paste the manifest URL of a Nuvio plugin repository. The all-in-one manifest is preinstalled, so this is for repositories you find yourself.",
+                    text = "Paste the manifest URL of a Nuvio plugin repository. SENZO's own source repository is built in, so this is for repositories you find yourself.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
