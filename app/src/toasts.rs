@@ -131,7 +131,10 @@ impl ToastCenter {
             title: draft.title,
             message: draft.message,
             kind: draft.kind.into(),
-            duration: draft.duration,
+            // Slint exposes a struct field of type `duration` as i64
+            // milliseconds to Rust, even though Slint itself reads it as a
+            // duration (toast.slint binds it straight to Timer.interval).
+            duration: draft.duration.as_millis() as i64,
             action_label: draft.action_label.into(),
         };
         state.entries.push(item.clone());
