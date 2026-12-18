@@ -1,0 +1,196 @@
+import { Theme } from "../theme.slint";
+import { ToastItem } from "types.slint";
+import { ButtonSurface } from "button.slint";
+
+// One toast pill. Owns its enter and leave lifecycle: it slides up and fades
+// in on mount, counts down its own duration, and keeps itself mounted while
+// it slides back down before telling the host to drop it from the queue.
+export component ToastPill inherits Rectangle {
+    in property <ToastItem> item;
+    in property <length> unit: Theme.root-font-size;
+    callback dismissed(string);
+    callback action(string);
+
+    property <bool> entered: false;
+    property <bool> leaving: false;
+
+    height: 3.4 * root.unit;
+    background: transparent;
+
+    public function leave() {
+        if (!root.leaving) {
+            root.leaving = true;
+            leave-timer.start();
+        }
+    }
+
+    init => { enter-timer.start(); }
+
+    enter-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.entered = true;
+        }
+    }
+
+    // Rust always sends a positive duration; the timer stops itself as soon as
+    // leave() flips `leaving`.
+    dismiss-timer := Timer {
+        interval: root.item.duration;
+        running: root.entered && !root.leaving;
+        triggered => { root.leave(); }
+    }
+
+    leave-timer := Timer {
+        interval: 170ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.dismissed(root.item.id);
+        }
+    }
+
+    body := Rectangle {
+        x: 0px;
+        y: root.leaving ? 1.0 * root.unit : (root.entered ? 0px : 1.4 * root.unit);
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.radius-sheet;
+        background: Theme.surface-raised;
+        border-width: 1px;
+        border-color: Theme.surface-stroke;
+        drop-shadow-blur: 1.4 * root.unit;
+        drop-shadow-offset-y: 0.5 * root.unit;
+        drop-shadow-color: Theme.elevation-shadow;
+        opacity: root.entered && !root.leaving ? 1.0 : 0.0;
+
+        animate y {
+            duration: root.leaving ? 160ms : 260ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+            enabled: Theme.motion-enabled;
+        }
+        animate opacity {
+            duration: root.leaving ? 140ms : 220ms;
+            easing: ease-out;
+            enabled: Theme.motion-enabled;
+        }
+
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            padding-left: 1.15 * root.unit;
+            padding-right: 0.6 * root.unit;
+            spacing: 0.85 * root.unit;
+            alignment: start;
+
+            // Status dot: the only colour cue, paired with the text title so
+            // meaning never rests on colour alone.
+            Rectangle {
+                width: 0.55 * root.unit;
+                height: 0.55 * root.unit;
+                border-radius: self.width / 2;
+                background: root.item.kind == "error" ? Theme.danger
+                    : (root.item.kind == "success" ? Theme.success : Theme.accent);
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 0.05 * root.unit;
+
+                Text {
+                    text: root.item.title;
+                    color: Theme.primary-foreground;
+                    font-size: 0.92 * root.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if (root.item.message != "") : Text {
+                    text: root.item.message;
+                    color: Theme.text-secondary;
+                    font-size: 0.82 * root.unit;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if (root.item.action-label != "") : ButtonSurface {
+                width: action-label.preferred-width + 1.9 * root.unit;
+                height: 2.3 * root.unit;
+                border-radius: self.height / 2;
+                background: Theme.primary-accent.with-alpha(0.18);
+                accessible-name: root.item.action-label;
+                clicked => {
+                    root.action(root.item.id);
+                    root.leave();
+                }
+
+                action-label := Text {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    text: root.item.action-label;
+                    color: Theme.primary-foreground;
+                    font-size: 0.85 * root.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+
+            ButtonSurface {
+                width: 2.2 * root.unit;
+                height: 2.2 * root.unit;
+                border-radius: self.width / 2;
+                accessible-name: @tr("Dismiss");
+                clicked => { root.leave(); }
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 1.05 * root.unit;
+                    height: 1.05 * root.unit;
+                    source: @image-url("../assets/images/icons/close.svg");
+                    colorize: Theme.primary-foreground;
+                    opacity: 0.6;
+                    image-fit: contain;
+                }
+            }
+        }
+    }
+}
+
+// Bottom-centre toast queue. Pills stack upward and the newest sits closest to
+// the bottom edge. The host owns the list; a pill asks to be dropped through
+// `dismissed` only after its exit animation has finished.
+export component ToastStack inherits Rectangle {
+    in property <[ToastItem]> toasts: [];
+    in property <length> unit: Theme.root-font-size;
+    callback dismissed(string);
+    callback action(string);
+
+    background: transparent;
+
+    property <length> toast-height: 3.4 * root.unit;
+    property <length> gap: 0.5 * root.unit;
+
+    VerticalLayout {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 1.8 * root.unit;
+        width: min(30 * root.unit, parent.width - 3 * root.unit);
+        height: max(0px, root.toasts.length * root.toast-height
+            + max(0, root.toasts.length - 1) * root.gap);
+        spacing: root.gap;
+        alignment: end;
+
+        for toast[index] in root.toasts : ToastPill {
+            width: parent.width;
+            unit: root.unit;
+            item: toast;
+            dismissed(id) => { root.dismissed(id); }
+            action(id) => { root.action(id); }
+        }
+    }
+}

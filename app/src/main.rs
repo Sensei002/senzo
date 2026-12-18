@@ -77,6 +77,7 @@ mod single_instance;
 mod taskbar_media;
 mod theme_studio;
 mod thumbnail_preview;
+mod toasts;
 mod torrent_cache_cleanup;
 mod torrent_file;
 mod tray;
@@ -88,6 +89,7 @@ mod window_style;
 // Modular sub-files
 mod app_model;
 mod callbacks;
+mod commands;
 mod discord;
 mod event_loop;
 mod logger;
@@ -1748,6 +1750,9 @@ async fn load_profile_customization(ui: &MainWindow, profile: &profiles::Profile
     }
 }
 
+// Retained for profile-scoped customization loading that is not wired into
+// the startup path yet.
+#[allow(dead_code)]
 async fn load_profile_customization_weak(
     ui_weak: slint::Weak<MainWindow>,
     profile: &profiles::ProfileId,

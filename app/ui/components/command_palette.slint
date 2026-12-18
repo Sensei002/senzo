@@ -1,0 +1,282 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { ButtonSurface } from "button.slint";
+import { StremioTextInput } from "text_input.slint";
+
+export struct CommandItem {
+    id: string,
+    label: string,
+    hint: string,
+    category: string,
+    // Icon key resolved to a bundled SVG inside the row delegate; Rust cannot
+    // hand Slint image resources directly.
+    icon: string,
+}
+
+// Quick launcher (Ctrl+K). The host owns the filtered item list; the palette
+// owns query editing, keyboard selection and the enter/escape contract.
+export component CommandPalette inherits Rectangle {
+    in property <length> unit: Theme.root-font-size;
+    in property <[CommandItem]> items: [];
+    in-out property <string> query: "";
+    in-out property <int> selected-index: 0;
+    callback query-changed(string);
+    callback selected(string);
+    callback closed;
+
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    // Clicking the dimmed backdrop dismisses the palette.
+    scrim := TouchArea {
+        clicked => { root.closed(); }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(3 * root.unit, (parent.height - self.height) / 2 - 4 * root.unit);
+        width: min(40 * root.unit, parent.width - 6 * root.unit);
+        height: header.height + list.height + 1.2 * root.unit;
+        border-radius: Theme.radius-sheet;
+        background: Theme.surface-raised;
+        border-width: 1px;
+        border-color: Theme.surface-stroke;
+        drop-shadow-blur: 2.2 * root.unit;
+        drop-shadow-offset-y: 0.8 * root.unit;
+        drop-shadow-color: Theme.elevation-shadow;
+
+        // Swallows clicks inside the panel so they never reach the scrim.
+        TouchArea { }
+
+        animate opacity, y {
+            duration: 160ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+            enabled: Theme.motion-enabled;
+        }
+
+        focus-scope := FocusScope {
+            width: parent.width;
+            height: parent.height;
+
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.closed();
+                    return accept;
+                }
+                if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                    if (root.items.length > 0) {
+                        let delta = event.text == Key.DownArrow ? 1 : -1;
+                        root.selected-index = Math.mod(
+                            root.selected-index + delta + root.items.length,
+                            root.items.length
+                        );
+                    }
+                    return accept;
+                }
+                reject
+            }
+
+            header := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 4.4 * root.unit;
+                background: transparent;
+
+                Image {
+                    x: 1.3 * root.unit;
+                    y: (parent.height - self.height) / 2;
+                    width: 1.5 * root.unit;
+                    height: 1.5 * root.unit;
+                    source: @image-url("../assets/images/icons/command.svg");
+                    colorize: Theme.text-secondary;
+                    opacity: 0.85;
+                    image-fit: contain;
+                }
+
+                input := StremioTextInput {
+                    x: 3.5 * root.unit;
+                    y: 0px;
+                    width: parent.width - 8.5 * root.unit;
+                    height: parent.height;
+                    text <=> root.query;
+                    placeholder-text: @tr("Type a page or action…");
+                    font-size: 1.1 * root.unit;
+                    font-weight: 500;
+                    edited => { root.query-changed(root.query); }
+                    accepted => {
+                        if (root.items.length > 0) {
+                            root.selected(root.items[min(max(root.selected-index, 0), root.items.length - 1)].id);
+                        }
+                    }
+                }
+
+                // Key cap hint: the palette is keyboard-first, so it says so.
+                Rectangle {
+                    x: parent.width - 4.1 * root.unit;
+                    y: (parent.height - self.height) / 2;
+                    width: 2.9 * root.unit;
+                    height: 1.7 * root.unit;
+                    border-radius: Theme.radius-control / 2;
+                    background: Theme.overlay-color;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "ESC";
+                        color: Theme.text-muted;
+                        font-size: 0.62 * root.unit;
+                        font-weight: 700;
+                        letter-spacing: 0.05 * root.unit;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.divider;
+                }
+            }
+
+            list := ListView {
+                x: 0.6 * root.unit;
+                y: header.height + 0.6 * root.unit;
+                width: parent.width - 1.2 * root.unit;
+                height: max(0px, min(root.items.length, 10) * 3.0 * root.unit);
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                for item[index] in root.items : command-row := Rectangle {
+                    height: 3.0 * root.unit;
+                    border-radius: Theme.border-radius;
+                    background: index == root.selected-index
+                        ? Theme.primary-accent.with-alpha(0.16)
+                        : (row-button.has-hover ? Theme.overlay-color : transparent);
+
+                    animate background { duration: 90ms; enabled: Theme.motion-enabled; }
+
+                    row-button := ButtonSurface {
+                        width: parent.width;
+                        height: parent.height;
+                        border-radius: parent.border-radius;
+                        accessible-name: item.label;
+                        focus-on-tab-navigation: false;
+                        clicked => {
+                            root.selected-index = index;
+                            root.selected(item.id);
+                        }
+                    }
+
+                    Image {
+                        x: 1.0 * root.unit;
+                        y: (parent.height - self.height) / 2;
+                        width: 1.5 * root.unit;
+                        height: 1.5 * root.unit;
+                        source: item.icon == "board" ? @image-url("../assets/images/icons/home.svg")
+                            : (item.icon == "discover" ? @image-url("../assets/images/icons/discover.svg")
+                            : (item.icon == "library" ? @image-url("../assets/images/icons/library.svg")
+                            : (item.icon == "calendar" ? @image-url("../assets/images/icons/calendar.svg")
+                            : (item.icon == "addons" ? @image-url("../assets/images/icons/addons.svg")
+                            : (item.icon == "plugins" ? @image-url("../assets/images/icons/plugins.svg")
+                            : (item.icon == "downloads" ? @image-url("../assets/images/icons/download.svg")
+                            : (item.icon == "settings" ? @image-url("../assets/images/icons/settings.svg")
+                            : (item.icon == "theme" ? @image-url("../assets/images/icons/palette.svg")
+                            : @image-url("../assets/images/icons/help.svg")))))))));
+                        colorize: index == root.selected-index ? Theme.primary-accent : Theme.text-secondary;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        x: 3.2 * root.unit;
+                        y: 0px;
+                        width: parent.width - 3.2 * root.unit - 11 * root.unit;
+                        height: parent.height;
+                        text: item.label;
+                        color: index == root.selected-index ? Theme.primary-foreground : Theme.text-secondary;
+                        font-size: 0.98 * root.unit;
+                        font-weight: index == root.selected-index ? 600 : 500;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        x: parent.width - 9.2 * root.unit;
+                        y: 0px;
+                        width: 5.6 * root.unit;
+                        height: parent.height;
+                        text: item.category;
+                        color: Theme.text-muted;
+                        font-size: 0.8 * root.unit;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+
+                    if (item.hint != "") : Rectangle {
+                        x: parent.width - 3.2 * root.unit;
+                        y: (parent.height - self.height) / 2;
+                        width: 2.2 * root.unit;
+                        height: 1.7 * root.unit;
+                        border-radius: Theme.radius-control / 2;
+                        background: Theme.overlay-color;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: item.hint;
+                            color: Theme.text-secondary;
+                            font-size: 0.7 * root.unit;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            if (root.items.length == 0) : Text {
+                x: 1.4 * root.unit;
+                y: header.height + 1.2 * root.unit;
+                width: parent.width - 2.8 * root.unit;
+                height: 5.5 * root.unit;
+                text: @tr("No commands match") + " \"" + root.query + "\"";
+                color: Theme.text-muted;
+                font-size: 0.95 * root.unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    init => {
+        if (root.items.length > 0) {
+            root.selected-index = min(max(root.selected-index, 0), root.items.length - 1);
+        }
+        // Focus lands one tick after mount so the text editor is already laid
+        // out when focus() runs; typing works the moment the palette appears.
+        focus-timer.start();
+    }
+
+    focus-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            input.focus-input();
+        }
+    }
+
+    changed items => {
+        root.selected-index = 0;
+    }
+}

@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, IconData } from "../theme.slint";
+import { Theme, IconData, Morph } from "../theme.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { Video, VideoPlaceholder } from "../components/media_rows.slint";
@@ -277,10 +277,12 @@ component SourcesPage inherits Rectangle {
         }
 
         if (root.streams.length > 0 && !root.busy) : PillButton {
-            width: 9 * root.unit;
+            width: root.streams[0].quality != "" ? 12.5 * root.unit : 9 * root.unit;
             height: 3.2 * root.unit;
             unit: root.unit;
-            label: @tr("PLAY_BEST" => "Play best");
+            label: root.streams[0].quality != ""
+                ? @tr("PLAY_BEST" => "Play best") + " · " + root.streams[0].quality
+                : @tr("PLAY_BEST" => "Play best");
             primary: true;
             clicked => { root.play-best(); }
         }
@@ -648,19 +650,133 @@ export component DetailsPage inherits Rectangle {
     background: Theme.modal-background;
     clip: true;
 
-    if (root.background-image.width > 0) : Image {
+    // Poster-to-details handoff. A single continuous motion: the clicked
+    // poster starts at the card's window rect and, in one phase, expands to
+    // the full backdrop while dissolving into the real artwork underneath.
+    // The old two-phase version grew to an arbitrary box, waited, then faded
+    // — which read as "a thumbnail slides, then the page opens". Growing and
+    // fading together over the same window makes it one seamless crossfade.
+    // Deep links and debug previews never arm Morph, so they open directly.
+    private property <bool> flight-active: false;
+    private property <length> flight-x: 0px;
+    private property <length> flight-y: 0px;
+    private property <length> flight-w: 0px;
+    private property <length> flight-h: 0px;
+    private property <float> flight-opacity: 0.0;
+    private property <length> flight-radius: Theme.border-radius;
+
+    init => {
+        if (Morph.armed) {
+            Morph.armed = false;
+            root.flight-x = Morph.origin-x;
+            root.flight-y = Morph.origin-y;
+            root.flight-w = Morph.origin-w;
+            root.flight-h = Morph.origin-h;
+            root.flight-opacity = 1.0;
+            root.flight-radius = Theme.border-radius;
+            root.flight-active = true;
+            flight-start-timer.start();
+        }
+        backdrop-settle-timer.start();
+    }
+
+    // Render the ghost at the origin for one frame, then commit the target in
+    // a single step. The animate blocks below interpolate position and opacity
+    // over the same 320ms window, so growth and dissolve are one motion.
+    flight-start-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.flight-x = 0px;
+            root.flight-y = 0px;
+            root.flight-w = root.width;
+            root.flight-h = root.height;
+            root.flight-radius = 0px;
+            root.flight-opacity = 0.0;
+            flight-end-timer.start();
+        }
+    }
+
+    flight-end-timer := Timer {
+        interval: 340ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.flight-active = false;
+        }
+    }
+
+    // Cinematic hero backdrop: the artwork drifts in from a slight overscale,
+    // an accent ambient glow lifts the upper-left corner, and two scrims keep
+    // the copy readable without flattening the image to a uniform dim.
+    private property <bool> backdrop-settled: false;
+
+    backdrop-settle-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.backdrop-settled = true;
+        }
+    }
+
+    if (root.background-image.width > 0) : Rectangle {
         width: parent.width;
         height: parent.height;
-        source: root.background-image;
-        image-fit: cover;
-        horizontal-alignment: right;
-        opacity: 0.3;
+        clip: true;
+        background: transparent;
+
+        Image {
+            width: parent.width + 6 * root.unit;
+            height: parent.height + 6 * root.unit;
+            x: -3 * root.unit;
+            y: -3 * root.unit;
+            source: root.background-image;
+            image-fit: cover;
+            horizontal-alignment: right;
+            opacity: 0.46;
+
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: root.backdrop-settled ? 100% : 105%;
+
+            animate transform-scale {
+                duration: 700ms;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+                enabled: Theme.motion-enabled;
+            }
+        }
+    }
+
+    // Ambient glow: a wide, soft accent wash behind the title column. It
+    // fades out well before the right edge so the artwork keeps its contrast.
+    Rectangle {
+        x: -10 * root.unit;
+        y: -12 * root.unit;
+        width: 78%;
+        height: 88%;
+        background: @radial-gradient(circle, Theme.primary-accent.with-alpha(0.32) 0%, transparent 68%);
+        opacity: root.backdrop-settled ? 1.0 : 0.0;
+
+        animate opacity {
+            duration: 520ms;
+            easing: ease-out;
+            enabled: Theme.motion-enabled;
+        }
+    }
+
+    // Left scrim for the copy column and bottom scrim so the hero dissolves
+    // into the page instead of ending on a hard edge.
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(90deg, Theme.background 0%, Theme.background.with-alpha(0.82) 36%, transparent 82%);
     }
 
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: Theme.background.with-alpha(0.18);
+        background: @linear-gradient(0deg, Theme.background 0%, transparent 46%);
     }
 
     // Navigation must remain available while metadata or streams are loading.
@@ -744,13 +860,35 @@ export component DetailsPage inherits Rectangle {
             directors: root.directors;
             show-trailer: root.has-trailer && root.trailer-selection-id != "";
             show-play: true;
+            play-label: root.streams.length > 0
+                ? @tr("PLAY" => "Play") + (root.streams[0].quality != "" ? " · " + root.streams[0].quality : "")
+                : @tr("PLAY" => "Play");
+            show-sources-button: true;
             show-library-actions: true;
             in-library: root.is-in-library;
             watched: root.is-watched;
             show-ratings: true;
             show-share: true;
             trailer-requested => { root.play-trailer(root.trailer-selection-id); }
+            // Play just works: the primary button starts the best-ranked source
+            // immediately once streams are ready. The chevron beside it opens
+            // the full source sheet for anyone who wants to pick manually.
             play-requested => {
+                if (root.is-series && root.episodes.length > 0
+                    && (root.active-episode-idx < 0 || root.active-episode-idx >= root.episodes.length)) {
+                    root.active-episode-idx = 0;
+                    root.episode-changed(
+                        root.active-episode-idx,
+                        root.episodes[root.active-episode-idx].id,
+                    );
+                    root.sources-page-open = true;
+                } else if (root.streams.length > 0 && root.streams[0].id != "") {
+                    root.play-stream(root.streams[0].id);
+                } else {
+                    root.sources-page-open = true;
+                }
+            }
+            sources-requested => {
                 if (root.is-series && root.episodes.length > 0) {
                     if (root.active-episode-idx < 0 || root.active-episode-idx >= root.episodes.length) {
                         root.active-episode-idx = 0;
@@ -1017,6 +1155,45 @@ export component DetailsPage inherits Rectangle {
                     image-fit: cover;
                 }
             }
+        }
+    }
+
+    // The flying poster ghost. It ends exactly where the backdrop scrim takes
+    // over, so the eye reads one continuous zoom from shelf to title page.
+    if (root.flight-active) : Rectangle {
+        x: root.flight-x;
+        y: root.flight-y;
+        width: root.flight-w;
+        height: root.flight-h;
+        border-radius: root.flight-radius;
+        background: Theme.card-background;
+        clip: true;
+        opacity: root.flight-opacity;
+        z: 450;
+
+        if (root.poster.width > 0) : Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.poster;
+            image-fit: cover;
+        }
+
+        animate x, y, width, height {
+            duration: 320ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+            enabled: Theme.motion-enabled;
+        }
+        animate border-radius {
+            duration: 320ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+            enabled: Theme.motion-enabled;
+        }
+        // Fade across the whole flight so the poster dissolves into the real
+        // backdrop exactly as it reaches full size — no visible handoff seam.
+        animate opacity {
+            duration: 320ms;
+            easing: ease-in;
+            enabled: Theme.motion-enabled;
         }
     }
 

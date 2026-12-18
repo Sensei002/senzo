@@ -52,8 +52,8 @@ component TinyButton inherits ButtonSurface {
         spacing: 0.35 * root.unit;
 
         if (root.busy) : Image {
-            width: 0.95 * root.unit;
-            height: 0.95 * root.unit;
+            width: 1.05 * root.unit;
+            height: 1.05 * root.unit;
             source: @image-url("../assets/images/icons/rotate.svg");
             colorize: root.danger ? Theme.background : Theme.primary-accent;
             image-fit: contain;
@@ -221,8 +221,8 @@ component PluginProviderRow inherits Rectangle {
 
             TinyButton {
                 unit: root.unit;
-                width: 4.2 * root.unit;
-                label: root.provider.testing ? "…" : "Test";
+                width: 5.8 * root.unit;
+                label: root.provider.testing ? "Testing…" : "Test";
                 busy: root.provider.testing;
                 enabled: !root.provider.testing;
                 clicked => { root.tested(root.provider.id); }
@@ -297,8 +297,8 @@ component RepositoryRow inherits Rectangle {
             }
             TinyButton {
                 unit: root.unit;
-                width: 4.6 * root.unit;
-                label: root.repository.refreshing ? "…" : "Refresh";
+                width: 5.8 * root.unit;
+                label: root.repository.refreshing ? "Refreshing…" : "Refresh";
                 busy: root.repository.refreshing;
                 enabled: !root.repository.refreshing;
                 clicked => { root.refreshed(root.repository.url); }
@@ -566,8 +566,11 @@ export component PluginsPage inherits Rectangle {
 
                     PillButton {
                         unit: root.unit;
-                        label: root.busy ? "Working…" : "Refresh";
+                        label: root.refreshing-all
+                            ? "Refreshing…"
+                            : (root.busy ? "Working…" : "Refresh");
                         primary: true;
+                        busy: root.refreshing-all;
                         enabled: !root.busy && root.repositories.length > 0;
                         clicked => { root.refresh-all(); }
                     }

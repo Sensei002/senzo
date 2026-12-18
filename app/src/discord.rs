@@ -28,6 +28,41 @@ fn fallback_image() -> &'static str {
     }
 }
 
+/// Discord's Rich Presence image proxy only renders external artwork whose URL
+/// looks like an image file. Poster CDNs such as metahub serve the same image
+/// from an extension-less path (`/poster/small/<id>/img`), which Discord drops
+/// and then shows the application icon in place of the poster. Appending the
+/// extension makes the URL resolve, and metahub answers with a JPEG instead of
+/// the WebP variant it negotiates for the bare path.
+fn discord_image_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let Ok(mut url) = url::Url::parse(trimmed) else {
+        return trimmed.to_owned();
+    };
+    if url.scheme() != "https" {
+        return trimmed.to_owned();
+    }
+    let path = url.path().to_ascii_lowercase();
+    const IMAGE_EXTENSIONS: [&str; 5] = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
+    if IMAGE_EXTENSIONS
+        .iter()
+        .any(|extension| path.ends_with(extension))
+    {
+        return url.to_string();
+    }
+    if url
+        .host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case("images.metahub.space"))
+    {
+        url.set_path(&format!("{}.jpg", url.path()));
+        return url.to_string();
+    }
+    url.to_string()
+}
+
 const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
@@ -227,14 +262,15 @@ impl DiscordWorker {
         if !activity_state.details.is_empty() {
             payload = payload.details(&activity_state.details);
         }
+        let artwork = activity_state
+            .large_image
+            .as_deref()
+            .map(discord_image_url)
+            .filter(|image| !image.is_empty())
+            .unwrap_or_else(|| fallback_image().to_owned());
         payload = payload.assets(
             activity::Assets::new()
-                .large_image(
-                    activity_state
-                        .large_image
-                        .as_deref()
-                        .unwrap_or(fallback_image()),
-                )
+                .large_image(artwork)
                 .large_text("SENZO"),
         );
 
@@ -383,5 +419,40 @@ impl DiscordRpc {
 impl Drop for DiscordRpc {
     fn drop(&mut self) {
         let _ = self.commands.send(DiscordCommand::Disconnect);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::discord_image_url;
+
+    #[test]
+    fn metahub_posters_get_an_image_extension_for_discord() {
+        assert_eq!(
+            discord_image_url("https://images.metahub.space/poster/small/tt2056785/img"),
+            "https://images.metahub.space/poster/small/tt2056785/img.jpg"
+        );
+        assert_eq!(
+            discord_image_url("https://images.metahub.space/poster/medium/tt2056785/img"),
+            "https://images.metahub.space/poster/medium/tt2056785/img.jpg"
+        );
+    }
+
+    #[test]
+    fn artwork_urls_that_already_look_like_images_are_kept() {
+        let amazon = "https://m.media-amazon.com/images/M/abc@._V1_SX300.jpg";
+        assert_eq!(discord_image_url(amazon), amazon);
+        let png = "https://example.com/poster.png?size=large";
+        assert_eq!(discord_image_url(png), png);
+        let webp = "https://cdn.example.com/art.webp";
+        assert_eq!(discord_image_url(webp), webp);
+    }
+
+    #[test]
+    fn empty_and_non_https_artwork_is_not_rewritten() {
+        assert_eq!(discord_image_url(""), "");
+        assert_eq!(discord_image_url("   "), "");
+        let http = "http://images.metahub.space/poster/small/tt2056785/img";
+        assert_eq!(discord_image_url(http), http);
     }
 }

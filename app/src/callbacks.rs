@@ -33,6 +33,8 @@ pub fn setup_ui_callbacks(
     download_manager: Arc<crate::downloads::DownloadManager>,
 ) {
     let ui_weak = ui.as_weak();
+    let toasts = crate::toasts::ToastCenter::new();
+    toasts.install(ui);
     // Hook up submodel setup functions
     models::board::setup(ui, runtime, &navigation);
     models::calendar::setup(ui, runtime, &navigation);
@@ -42,9 +44,10 @@ pub fn setup_ui_callbacks(
     models::search::setup(ui, runtime, &navigation);
     models::addons::setup(ui, runtime, &navigation);
     crate::community_addons::setup(ui);
-    models::details::setup(ui, runtime, &navigation);
+    models::details::setup(ui, runtime, &navigation, &toasts);
     models::settings::setup(ui, runtime, config, native_playback_bridge.as_ref());
     models::onboarding::setup(ui, config);
+    crate::commands::setup(ui);
 
     ui.on_details_ranking_mode_changed({
         let runtime = runtime.clone();
@@ -237,10 +240,14 @@ pub fn setup_ui_callbacks(
         let runtime = runtime.clone();
         let playback_selections = playback_selections.clone();
         let clipboard = clipboard.clone();
+        let ui_weak = ui_weak.clone();
+        let toasts = toasts.clone();
         move |selection_id| {
             let rt = runtime.clone();
             let playback_selections = playback_selections.clone();
             let clipboard = clipboard.clone();
+            let ui_weak = ui_weak.clone();
+            let toasts = toasts.clone();
             let selection_id = selection_id.to_string();
             tokio::spawn(async move {
                 let model = rt.model().expect("model read failed");
@@ -269,11 +276,23 @@ pub fn setup_ui_callbacks(
                             _ => String::new(),
                         }
                     });
-                    if !link.is_empty()
-                        && let Ok(mut cb) = clipboard.lock()
-                        && let Some(cb) = cb.as_mut()
-                    {
-                        let _ = cb.set_text(link);
+                    if !link.is_empty() {
+                        let copied = if let Ok(mut cb) = clipboard.lock()
+                            && let Some(cb) = cb.as_mut()
+                        {
+                            cb.set_text(link).is_ok()
+                        } else {
+                            false
+                        };
+                        if copied {
+                            let draft = crate::toasts::ToastDraft::success("Link copied")
+                                .with_duration(std::time::Duration::from_millis(2600));
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = ui_weak.upgrade() {
+                                    toasts.push(&ui, draft);
+                                }
+                            });
+                        }
                     }
                 }
             });
@@ -285,11 +304,13 @@ pub fn setup_ui_callbacks(
         let playback_selections = playback_selections.clone();
         let clipboard = clipboard.clone();
         let ui_weak = ui_weak.clone();
+        let toasts = toasts.clone();
         move |selection_id| {
             let rt = runtime.clone();
             let playback_selections = playback_selections.clone();
             let clipboard = clipboard.clone();
             let ui_weak = ui_weak.clone();
+            let toasts = toasts.clone();
             let selection_id = selection_id.to_string();
             tokio::spawn(async move {
                 let model = rt.model().expect("model read failed");
@@ -314,10 +335,22 @@ pub fn setup_ui_callbacks(
                             }
                         });
                     if !link.is_empty() {
-                        if let Ok(mut cb) = clipboard.lock()
+                        let copied = if let Ok(mut cb) = clipboard.lock()
                             && let Some(cb) = cb.as_mut()
                         {
-                            let _ = cb.set_text(link);
+                            cb.set_text(link).is_ok()
+                        } else {
+                            false
+                        };
+                        if copied {
+                            let draft = crate::toasts::ToastDraft::success("Magnet link copied")
+                                .with_duration(std::time::Duration::from_millis(2600));
+                            let ui_weak = ui_weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = ui_weak.upgrade() {
+                                    toasts.push(&ui, draft);
+                                }
+                            });
                         }
                     } else {
                         let _ = slint::invoke_from_event_loop(move || {

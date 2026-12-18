@@ -4,6 +4,56 @@ import { ButtonSurface } from "button.slint";
 import { Slider } from "slider.slint";
 import { ToggleSwitch } from "toggle.slint";
 
+// Compact quick-start tile shown on the final onboarding step: one shortcut
+// key plus what it unlocks, so a first-time user reaches a first play sooner.
+component QuickTip inherits Rectangle {
+    in property <image> icon-source;
+    in property <string> kicker;
+    in property <string> label;
+
+    horizontal-stretch: 1;
+    height: 52px;
+    border-radius: 12px;
+    background: Theme.card-background;
+    border-width: 1px;
+    border-color: Theme.card-border;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: start;
+
+        Image {
+            width: 18px;
+            height: 18px;
+            source: root.icon-source;
+            colorize: Theme.primary-accent;
+            image-fit: contain;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.kicker;
+                color: Theme.primary-foreground;
+                font-size: 12px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: root.label;
+                color: Theme.text-secondary;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 export component OnboardingModal inherits Rectangle {
     in-out property <bool> open: false;
     in-out property <int> active-step: 0;
@@ -103,6 +153,14 @@ export component OnboardingModal inherits Rectangle {
 
                 animate width { duration: Theme.motion-control; easing: ease-out; enabled: Theme.motion-enabled; }
                 animate background { duration: Theme.motion-control; enabled: Theme.motion-enabled; }
+            }
+
+            Text {
+                text: (root.active-step + 1) + " / 5";
+                color: Theme.text-muted;
+                font-size: 11px;
+                font-weight: 600;
+                vertical-alignment: center;
             }
         }
 
@@ -878,10 +936,33 @@ export component OnboardingModal inherits Rectangle {
                 horizontal-alignment: center;
             }
 
+            // Quick start: the three shortcuts that lead to a first play.
+            HorizontalLayout {
+                width: parent.width;
+                height: 52px;
+                spacing: 8px;
+
+                QuickTip {
+                    icon-source: @image-url("../assets/images/icons/command.svg");
+                    kicker: "Ctrl + K";
+                    label: @tr("Quick launcher");
+                }
+                QuickTip {
+                    icon-source: @image-url("../assets/images/icons/addons.svg");
+                    kicker: @tr("Add-ons");
+                    label: @tr("Fill your Board");
+                }
+                QuickTip {
+                    icon-source: @image-url("../assets/images/icons/help.svg");
+                    kicker: "?";
+                    label: @tr("Shortcut guide");
+                }
+            }
+
             // Scrollable Changelogs Container
             Rectangle {
                 width: parent.width;
-                height: 220px;
+                height: 150px;
                 border-radius: 12px;
                 background: Theme.card-background;
                 border-width: 1px;
@@ -980,7 +1061,7 @@ export component OnboardingModal inherits Rectangle {
 
             // Next / Get Started Primary Pill Button
             ButtonSurface {
-                width: root.active-step == 4 ? 130px : 100px;
+                width: root.active-step == 4 ? 150px : 100px;
                 height: 38px;
                 border-radius: 19px;
                 background: Theme.primary-accent;
@@ -993,7 +1074,7 @@ export component OnboardingModal inherits Rectangle {
                 }
 
                 Text {
-                    text: root.active-step == 4 ? @tr("Get Started") : @tr("Next");
+                    text: root.active-step == 4 ? @tr("Start watching") : @tr("Next");
                     color: Theme.primary-foreground;
                     font-size: 14px;
                     font-weight: 700;

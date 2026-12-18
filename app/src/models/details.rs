@@ -159,14 +159,19 @@ pub fn setup(
     ui: &MainWindow,
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
     navigation: &NavigationController,
+    toasts: &crate::toasts::ToastCenter,
 ) {
     let ui_weak = ui.as_weak();
 
     // Toggle library callback (Add / Remove)
     ui.on_details_toggle_library({
         let runtime = runtime.clone();
+        let toasts = toasts.clone();
+        let ui_weak = ui_weak.clone();
         move || {
             let rt = runtime.clone();
+            let toasts = toasts.clone();
+            let ui_weak = ui_weak.clone();
             tokio::spawn(async move {
                 let model = rt.model().expect("model read failed");
                 if let Some(selected) = &model.meta_details.selected {
@@ -191,15 +196,68 @@ pub fn setup(
                         .unwrap_or(false);
                     drop(model);
 
+                    let title = meta_preview
+                        .as_ref()
+                        .map(|preview| preview.name.clone())
+                        .unwrap_or_default();
+
                     if is_in_library {
+                        let undo_rt = rt.clone();
+                        let undo_preview = meta_preview.clone();
                         rt.dispatch(RuntimeAction {
                             field: None,
                             action: Action::Ctx(ActionCtx::RemoveFromLibrary(id)),
                         });
+                        // Undo needs the preview to restore the entry, so the
+                        // action is only offered when it is still on hand.
+                        let draft = match undo_preview {
+                            Some(preview) => {
+                                crate::toasts::ToastDraft::info("Removed from Library")
+                                    .with_message(title)
+                                    .with_duration(std::time::Duration::from_millis(5200))
+                                    .with_undo(
+                                        "Undo",
+                                        Box::new(move || {
+                                            undo_rt.dispatch(RuntimeAction {
+                                                field: None,
+                                                action: Action::Ctx(ActionCtx::AddToLibrary(
+                                                    preview,
+                                                )),
+                                            });
+                                        }),
+                                    )
+                            }
+                            None => crate::toasts::ToastDraft::info("Removed from Library")
+                                .with_message(title),
+                        };
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                toasts.push(&ui, draft);
+                            }
+                        });
                     } else if let Some(preview) = meta_preview {
+                        let undo_rt = rt.clone();
+                        let undo_id = id.clone();
                         rt.dispatch(RuntimeAction {
                             field: None,
                             action: Action::Ctx(ActionCtx::AddToLibrary(preview)),
+                        });
+                        let draft = crate::toasts::ToastDraft::success("Added to Library")
+                            .with_message(title)
+                            .with_duration(std::time::Duration::from_millis(5200))
+                            .with_undo(
+                                "Undo",
+                                Box::new(move || {
+                                    undo_rt.dispatch(RuntimeAction {
+                                        field: None,
+                                        action: Action::Ctx(ActionCtx::RemoveFromLibrary(undo_id)),
+                                    });
+                                }),
+                            );
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                toasts.push(&ui, draft);
+                            }
                         });
                     }
                 }
@@ -503,11 +561,21 @@ pub fn setup(
         }
     });
 
-    ui.on_details_share_copy(|share_url| {
-        if let Err(error) = arboard::Clipboard::new()
-            .and_then(|mut clipboard| clipboard.set_text(share_url.to_string()))
-        {
-            tracing::warn!(%error, "failed to copy details share link");
+    ui.on_details_share_copy({
+        let toasts = toasts.clone();
+        let ui_weak = ui_weak.clone();
+        move |share_url| {
+            if let Err(error) = arboard::Clipboard::new()
+                .and_then(|mut clipboard| clipboard.set_text(share_url.to_string()))
+            {
+                tracing::warn!(%error, "failed to copy details share link");
+            } else if let Some(ui) = ui_weak.upgrade() {
+                toasts.push(
+                    &ui,
+                    crate::toasts::ToastDraft::success("Link copied")
+                        .with_duration(std::time::Duration::from_millis(2600)),
+                );
+            }
         }
     });
 

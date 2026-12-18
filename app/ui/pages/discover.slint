@@ -67,6 +67,7 @@ export component DiscoverPage inherits Rectangle {
     callback extra-changed(string, string);
     callback install-selected-addon;
     callback metadata-filter-selected(string);
+    callback open-addons;
 
     private property <bool> pagination-latched: false;
     private property <int> pagination-content-length: root.rows.length;
@@ -250,7 +251,9 @@ export component DiscoverPage inherits Rectangle {
                 unit: root.unit;
                 icon-source: @image-url("../assets/images/icons/discover.svg");
                 title: @tr("No items found");
-                message: @tr("Try changing the catalog filters.");
+                message: @tr("Try changing the catalog filters, or add a catalog from Add-ons.");
+                action-label: @tr("Open add-ons");
+                action => { root.open-addons(); }
             }
 
             if (!root.loading && root.rows.length > 0) : catalog-scroll := ListView {

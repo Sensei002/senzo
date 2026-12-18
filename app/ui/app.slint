@@ -45,6 +45,9 @@ import { SearchPage } from "pages/search.slint";
 import { DownloadsPage, DownloadItem } from "pages/downloads.slint";
 import { AppDebugMenu, DebugPageOption, DebugStateOption } from "components/app_debug_menu.slint";
 import { UpdateBanner } from "components/update_banner.slint";
+import { ToastStack } from "components/toast.slint";
+import { ToastItem } from "components/types.slint";
+import { CommandPalette, CommandItem } from "components/command_palette.slint";
 
 import { Fonts } from "imported_fonts.slint";
 import "./assets/fonts/PlusJakartaSans.ttf";
@@ -94,8 +97,47 @@ component GuideSectionTitle inherits Text {
     vertical-alignment: center;
 }
 
+// One routed page layer. The page being left stays mounted as `leaving` and
+// slides the opposite way while fading out; the incoming page is created
+// inactive, then becomes `active` one tick later so its slide and fade have a
+// first frame to animate from. The handoff therefore never flashes an empty
+// surface between pages, and travel direction follows the rail order.
+component RouteHost inherits Rectangle {
+    in property <bool> active: false;
+    in property <bool> leaving: false;
+    in property <length> enter-x: 0px;
+    in property <length> leave-x: 0px;
+
+    background: transparent;
+    x: root.active ? 0px : (root.leaving ? root.leave-x : root.enter-x);
+    opacity: root.active ? 1.0 : 0.0;
+
+    animate x {
+        duration: 240ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: Theme.motion-enabled;
+    }
+    animate opacity {
+        duration: 200ms;
+        easing: ease-out;
+        enabled: Theme.motion-enabled;
+    }
+
+    @children
+
+    // Only the live page accepts input; while a page is entering or leaving,
+    // an invisible shield swallows pointer events so a fading page can never
+    // receive a ghost click.
+    if (!root.active) : TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+    }
+}
+
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, StreamLink, EpisodeItem, CastDevice, BoardSection, HeroSlide, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, SearchSuggestion, DownloadItem, HotkeyItem, PluginProviderCard, PluginRepositoryCard, DirectProviderCard, DirectDiscoveryResult }
+export { Theme, IconData, MediaCardItem, StreamLink, EpisodeItem, CastDevice, BoardSection, HeroSlide, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, SearchSuggestion, DownloadItem, HotkeyItem, PluginProviderCard, PluginRepositoryCard, DirectProviderCard, DirectDiscoveryResult, ToastItem, CommandItem }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -362,6 +404,13 @@ export component MainWindow inherits Window {
     private property <bool> sidebar-visible: !root.effective-show-details
         && !root.console-shell-active
         && (root.home-layout-preset == "Side Rail" || root.home-layout-preset == "Classic Home");
+    // The rail opens into a labelled column whenever there is room for it and
+    // folds back to icons-only below 1100 px, so the smallest supported window
+    // keeps the full content width.
+    private property <bool> sidebar-expanded: root.width >= 1100px;
+    private property <length> sidebar-width: root.sidebar-visible
+        ? (root.sidebar-expanded ? 13 * root.ui-unit : Theme.vertical-nav-bar-size)
+        : 0px;
 
     // Bindings / API exposed to Rust code
     in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads
@@ -462,12 +511,28 @@ export component MainWindow inherits Window {
     in-out property <bool> plugins-busy: false;
     in-out property <bool> plugins-installing: false;
     in-out property <bool> plugins-refreshing-all: false;
-    // The routed page currently painted. Tab changes swap it immediately so
-    // input feedback and page construction never wait on a decorative fade;
-    // the short settle animation below only softens the handoff.
+    // The routed page currently painted. Tab changes swap it immediately and
+    // hand the outgoing page to `leaving-tab`, which keeps it mounted just
+    // long enough to slide and fade out underneath the incoming page.
     in-out property <int> routed-tab: 0;
-    private property <float> route-opacity: 1;
-    private property <duration> route-fade-duration: 70ms;
+    // Bottom-centre toast queue. Rust pushes entries (library changes, copied
+    // links) and listens to the two callbacks below: `toast-action` runs the
+    // inline Undo, `toast-dismissed` retires a pill after its exit animation.
+    in-out property <[ToastItem]> toasts: [];
+    callback toast-action(string);
+    callback toast-dismissed(string);
+    // Ctrl+K quick launcher. Rust filters `command-items` for the current
+    // `command-query`; selecting an id only flips existing navigation state.
+    in-out property <bool> command-palette-open: false;
+    in-out property <[CommandItem]> command-items: [];
+    in-out property <string> command-query: "";
+    callback command-query-changed(string);
+    private property <int> leaving-tab: -1;
+    // False for one tick after a route swap so the incoming page is created at
+    // its entry offset and then animates home instead of appearing settled.
+    private property <bool> route-enter-ready: true;
+    private property <length> route-enter-x: 0px;
+    private property <length> route-leave-x: 0px;
     in-out property <string> plugins-status: "";
     in-out property <bool> plugins-status-error: false;
     in-out property <[PluginRepositoryCard]> plugin-repositories: [];
@@ -1121,6 +1186,19 @@ export component MainWindow inherits Window {
     callback operations-export-player-layout(string);
     callback operations-reset-customization();
 
+    // Rail order used to pick the travel direction of a route transition.
+    // Discover's sub-tabs (8-11) share one slot; Settings and Theme Studio (10
+    // when the studio is open) share the last slot.
+    pure function tab-rank(tab: int) -> int {
+        return tab == 0 ? 0
+            : (tab == 1 || tab == 8 || tab == 9 || tab == 10 || tab == 11 ? 1
+            : (tab == 2 ? 2
+            : (tab == 5 ? 3
+            : (tab == 3 ? 4
+            : (tab == 12 ? 5
+            : (tab == 7 ? 6 : 7))))));
+    }
+
     public function close-player-menus() {
         root.player-show-subtitles-menu = false;
         root.player-show-audio-menu = false;
@@ -1215,18 +1293,42 @@ export component MainWindow inherits Window {
                 root.shortcuts-modal-open = !root.shortcuts-modal-open;
             }
         }
+        // "?" opens the same cheat sheet for anyone who never learned Ctrl + /.
+        // Guarded while the search field is typing so a literal "?" still works.
+        KeyBinding {
+            keys: @keys("?");
+            enabled: !root.effective-show-player && !root.search-field-focused
+                && !root.shortcuts-modal-open;
+            activated => {
+                root.shortcuts-modal-open = true;
+            }
+        }
         KeyBinding {
             keys: @keys(Control + G);
             enabled: !root.effective-show-player;
             activated => { root.gamepad-modal-open = !root.gamepad-modal-open; }
         }
         KeyBinding {
+            keys: @keys(Control + K);
+            enabled: !root.effective-show-player;
+            activated => {
+                root.command-palette-open = !root.command-palette-open;
+                if (root.command-palette-open) {
+                    root.command-query = "";
+                    root.command-query-changed("");
+                } else {
+                    app-shortcuts.focus();
+                }
+            }
+        }
+        KeyBinding {
             keys: @keys(Escape);
             enabled: !root.effective-show-player
-                && (root.shortcuts-modal-open || root.gamepad-modal-open);
+                && (root.shortcuts-modal-open || root.gamepad-modal-open || root.command-palette-open);
             activated => {
                 root.shortcuts-modal-open = false;
                 root.gamepad-modal-open = false;
+                root.command-palette-open = false;
                 app-shortcuts.focus();
             }
         }
@@ -1344,9 +1446,10 @@ export component MainWindow inherits Window {
                         }
 
                         // Desktop keeps the sidebar brand slot so the global
-                        // search stays optically centred beside it.
+                        // search stays optically centred beside it. Its width
+                        // follows the rail so the divider stays one line.
                         if (!root.console-shell-active) : Rectangle {
-                            width: Theme.vertical-nav-bar-size;
+                            width: root.sidebar-visible ? root.sidebar-width : Theme.vertical-nav-bar-size;
                             height: Theme.horizontal-nav-bar-size;
                             background: Theme.sidebar-background;
 
@@ -1583,11 +1686,12 @@ export component MainWindow inherits Window {
                 Sidebar {
                     unit: root.ui-unit;
                     visible: root.sidebar-visible;
+                    expanded: root.sidebar-expanded;
                     // `visible: false` still reserves the sidebar's layout width in
                     // Slint. Collapse it explicitly so console pages line up with
                     // the full-width top bar instead of starting after an empty
-                    // 6rem gutter.
-                    width: self.visible ? Theme.vertical-nav-bar-size : 0px;
+                    // gutter.
+                    width: root.sidebar-width;
                     active-tab: root.effective-active-tab;
                     server-status: server-status;
 
@@ -1598,6 +1702,7 @@ export component MainWindow inherits Window {
                     addons-icon: addons-icon;
                     settings-icon: settings-icon;
 
+                    shortcuts-requested => { root.shortcuts-modal-open = true; }
                     change-tab(tab) => {
                         root.theme-studio-open = false;
                         if (tab == 4) {
@@ -1641,14 +1746,16 @@ export component MainWindow inherits Window {
                             width: 100%;
                             vertical-stretch: 1;
                             clip: true;
-                            opacity: root.route-opacity;
-                            animate opacity {
-                                duration: root.route-fade-duration;
-                                easing: cubic-bezier(0.22, 1, 0.36, 1);
-                                enabled: Theme.motion-enabled;
-                            }
 
-                    if (root.routed-tab == 0) : BoardPage {
+                    if (root.routed-tab == 0 || root.leaving-tab == 0) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 0 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 0;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        BoardPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.console-shell-active ? root.ui-unit * 1.12 : root.ui-unit;
@@ -1698,14 +1805,29 @@ export component MainWindow inherits Window {
                         dismiss-server-warning => { board-dismiss-server-warning(); }
                         reload-server => { board-reload-server(); }
                         open-server-settings => { board-open-server-settings(); }
+                        browse-addons => { root.tab-changed(3); }
                         poster-requested(url) => { request-poster(url); }
+                        }
                     }
 
-                    if (root.routed-tab == 1
-                        || root.routed-tab == 8
-                        || root.routed-tab == 9
-                        || root.routed-tab == 10
-                        || root.routed-tab == 11) : DiscoverPage {
+                        if (root.routed-tab == 1
+                            || root.routed-tab == 8
+                            || root.routed-tab == 9
+                            || root.routed-tab == 10
+                            || root.routed-tab == 11
+                            || root.leaving-tab == 1
+                            || root.leaving-tab == 8
+                            || root.leaving-tab == 9
+                            || root.leaving-tab == 10
+                            || root.leaving-tab == 11) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: (root.routed-tab == 1 || root.routed-tab == 8 || root.routed-tab == 9 || root.routed-tab == 10 || root.routed-tab == 11) && root.route-enter-ready;
+                        leaving: root.leaving-tab == 1 || root.leaving-tab == 8 || root.leaving-tab == 9 || root.leaving-tab == 10 || root.leaving-tab == 11;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        DiscoverPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -1780,6 +1902,7 @@ export component MainWindow inherits Window {
                         load-next-page => { discover-load-next-page(); }
                         extra-changed(name, value) => { discover-extra-changed(name, value); }
                         install-selected-addon => { discover-install-selected-addon(); }
+                        open-addons => { root.tab-changed(3); }
                         metadata-filter-selected(value) => { discover-metadata-filter-selected(value); }
                         poster-requested(url) => { request-poster(url); }
                         play-preview => { play-preview(); }
@@ -1787,9 +1910,18 @@ export component MainWindow inherits Window {
                         toggle-watched-preview => { details-toggle-watched(); }
                         play-trailer-preview(selection-id) => { play-stream(selection-id); }
                         scroll-y <=> discover-scroll-y;
+                        }
                     }
 
-                    if (root.routed-tab == 2) : LibraryPage {
+                    if (root.routed-tab == 2 || root.leaving-tab == 2) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 2 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 2;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        LibraryPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -1828,9 +1960,19 @@ export component MainWindow inherits Window {
                         local-play(id) => { library-local-play(id); }
                         poster-requested(url) => { request-poster(url); }
                         scroll-y <=> library-scroll-y;
+                        open-discover => { root.tab-changed(1); }
+                        }
                     }
 
-                    if (root.routed-tab == 3) : AddonsPage {
+                    if (root.routed-tab == 3 || root.leaving-tab == 3) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 3 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 3;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        AddonsPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -1894,9 +2036,18 @@ export component MainWindow inherits Window {
                             addons-community-unlock-adult(pin, media-type, sort, category, query);
                         }
                         community-open-directory => { addons-community-open-directory(); }
+                        }
                     }
 
-                    if (root.routed-tab == 12) : PluginsPage {
+                    if (root.routed-tab == 12 || root.leaving-tab == 12) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 12 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 12;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        PluginsPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -1930,9 +2081,18 @@ export component MainWindow inherits Window {
                         provider-tested(id) => { root.plugin-provider-tested(id); }
                         provider-settings-saved(id, settings) => { root.plugin-provider-settings-saved(id, settings); }
                         refresh-all => { root.plugin-refresh-all(); }
+                        }
                     }
 
-                    if (root.routed-tab == 4) : SettingsPage {
+                    if (root.routed-tab == 4 || root.leaving-tab == 4) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 4 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 4;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        SettingsPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -2121,9 +2281,18 @@ export component MainWindow inherits Window {
                         }
                         open-external-url(url) => { root.open-external-url(url); }
                         open-theme-studio => { root.theme-studio-open = true; }
+                        }
                     }
 
-                    if (root.routed-tab == 10) : ThemePage {
+                    if (root.routed-tab == 10 || root.leaving-tab == 10) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 10 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 10;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        ThemePage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -2143,9 +2312,18 @@ export component MainWindow inherits Window {
                         reset-theme => {
                             root.reset-theme-defaults();
                         }
+                        }
                     }
 
-                    if (root.routed-tab == 5) : CalendarPage {
+                    if (root.routed-tab == 5 || root.leaving-tab == 5) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 5 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 5;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        CalendarPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -2163,9 +2341,18 @@ export component MainWindow inherits Window {
                         item-selected(id, media-type, video-id) => {
                             calendar-item-selected(id, media-type, video-id);
                         }
+                        }
                     }
 
-                    if (root.routed-tab == 6) : SearchPage {
+                    if (root.routed-tab == 6 || root.leaving-tab == 6) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 6 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 6;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        SearchPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -2187,9 +2374,19 @@ export component MainWindow inherits Window {
                         }
                         catalog-visible(index) => { search-catalog-visible(index); }
                         poster-requested(url) => { request-poster(url); }
+                        open-addons => { root.tab-changed(3); }
+                        }
                     }
 
-                    if (root.routed-tab == 7) : DownloadsPage {
+                    if (root.routed-tab == 7 || root.leaving-tab == 7) : RouteHost {
+                        width: parent.width;
+                        height: parent.height;
+                        active: root.routed-tab == 7 && root.route-enter-ready;
+                        leaving: root.leaving-tab == 7;
+                        enter-x: root.route-enter-x;
+                        leave-x: root.route-leave-x;
+
+                        DownloadsPage {
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -2204,6 +2401,7 @@ export component MainWindow inherits Window {
                         play(id) => { root.downloads-play(id); }
                         reveal(id) => { root.downloads-reveal(id); }
                         retry => { root.downloads-refresh(); }
+                        }
                     }
                     }
                     }
@@ -2706,11 +2904,12 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         spacing: 0px;
                         GuideSectionTitle { unit: root.ui-unit; text: @tr("SETTINGS_NAV_GENERAL" => "General"); }
+                        GuideRow { unit: root.ui-unit; label: @tr("Command palette"); keys: "Ctrl + K"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate menus"); keys: "1 – 6"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"); keys: "0"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate history"); keys: "Backspace / Ctrl + Backspace"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Fullscreen"); keys: "F"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show shortcuts"); keys: "Ctrl + /"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show shortcuts"); keys: "? / Ctrl + /"; }
                         GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad guide"); keys: "Ctrl + G"; }
                     }
 
@@ -3002,7 +3201,7 @@ export component MainWindow inherits Window {
         && !root.effective-show-details
         && !root.effective-show-player
         && root.routed-tab == 0) : UpdateBanner {
-        x: (root.sidebar-visible ? Theme.vertical-nav-bar-size : 0px) + 1.4 * root.ui-unit;
+        x: root.sidebar-width + 1.4 * root.ui-unit;
         y: parent.height - self.height - 1.2 * root.ui-unit;
         width: parent.width - self.x - 1.4 * root.ui-unit;
         z: 450;
@@ -3016,23 +3215,48 @@ export component MainWindow inherits Window {
     }
 
     // Swap the route in the same UI transaction as the active-tab change. The
-    // incoming page starts almost fully opaque, then settles to 100% over one
-    // short animation. This keeps navigation responsive while avoiding the
-    // blank/old-frame handoff that a hard cut can expose on some drivers.
+    // incoming page starts one nudge to the side of travel and slides home
+    // while fading in; the outgoing page stays mounted underneath and slides
+    // the opposite way as it fades out. Direction follows the rail order, not
+    // the raw tab index, so neighbouring tabs always travel the same way.
     changed effective-active-tab => {
-        route-reveal-timer.stop();
-        root.routed-tab = root.effective-active-tab;
-        root.route-fade-duration = 70ms;
-        root.route-opacity = 0.88;
-        route-reveal-timer.start();
+        route-enter-timer.stop();
+        route-exit-timer.stop();
+        if (root.routed-tab != root.effective-active-tab) {
+            let previous = root.routed-tab;
+            let next = root.effective-active-tab;
+            // Tab 10 doubles as Discover's Anime sub-tab and Theme Studio;
+            // Theme Studio opens from Settings, so it travels in Settings' slot.
+            let previousRank = previous == 10 && next == 4 ? 7 : root.tab-rank(previous);
+            let nextRank = next == 10 && root.theme-studio-open ? 7 : root.tab-rank(next);
+            let forward = nextRank >= previousRank;
+            root.route-enter-x = forward ? 18px : -18px;
+            root.route-leave-x = forward ? -18px : 18px;
+            root.leaving-tab = previous;
+            root.route-enter-ready = false;
+            root.routed-tab = next;
+            route-enter-timer.start();
+            route-exit-timer.start();
+        }
     }
 
-    route-reveal-timer := Timer {
+    route-enter-timer := Timer {
         interval: 1ms;
         running: false;
         triggered => {
-            route-reveal-timer.stop();
-            root.route-opacity = 1;
+            self.stop();
+            root.route-enter-ready = true;
+        }
+    }
+
+    // Runs slightly past the longest exit animation so the leaving page is
+    // never unmounted while still visible.
+    route-exit-timer := Timer {
+        interval: 260ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.leaving-tab = -1;
         }
     }
 
@@ -3040,6 +3264,69 @@ export component MainWindow inherits Window {
         interval: 3.2s;
         running: root.boot-loading;
         triggered => { root.boot-loading = false; }
+    }
+
+    // Quick launcher sits above Details and the Player but below dialogs.
+    if (root.command-palette-open) : CommandPalette {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        z: 1900;
+        unit: root.ui-unit;
+        items: root.command-items;
+        query <=> root.command-query;
+        query-changed(q) => { root.command-query-changed(q); }
+        closed => {
+            root.command-palette-open = false;
+            root.command-query = "";
+            root.command-query-changed("");
+            app-shortcuts.focus();
+        }
+        selected(id) => {
+            root.command-palette-open = false;
+            root.command-query = "";
+            root.command-query-changed("");
+            if (id == "board") {
+                root.tab-changed(0);
+            } else if (id == "discover") {
+                root.tab-changed(1);
+            } else if (id == "library") {
+                root.library-continue-watching-mode = false;
+                root.tab-changed(2);
+            } else if (id == "calendar") {
+                root.tab-changed(5);
+            } else if (id == "addons") {
+                root.tab-changed(3);
+            } else if (id == "plugins") {
+                root.tab-changed(12);
+            } else if (id == "downloads") {
+                root.tab-changed(7);
+            } else if (id == "settings") {
+                root.settings-active-category = 0;
+                root.tab-changed(4);
+            } else if (id == "theme-studio") {
+                root.theme-studio-open = true;
+            } else if (id == "shortcuts") {
+                root.shortcuts-modal-open = true;
+            }
+            app-shortcuts.focus();
+        }
+    }
+
+    // Toasts sit above Details (500) and the Player (1000) so a copied link is
+    // confirmed wherever it was copied, but below dialogs and modals (2000+)
+    // so a confirmation never covers a decision the user is making.
+    if (root.toasts.length > 0) : ToastStack {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        z: 1500;
+        unit: root.ui-unit;
+        toasts: root.toasts;
+        dismissed(id) => { root.toast-dismissed(id); }
+        action(id) => { root.toast-action(id); }
     }
 
     if (root.boot-loading || root.boot-opacity > 0.01) : BootScreen {

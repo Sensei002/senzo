@@ -9,7 +9,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, OnceLock, RwLock,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -486,6 +486,9 @@ struct Inner {
     playback: Arc<PlaybackSelections>,
     generation: AtomicU64,
     active_queries: AtomicUsize,
+    /// True while a UI-thread projection is already queued, so a burst of
+    /// plugin completions coalesces into one repaint.
+    project_scheduled: AtomicBool,
     last_query: Mutex<Option<String>>,
     scripts: Mutex<HashMap<String, (Instant, String)>>,
     tmdb_ids: Mutex<HashMap<String, (Instant, String)>>,
@@ -642,6 +645,30 @@ impl NuvioPlugins {
     }
 
     fn project(&self) {
+        // Slint models may only be mutated from the UI thread. Plugin work
+        // (repository refresh, provider tests, repository installs) runs on
+        // tokio workers, and updating the live model rows from those threads
+        // did not reach the page: the header pill switched to "Working…" but
+        // the per-repository Refresh and per-provider Test buttons never
+        // showed their busy state. Hop back to the event loop so every
+        // projection is applied on the UI thread.
+        if self.inner.project_scheduled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let manager = self.clone();
+        let result = slint::invoke_from_event_loop(move || {
+            manager
+                .inner
+                .project_scheduled
+                .store(false, Ordering::Release);
+            manager.project_on_ui();
+        });
+        if result.is_err() {
+            self.inner.project_scheduled.store(false, Ordering::Release);
+        }
+    }
+
+    fn project_on_ui(&self) {
         let Some(ui) = self.inner.ui.upgrade() else {
             return;
         };
@@ -1815,6 +1842,7 @@ pub fn setup(
             playback,
             generation: AtomicU64::new(0),
             active_queries: AtomicUsize::new(0),
+            project_scheduled: AtomicBool::new(false),
             last_query: Mutex::new(None),
             scripts: Mutex::new(HashMap::new()),
             tmdb_ids: Mutex::new(HashMap::new()),

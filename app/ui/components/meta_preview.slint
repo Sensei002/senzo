@@ -21,7 +21,8 @@ export component MetaActionButton inherits ButtonSurface {
         ? (root.has-hover ? transparent : Theme.secondary-accent)
         : (root.has-hover || root.has-focus ? transparent : Theme.overlay-color);
     border-width: root.has-hover || root.has-focus ? Theme.focus-outline-size : 0px;
-    border-color: root.emphasized ? Theme.secondary-accent : Theme.primary-foreground;
+    border-color: root.has-focus ? Theme.focus
+        : (root.emphasized ? Theme.secondary-accent : Theme.primary-foreground);
     accessible-name: root.label;
 
     label-measure := Text {
@@ -241,6 +242,10 @@ export component MetaPreview inherits Rectangle {
     in property <bool> show-trailer: false;
     // Details uses this as the entry point to the dedicated source picker.
     in property <bool> show-play: false;
+    // Optional qualifier appended to the Play label ("Play · 1080p") and a
+    // trailing chevron that opens the full source sheet.
+    in property <string> play-label: "";
+    in property <bool> show-sources-button: false;
     in property <bool> show-library-actions: false;
     in property <bool> in-library: false;
     in property <bool> watched: false;
@@ -252,6 +257,7 @@ export component MetaPreview inherits Rectangle {
     in property <bool> show-share: false;
     callback trailer-requested;
     callback play-requested;
+    callback sources-requested;
     callback library-requested(bool);
     callback watched-requested(bool);
     callback show-requested;
@@ -307,8 +313,9 @@ export component MetaPreview inherits Rectangle {
                     height: parent.height;
                     text: root.name;
                     color: Theme.surface-light-90;
-                    font-size: 1.7 * root.unit;
-                    font-weight: 500;
+                    font-size: 2.4 * root.unit;
+                    font-weight: 700;
+                    letter-spacing: -0.02 * root.unit;
                     vertical-alignment: center;
                     wrap: word-wrap;
                     overflow: elide;
@@ -623,9 +630,17 @@ export component MetaPreview inherits Rectangle {
             if (root.show-play) : MetaActionButton {
                 unit: root.unit;
                 icon-source: @image-url("../assets/images/icons/play.svg");
-                label: @tr("PLAY" => "Play");
+                label: root.play-label != "" ? root.play-label : @tr("PLAY" => "Play");
                 emphasized: true;
                 clicked => { root.play-requested(); }
+            }
+
+            if (root.show-play && root.show-sources-button) : MetaActionButton {
+                unit: root.unit;
+                icon-source: @image-url("../assets/images/icons/chevron-down.svg");
+                label: @tr("ALL_SOURCES" => "All sources");
+                tooltip: true;
+                clicked => { root.sources-requested(); }
             }
 
             if (root.show-trailer) : MetaActionButton {

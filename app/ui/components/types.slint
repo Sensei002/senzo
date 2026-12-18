@@ -27,8 +27,12 @@ export struct ToastItem {
     id: string,
     title: string,
     message: string,
+    // "info" | "success" | "error" — selects the status dot colour.
     kind: string,
-    duration-ms: int,
+    // Auto-dismiss delay. Must be positive; the pill leaves when it elapses.
+    duration: duration,
+    // Non-empty renders an inline action button, for example "Undo".
+    action-label: string,
 }
 
 export struct DialogAction {

@@ -23,6 +23,10 @@ export component MediaCatalogRow inherits MetaRow {
     in property <bool> library-context-menu: false;
     in property <bool> continue-watching-context-menu: false;
     in property <bool> show-watched-context-action: true;
+    // Number of poster rows the shelf shows. 1 keeps the classic single
+    // horizontal strip; 2 or more wraps the catalogue into a grid that fills
+    // the shelf's width so the Board can show several rows per catalogue.
+    in property <int> rows: 1;
     // Index of the console-focused card, or -1 when the shelf is idle.
     in-out property <int> focus-index: -1;
     callback item-selected(string, string, string);
@@ -33,8 +37,25 @@ export component MediaCatalogRow inherits MetaRow {
     callback dismiss-clicked(string);
     callback poster-requested(string);
 
-    content-width: max(root.width, (root.loading ? 8 : root.items.length) * root.card-width);
-    content-height: root.card-height;
+    private property <bool> grid-mode: root.rows > 1;
+    // Columns that fit the shelf width without horizontal scrolling.
+    private property <int> columns: max(1, Math.floor(root.width / root.card-width));
+    // Cards laid out when the grid is in use; the rest stay in the model for
+    // the See All page and are never instantiated as visible cards.
+    private property <int> shown-count: root.grid-mode
+        ? min(root.items.length, root.columns * root.rows)
+        : root.items.length;
+    private property <int> grid-rows: root.grid-mode
+        ? max(1, (root.shown-count + root.columns - 1) / root.columns)
+        : 1;
+    // While loading the shelf keeps the full row count so the skeleton matches
+    // the height the loaded grid will take.
+    private property <int> layout-rows: root.loading ? max(1, root.rows) : root.grid-rows;
+
+    content-width: root.grid-mode
+        ? root.width
+        : max(root.width, (root.loading ? 8 : root.items.length) * root.card-width);
+    content-height: root.layout-rows * root.card-height;
 
     changed focus-index => {
         if (root.focus-index >= 0) {
@@ -45,12 +66,16 @@ export component MediaCatalogRow inherits MetaRow {
         }
     }
 
-    if (root.loading) : HorizontalLayout {
+    if (root.loading) : Rectangle {
         x: 0px;
-        y: 0px;
-        spacing: 0.5 * root.unit;
+        y: 3 * root.unit;
+        width: parent.width;
+        height: root.layout-rows * root.card-height;
+        background: transparent;
 
-        for _idx in 8 : Rectangle {
+        for _idx in root.layout-rows * root.columns : Rectangle {
+            x: Math.mod(_idx, root.columns) * root.card-width;
+            y: Math.floor(_idx / root.columns) * root.card-height;
             width: root.card-width;
             height: root.card-height;
             background: transparent;
@@ -78,9 +103,13 @@ export component MediaCatalogRow inherits MetaRow {
     }
 
     for card-item[index] in root.items : MediaCard {
-        visible: !root.loading;
-        x: index * root.card-width;
-        y: 0px;
+        visible: !root.loading && (!root.grid-mode || Math.floor(index / root.columns) < root.rows);
+        x: root.grid-mode
+            ? Math.mod(index, root.columns) * root.card-width
+            : index * root.card-width;
+        y: root.grid-mode
+            ? Math.floor(index / root.columns) * root.card-height
+            : 0px;
         width: root.card-width;
         height: root.card-height;
         unit: root.unit;
@@ -94,9 +123,11 @@ export component MediaCatalogRow inherits MetaRow {
         library-context-menu: root.library-context-menu;
         continue-watching-context-menu: root.continue-watching-context-menu;
         show-watched-context-action: root.show-watched-context-action;
-        is-visible: !root.loading && (!root.enable-lazy-loading
-            || (self.x + root.content-scroll-offset + self.width >= -root.card-width
-                && self.x + root.content-scroll-offset <= root.width + root.card-width));
+        is-visible: !root.loading
+            && (!root.grid-mode || Math.floor(index / root.columns) < root.rows)
+            && (!root.enable-lazy-loading
+                || (self.x + root.content-scroll-offset + self.width >= -root.card-width
+                    && self.x + root.content-scroll-offset <= root.width + root.card-width));
         clicked => {
             root.item-selected(card-item.id, card-item.media-type, card-item.video-id);
         }

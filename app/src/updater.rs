@@ -458,10 +458,10 @@ fn fetch_manifest() -> Result<UpdateManifest> {
     let response = get_https(&client, UPDATE_MANIFEST_URL)
         .context("failed to fetch the SourceForge update manifest")?;
 
-    if let Some(length) = response.content_length() {
-        if length > MAX_MANIFEST_BYTES {
-            bail!("SourceForge update manifest is larger than {MAX_MANIFEST_BYTES} bytes");
-        }
+    if let Some(length) = response.content_length()
+        && length > MAX_MANIFEST_BYTES
+    {
+        bail!("SourceForge update manifest is larger than {MAX_MANIFEST_BYTES} bytes");
     }
 
     let mut body = String::new();
@@ -603,6 +603,10 @@ fn get_https(
     bail!("update request exceeded the redirect limit");
 }
 
+// Only the Windows installer staging path calls this today. Keep the portable
+// download helper available for other platforms without a dead-code warning
+// on non-Windows CI runners.
+#[allow(dead_code)]
 fn download_asset(asset: &ManifestAsset, destination: &Path) -> Result<()> {
     let parent = destination
         .parent()
@@ -614,10 +618,10 @@ fn download_asset(asset: &ManifestAsset, destination: &Path) -> Result<()> {
     let _ = std::fs::remove_file(&part);
     let client = blocking_client(Duration::from_secs(900))?;
     let mut response = get_https(&client, &asset.url)?;
-    if let Some(length) = response.content_length() {
-        if length != asset.size {
-            bail!("downloaded update has an unexpected Content-Length");
-        }
+    if let Some(length) = response.content_length()
+        && length != asset.size
+    {
+        bail!("downloaded update has an unexpected Content-Length");
     }
 
     let mut file = std::fs::OpenOptions::new()

@@ -1,0 +1,282 @@
+import { Theme } from "../theme.slint";
+import { ModalDialog } from "overlays.slint";
+import { PillButton } from "button.slint";
+import { Slider } from "slider.slint";
+import { ToggleSwitch } from "toggle.slint";
+
+// A single labelled slider row. `value` is two-way bound to a local float so
+// the handle and the numeric readout stay in sync even after Reset restores
+// the defaults (writing a slider's value from the parent otherwise detaches
+// the binding on the first drag).
+component LabRow inherits VerticalLayout {
+    in property <length> unit: Theme.root-font-size;
+    in property <string> label;
+    in-out property <float> value;
+    in property <float> min: 0;
+    in property <float> max: 100;
+    in property <float> step: 1;
+    in property <string> suffix: "ms";
+    callback changed(float);
+
+    spacing: 0.25 * root.unit;
+
+    HorizontalLayout {
+        spacing: root.unit;
+        alignment: space-between;
+        Text {
+            text: root.label;
+            color: Theme.text-secondary;
+            font-size: 0.85 * root.unit;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Text {
+            text: Math.round(root.value) + root.suffix;
+            color: Theme.primary-accent;
+            font-size: 0.85 * root.unit;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+
+    Slider {
+        unit: root.unit;
+        height: 1.5 * root.unit;
+        minimum: root.min;
+        maximum: root.max;
+        step: root.step;
+        value <=> root.value;
+        changed(v) => { root.changed(v); }
+    }
+}
+
+// Live tuning panel for the SENZO motion contract. Every control writes a
+// global Theme token, so the whole interface reacts immediately — including
+// the demo row inside this dialog. Nothing here is persisted to disk; the
+// Settings screen owns the one durable switch (Theme.motion-enabled).
+export component MotionLab inherits Rectangle {
+    in property <length> unit: Theme.root-font-size;
+    in-out property <bool> open: false;
+    callback close-requested;
+
+    private property <float> hover-ms: 160;
+    private property <float> press-ms: 90;
+    private property <float> spring-ms: 260;
+    private property <float> enter-ms: 220;
+    private property <float> exit-ms: 140;
+    private property <float> scale-pct: 97;
+    private property <bool> demo-forward: false;
+
+    public function sync-from-theme() {
+        root.hover-ms = Theme.motion-hover / 1ms;
+        root.press-ms = Theme.motion-press / 1ms;
+        root.spring-ms = Theme.motion-spring / 1ms;
+        root.enter-ms = Theme.motion-enter / 1ms;
+        root.exit-ms = Theme.motion-exit / 1ms;
+        root.scale-pct = Math.round(Theme.press-scale * 100);
+    }
+
+    public function reset-defaults() {
+        Theme.motion-hover = 160ms;
+        Theme.motion-press = 90ms;
+        Theme.motion-spring = 260ms;
+        Theme.motion-enter = 220ms;
+        Theme.motion-exit = 140ms;
+        Theme.press-scale = 0.97;
+        Theme.motion-enabled = true;
+        root.sync-from-theme();
+    }
+
+    width: 100%;
+    height: 100%;
+
+    init => { root.sync-from-theme(); }
+
+    demo-timer := Timer {
+        interval: 1300ms;
+        running: root.open && Theme.motion-enabled;
+        triggered => { root.demo-forward = !root.demo-forward; }
+    }
+
+    ModalDialog {
+        width: 100%;
+        height: 100%;
+        unit: root.unit;
+        open: root.open;
+        title: @tr("Motion Tuning Lab");
+        dialog-width: 74 * root.unit;
+        dialog-height: 56 * root.unit;
+        close-requested => { root.close-requested(); }
+
+        VerticalLayout {
+            spacing: 1.1 * root.unit;
+
+            Text {
+                text: @tr("Fine-tune the timings used across the interface. Changes apply instantly; hover and press the demo below to feel them.");
+                color: Theme.text-muted;
+                font-size: 0.85 * root.unit;
+                wrap: word-wrap;
+            }
+
+            // Live demo: the dot travels with the spring curve, the button
+            // demonstrates hover/press compression with the current tokens.
+            Rectangle {
+                height: 9 * root.unit;
+                border-radius: Theme.compact-radius;
+                background: Theme.overlay;
+                border-width: 1px;
+                border-color: Theme.card-border;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 1 * root.unit;
+                    spacing: 0.8 * root.unit;
+
+                    HorizontalLayout {
+                        spacing: root.unit;
+                        alignment: space-between;
+                        Text {
+                            text: @tr("Live preview");
+                            color: Theme.primary-foreground;
+                            font-size: 0.95 * root.unit;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        PillButton {
+                            unit: root.unit;
+                            height: 2.6 * root.unit;
+                            label-font-size: 0.8 * root.unit;
+                            label: @tr("Press me");
+                            primary: true;
+                            clicked => { root.demo-forward = !root.demo-forward; }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 0.9 * root.unit;
+                        border-radius: self.height / 2;
+                        background: Theme.control-background;
+
+                        Rectangle {
+                            width: 0.9 * root.unit;
+                            height: parent.height;
+                            x: root.demo-forward
+                                ? parent.width - self.width : 0px;
+                            border-radius: self.height / 2;
+                            background: Theme.primary-accent;
+
+                            animate x {
+                                duration: Theme.motion-spring;
+                                easing: Theme.easing-spring;
+                                enabled: Theme.motion-enabled;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 2 * root.unit;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0.9 * root.unit;
+
+                    Text {
+                        text: @tr("INTERACTION");
+                        color: Theme.text-muted;
+                        font-size: 0.75 * root.unit;
+                        font-weight: 700;
+                        letter-spacing: 0.06 * root.unit;
+                    }
+
+                    LabRow {
+                        unit: root.unit;
+                        label: @tr("Hover settle");
+                        min: 60; max: 400; step: 10;
+                        value <=> root.hover-ms;
+                        changed(v) => { Theme.motion-hover = v * 1ms; }
+                    }
+                    LabRow {
+                        unit: root.unit;
+                        label: @tr("Press response");
+                        min: 30; max: 240; step: 10;
+                        value <=> root.press-ms;
+                        changed(v) => { Theme.motion-press = v * 1ms; }
+                    }
+                    LabRow {
+                        unit: root.unit;
+                        label: @tr("Spring / release");
+                        min: 120; max: 520; step: 10;
+                        value <=> root.spring-ms;
+                        changed(v) => { Theme.motion-spring = v * 1ms; }
+                    }
+                    LabRow {
+                        unit: root.unit;
+                        label: @tr("Press scale (%)");
+                        min: 85; max: 100; step: 1;
+                        suffix: "%";
+                        value <=> root.scale-pct;
+                        changed(v) => { Theme.press-scale = v / 100; }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0.9 * root.unit;
+
+                    Text {
+                        text: @tr("CHROME");
+                        color: Theme.text-muted;
+                        font-size: 0.75 * root.unit;
+                        font-weight: 700;
+                        letter-spacing: 0.06 * root.unit;
+                    }
+
+                    LabRow {
+                        unit: root.unit;
+                        label: @tr("Panel entrance");
+                        min: 80; max: 480; step: 10;
+                        value <=> root.enter-ms;
+                        changed(v) => { Theme.motion-enter = v * 1ms; }
+                    }
+                    LabRow {
+                        unit: root.unit;
+                        label: @tr("Panel exit");
+                        min: 60; max: 320; step: 10;
+                        value <=> root.exit-ms;
+                        changed(v) => { Theme.motion-exit = v * 1ms; }
+                    }
+
+                    HorizontalLayout {
+                        spacing: root.unit;
+                        Text {
+                            text: @tr("Motion enabled");
+                            color: Theme.text-secondary;
+                            font-size: 0.85 * root.unit;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        ToggleSwitch {
+                            unit: root.unit;
+                            checked <=> Theme.motion-enabled;
+                            active-color: Theme.primary-accent;
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    PillButton {
+                        unit: root.unit;
+                        height: 2.8 * root.unit;
+                        label: @tr("Reset to defaults");
+                        icon-source: @image-url("../assets/images/icons/reset.svg");
+                        show-icon: true;
+                        outlined: true;
+                        clicked => { root.reset-defaults(); }
+                    }
+                }
+            }
+        }
+    }
+}

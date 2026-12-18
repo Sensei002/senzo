@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { PillButton } from "button.slint";
 
 export component SkeletonBlock inherits Rectangle {
     in property <length> radius: Theme.border-radius;
@@ -68,10 +69,21 @@ export component EmptyState inherits Rectangle {
     in property <image> icon-source;
     in property <string> title;
     in property <string> message: "";
+    // Empty states teach: an optional action turns a dead end into the next
+    // step. Leave the label empty when there is nothing useful to offer.
+    in property <string> action-label: "";
+    callback action;
 
     horizontal-stretch: 1;
     height: 24 * root.unit;
     background: transparent;
+
+    label-measure := Text {
+        visible: false;
+        text: root.action-label;
+        font-size: 0.95 * root.unit;
+        font-weight: 700;
+    }
 
     VerticalLayout {
         alignment: center;
@@ -102,6 +114,24 @@ export component EmptyState inherits Rectangle {
             font-size: root.unit;
             horizontal-alignment: center;
             wrap: word-wrap;
+        }
+        if (root.action-label != "") : Rectangle {
+            height: 4.4 * root.unit;
+            background: transparent;
+
+            HorizontalLayout {
+                alignment: center;
+
+                PillButton {
+                    width: label-measure.preferred-width + 3 * root.unit;
+                    height: 3.2 * root.unit;
+                    unit: root.unit;
+                    label: root.action-label;
+                    label-font-size: 0.95 * root.unit;
+                    primary: true;
+                    clicked => { root.action(); }
+                }
+            }
         }
     }
 }
