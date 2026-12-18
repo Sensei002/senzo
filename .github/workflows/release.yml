@@ -32,6 +32,9 @@ jobs:
       # run-vcpkg otherwise selects the removed x-gha provider. The complete
       # installed tree is cached below with an MSVC-version-specific key.
       VCPKG_BINARY_SOURCES: "clear"
+      # Cache the pinned MPV archive outside target/ so a flaky GitHub release
+      # download does not fail the whole Windows build on every clean runner.
+      SENZO_MPV_CACHE_DIR: ${{ github.workspace }}/.senzo-mpv-cache
     steps:
       - uses: actions/checkout@v7
         with:
@@ -133,6 +136,11 @@ jobs:
           path: vcpkg_installed
           key: Windows-vcpkg-84bab45d-x86-64-v5-msvc-${{ steps.msvc-version.outputs.version }}-static-md-release-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
       - uses: Swatinem/rust-cache@v2
+      - name: Cache pinned MPV runtime
+        uses: actions/cache@v6
+        with:
+          path: .senzo-mpv-cache
+          key: Windows-mpv-${{ hashFiles('mpv.lock.json') }}
       - name: Enable Windows native crash dumps
         shell: pwsh
         run: |

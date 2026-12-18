@@ -14,6 +14,7 @@ const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
 const WINDOWS_CPU_BASELINE: &str = "x86-64-v3";
 const CLIENT_API_MAJOR: u32 = 2;
 const CLIENT_API_MINOR: u32 = 5;
+const MPV_DOWNLOAD_ATTEMPTS: u32 = 4;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,19 +311,34 @@ fn download_verified(url: &str, destination: &Path, expected: &str) -> Result<()
     println!("cargo:warning=Downloading pinned optimized libmpv runtime from {url}");
     let client = reqwest::blocking::Client::builder()
         .user_agent("stremio-native-build")
+        .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(300))
         .build()
         .map_err(|error| io::Error::other(format!("failed to create HTTP client: {error}")))?;
-    let mut response = client
-        .get(url)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|error| io::Error::other(format!("failed to download MPV runtime: {error}")))?;
-    let mut file = fs::File::create(&temporary)?;
-    io::copy(&mut response, &mut file)?;
-    file.flush()?;
-    drop(file);
-    if let Err(error) = validate_file_hash(&temporary, expected) {
+
+    // GitHub release downloads intermittently fail from hosted runners. The
+    // archive is content-addressed by the lockfile hash, so retrying a failed
+    // or truncated download is always safe.
+    let mut last_error = None;
+    for attempt in 1..=MPV_DOWNLOAD_ATTEMPTS {
+        match download_attempt(&client, url, &temporary, expected) {
+            Ok(()) => {
+                last_error = None;
+                break;
+            }
+            Err(error) => {
+                last_error = Some(error);
+                let _ = fs::remove_file(&temporary);
+                if attempt < MPV_DOWNLOAD_ATTEMPTS {
+                    println!(
+                        "cargo:warning=MPV download attempt {attempt}/{MPV_DOWNLOAD_ATTEMPTS} failed: {error}; retrying"
+                    );
+                    std::thread::sleep(Duration::from_secs(2u64.pow(attempt - 1) * 2));
+                }
+            }
+        }
+    }
+    if let Some(error) = last_error {
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }
@@ -333,6 +349,24 @@ fn download_verified(url: &str, destination: &Path, expected: &str) -> Result<()
     fs::rename(&temporary, destination).inspect_err(|_| {
         let _ = fs::remove_file(&temporary);
     })
+}
+
+fn download_attempt(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    destination: &Path,
+    expected: &str,
+) -> Result<(), io::Error> {
+    let mut response = client
+        .get(url)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|error| io::Error::other(format!("failed to download MPV runtime: {error}")))?;
+    let mut file = fs::File::create(destination)?;
+    io::copy(&mut response, &mut file)?;
+    file.flush()?;
+    drop(file);
+    validate_file_hash(destination, expected)
 }
 
 fn deploy_runtime_library(source: &Path, destination_dir: &Path) -> Result<(), io::Error> {
