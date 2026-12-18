@@ -372,6 +372,12 @@ jobs:
       # mid-build does not throw away an hour of compilation.
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
+      # The final ThinLTO link is the one step that repeatedly loses the
+      # runner to SIGTERM (exit 143) on public 16 GB Linux runners. It is a
+      # single long, memory-heavy process that sccache cannot checkpoint.
+      # Skip LTO on Linux only; dependencies are still fully optimized and
+      # the shipped binary is functionally identical.
+      CARGO_PROFILE_RELEASE_LTO: "off"
     steps:
       - uses: actions/checkout@v7
         with:

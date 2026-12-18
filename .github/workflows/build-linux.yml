@@ -46,6 +46,10 @@ jobs:
       # Keep compiler outputs across interrupted builds.
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
+      # ThinLTO's final link is a single long, memory-heavy process that has
+      # repeatedly been killed by SIGTERM on public Linux runners. Disable it
+      # here as well so development and release builds behave the same.
+      CARGO_PROFILE_RELEASE_LTO: "off"
     steps:
       - uses: actions/checkout@v7
         with:
