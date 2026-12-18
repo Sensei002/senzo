@@ -266,10 +266,11 @@ impl DiscordWorker {
             .large_image
             .as_deref()
             .map(discord_image_url)
-            .filter(|image| !image.is_empty());
+            .filter(|image| !image.is_empty())
+            .unwrap_or_else(|| fallback_image().to_owned());
         payload = payload.assets(
             activity::Assets::new()
-                .large_image(artwork.as_deref().unwrap_or_else(fallback_image))
+                .large_image(artwork)
                 .large_text("SENZO"),
         );
 
