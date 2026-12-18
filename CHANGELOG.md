@@ -2,6 +2,30 @@
 
 This file records notable changes to SENZO relative to the initial source snapshot.
 
+## 0.2.3 - 2026-12-18
+
+### Interface
+
+- Theme Studio now fills the window: the workspace, every tab's scroll view and the live canvas stretch to the full page, and the Motion Lab overlays the page instead of consuming its height. Reset Default and the SENZO Cyan preset restore the official brand palette.
+- Board catalogue shelves show up to four poster rows instead of a single horizontal strip, with enough catalogue cards projected to fill them. Continue Watching stays a single row.
+- Navigation gained labelled auto-collapsing rail behaviour, accent focus rings, keyboard shortcut guidance and the Ctrl+K command palette. Route changes use a directional transition with an outgoing-page host.
+- Cards, shelves, skeletons and the hero now share a restrained motion language, with a live Motion Tuning Lab. The player has ambient backlighting and an independent up-next countdown with a progress rail.
+- In-app toasts, undo actions, actionable empty states and copy-link confirmations replace silent state changes. Details open with a continuous poster-to-backdrop morph and a cinematic backdrop.
+- A release-build timer no longer leaves Board shelves invisible while still clickable, and the remaining Clippy warnings are resolved.
+
+### Plugins
+
+- Refresh and Test buttons now show a rotating spinner and explicit Refreshing… / Testing… state until the work finishes, then return to their normal enabled labels.
+- Plugin state is projected on the UI thread while network work stays on background workers, so per-repository and per-provider progress updates reach the interface reliably instead of only changing the top-level Working state.
+
+### Discord Rich Presence
+
+- The currently playing movie or series poster is now shown in Discord instead of the SENZO application icon. Extensionless metahub artwork URLs are normalised so Discord's image proxy can fetch them, with unit tests covering the rewrite.
+
+### Documentation
+
+- README now includes a Support SENZO donation section.
+
 ## 0.2.2 - 2026-12-03
 
 ### Plugins
