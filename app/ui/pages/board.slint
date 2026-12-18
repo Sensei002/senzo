@@ -290,7 +290,9 @@ export component BoardPage inherits Rectangle {
     }
 
     pure function stagger-delay(index: int) -> duration {
-        return index <= 0 ? 0ms
+        // A 0ms timer interval is unreliable across builds; always give the
+        // reveal timer at least one tick so every row resolves.
+        return index <= 0 ? 1ms
             : (index == 1 ? 35ms
             : (index == 2 ? 70ms
             : (index == 3 ? 105ms
@@ -395,27 +397,18 @@ export component BoardPage inherits Rectangle {
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
         // One restrained entrance for the whole board when the catalogue
-        // lands. Per-row reveals are gated by BoardPage.claim-entrance(): only
-        // the rows that mount with the catalogue take a stagger slot, so a
-        // shelf that scrolls back into view never replays its entrance.
-        //
-        // The list settles from a small offset instead of staying hidden: a
-        // reveal that starts at zero opacity leaves the board invisible but
-        // still clickable when its trigger is missed. `init` arms the timer so
-        // a catalogue that was already loaded at construction still settles.
+        // lands. The list ALWAYS stays at full opacity: a reveal that starts
+        // at zero leaves the board invisible but still clickable whenever the
+        // settle trigger is missed (a real release-build failure). Motion is
+        // expressed purely as a small vertical offset, whose worst case if a
+        // timer never fires is a harmless 10px nudge — never a blank page.
         private property <bool> settled: false;
         init => { board-reveal-timer.restart(); }
         y: self.settled ? 0px : 10px;
-        opacity: self.settled ? 1.0 : 0.0;
 
         animate y {
             duration: Theme.motion-enter;
             easing: Theme.easing-enter;
-            enabled: Theme.motion-enabled;
-        }
-        animate opacity {
-            duration: Theme.motion-control;
-            easing: ease-out;
             enabled: Theme.motion-enabled;
         }
 
@@ -468,17 +461,14 @@ export component BoardPage inherits Rectangle {
                 y: section-row.row-entered ? 0px : 16px;
                 width: parent.width;
                 height: parent.height;
-                opacity: section-row.row-entered ? 1.0 : 0.0;
+                // Rows are never faded: a missed reveal timer must not make a
+                // shelf invisible. Only the y offset animates, so the worst
+                // case is a 16px nudge rather than a blank, clickable board.
                 background: transparent;
 
                 animate y {
                     duration: Theme.motion-control;
                     easing: Theme.easing-out;
-                    enabled: Theme.motion-enabled;
-                }
-                animate opacity {
-                    duration: Theme.motion-control;
-                    easing: ease-out;
                     enabled: Theme.motion-enabled;
                 }
 

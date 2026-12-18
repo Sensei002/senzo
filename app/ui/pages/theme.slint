@@ -696,7 +696,7 @@ export component ThemePage inherits Rectangle {
 
     private property <int> active-left-tab: 0; // 0: Colors, 1: Presets, 2: Typography, 3: Other
     private property <int> active-canvas-tab: 0; // 0: SENZO, 1: Player, 2: Library, 3: Addons
-    in-out property <int> selected-preset-idx: Theme.active-preset-idx;
+    in-out property <int> selected-preset-idx: Theme.active-preset-idx; // 0: Official SENZO Cyan
     private property <bool> preset-dropdown-open: false;
     private property <bool> motion-lab-open: false;
 
@@ -712,7 +712,7 @@ export component ThemePage inherits Rectangle {
     private property <bool> sec-system: true;
 
     private property <[ThemePreset]> presets: [
-        { name: "SENZO Cyan", accent: #22D3EE, background: #080D11, secondary: #0D171D, card: #101B21, border: #1E343D, text: #F3FAFC },
+        { name: "SENZO Cyan", accent: #3AD7F2, background: #05070B, secondary: #0A0F18, card: #0D1420, border: #1D2836, text: #E9EEF7 },
         { name: "Dracula Dark", accent: #bd93f9, background: #282a36, secondary: #44475a, card: #21222c, border: #6272a4, text: #f8f8f2 },
         { name: "Nordic Frost (Nord)", accent: #88c0d0, background: #2e3440, secondary: #3b4252, card: #434c5e, border: #4c566a, text: #eceff4 },
         { name: "Catppuccin Mocha", accent: #cba6f7, background: #1e1e2e, secondary: #181825, card: #313244, border: #45475a, text: #cdd6f4 },

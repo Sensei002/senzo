@@ -1750,6 +1750,9 @@ async fn load_profile_customization(ui: &MainWindow, profile: &profiles::Profile
     }
 }
 
+// Retained for profile-scoped customization loading that is not wired into
+// the startup path yet.
+#[allow(dead_code)]
 async fn load_profile_customization_weak(
     ui_weak: slint::Weak<MainWindow>,
     profile: &profiles::ProfileId,

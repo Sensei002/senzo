@@ -37,6 +37,9 @@ struct Entry {
 /// The portable form of a resume point. The local ledger is keyed by profile,
 /// while SENZO cloud snapshots are already profile-scoped, so the profile id is
 /// deliberately not part of this type.
+// Cloud resume-point sync is prepared but not wired into a transport yet.
+// These types and helpers are kept ready for that feature.
+#[allow(dead_code)]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CloudProgress {
     pub meta_id: String,
@@ -231,6 +234,7 @@ fn flush_locked(store: &mut Store) {
 }
 
 /// Export the active profile's resume points for a cloud snapshot.
+#[allow(dead_code)]
 pub(crate) fn cloud_snapshot() -> Vec<CloudProgress> {
     let Some(store) = STORE.get() else {
         return Vec::new();
@@ -252,12 +256,13 @@ pub(crate) fn cloud_snapshot() -> Vec<CloudProgress> {
             })
         })
         .collect();
-    entries.sort_unstable_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    entries.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.updated_at));
     entries
 }
 
 /// Replace the active profile's resume points with the cloud snapshot. Other
 /// local profiles in the shared ledger are left untouched.
+#[allow(dead_code)]
 pub(crate) fn replace_from_cloud(entries: &[CloudProgress]) {
     let Some(store) = STORE.get() else {
         return;
@@ -290,6 +295,7 @@ pub(crate) fn replace_from_cloud(entries: &[CloudProgress]) {
     flush_locked(&mut store);
 }
 
+#[allow(dead_code)]
 fn split_key(value: &str) -> Option<(&str, &str, &str)> {
     let mut parts = value.split('\u{1f}');
     let profile = parts.next()?;

@@ -539,7 +539,6 @@ pub fn setup(
                     DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&stored_profile)).await
                 {
                     tracing::error!(%error, "failed to persist the local addon profile");
-                    return;
                 }
             });
         }

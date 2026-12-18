@@ -114,55 +114,50 @@ fn saved_gradient(angle: f32, start: &str, end: &str) -> SavedGradientConfig {
 impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
-            active_preset_idx: 13,
+            // Official SENZO brand palette, matched to the logo and website
+            // (senzo-website/app/globals.css): cyan accent on deep navy.
+            active_preset_idx: 0,
             font_family: "Plus Jakarta Sans".to_string(),
-            background: "#000000".to_string(),
-            secondary_background: "#121212".to_string(),
-            sidebar_background: "#181818d9".to_string(),
-            modal_background: "#181818".to_string(),
-            drawer_background: "#121212ee".to_string(),
+            background: "#05070b".to_string(),
+            secondary_background: "#0a0f18".to_string(),
+            sidebar_background: "#0a0f18d9".to_string(),
+            modal_background: "#0d1420".to_string(),
+            drawer_background: "#0a0f18ee".to_string(),
             control_background: "#ffffff14".to_string(),
             overlay: "#ffffff14".to_string(),
             overlay_hover: "#ffffff24".to_string(),
             overlay_pressed: "#ffffff29".to_string(),
             divider: "#ffffff1f".to_string(),
             scrim: "#00000066".to_string(),
-            accent: "#a855f7".to_string(),
-            accent_hover: "#c084fc".to_string(),
+            accent: "#3ad7f2".to_string(),
+            accent_hover: "#17a8c4".to_string(),
             success: "#34d399".to_string(),
             warning: "#fbbf24".to_string(),
-            info: "#93c5fd".to_string(),
+            info: "#8f80f8".to_string(),
             danger: "#fb7185".to_string(),
-            focus: "#a855f7".to_string(),
-            title_bar: "#000000".to_string(),
-            card_background: "#181818".to_string(),
-            card_border: "#282828".to_string(),
-            text_primary: "#ffffff".to_string(),
-            text_secondary: "#b3b3b3".to_string(),
-            text_muted: "#808080".to_string(),
+            focus: "#3ad7f2".to_string(),
+            title_bar: "#05070b".to_string(),
+            card_background: "#0d1420".to_string(),
+            card_border: "#1d2836".to_string(),
+            text_primary: "#e9eef7".to_string(),
+            text_secondary: "#97a4b8".to_string(),
+            text_muted: "#6f7c8f".to_string(),
             skeleton_base: "#ffffff1a".to_string(),
             skeleton_shimmer: "#ffffff26".to_string(),
             saved_colors: [
-                "#a855f7",
-                "#2dd4bf",
-                "#fbbf24",
-                "#f472b6",
-                "#fb7185",
-                "#a78bfa",
-                "#121212",
-                "#282828",
-                "#ffffff80",
+                "#3ad7f2", "#17a8c4", "#8f80f8", "#34d399", "#fbbf24", "#fb7185", "#05070b",
+                "#0a0f18", "#e9eef7",
             ]
             .iter()
             .map(|hex| hex.to_string())
             .collect(),
             saved_gradients: vec![
-                saved_gradient(135.0, "#a855f7", "#121212"),
-                saved_gradient(135.0, "#2dd4bf", "#000000"),
-                saved_gradient(135.0, "#fbbf24", "#181818"),
-                saved_gradient(135.0, "#f472b6", "#121212"),
-                saved_gradient(135.0, "#fb7185", "#282828"),
-                saved_gradient(135.0, "#a78bfa", "#000000"),
+                saved_gradient(135.0, "#3ad7f2", "#0a0f18"),
+                saved_gradient(135.0, "#8f80f8", "#05070b"),
+                saved_gradient(135.0, "#17a8c4", "#05070b"),
+                saved_gradient(135.0, "#34d399", "#0a0f18"),
+                saved_gradient(135.0, "#fbbf24", "#0d1420"),
+                saved_gradient(135.0, "#fb7185", "#05070b"),
             ],
         }
     }
@@ -171,7 +166,7 @@ impl Default for ThemeConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            config_version: 10,
+            config_version: 11,
             server_url: "http://127.0.0.1:11470".to_string(),
             active_tab: 0,
             auto_launch_player: true,
@@ -570,6 +565,32 @@ impl AppConfig {
             }
             self.config_version = 10;
         }
+        if self.config_version < 11 {
+            // Align the shipped default with the official SENZO brand (cyan on
+            // navy). Only the untouched violet OLED default is moved; a custom
+            // palette or saved swatches are preserved verbatim.
+            let shipped_violet_default = self.theme.active_preset_idx == 13
+                && self.theme.background.eq_ignore_ascii_case("#000000")
+                && self
+                    .theme
+                    .secondary_background
+                    .eq_ignore_ascii_case("#121212")
+                && self.theme.accent.eq_ignore_ascii_case("#a855f7")
+                && self.theme.focus.eq_ignore_ascii_case("#a855f7")
+                && self.theme.card_background.eq_ignore_ascii_case("#181818")
+                && self.theme.card_border.eq_ignore_ascii_case("#282828")
+                && self.theme.text_primary.eq_ignore_ascii_case("#ffffff");
+            if shipped_violet_default {
+                let font_family = std::mem::take(&mut self.theme.font_family);
+                let saved_colors = std::mem::take(&mut self.theme.saved_colors);
+                let saved_gradients = std::mem::take(&mut self.theme.saved_gradients);
+                self.theme = ThemeConfig::default();
+                self.theme.font_family = font_family;
+                self.theme.saved_colors = saved_colors;
+                self.theme.saved_gradients = saved_gradients;
+            }
+            self.config_version = 11;
+        }
         self.config_version != original_version
     }
 }
@@ -743,9 +764,9 @@ mod tests {
         let mut config = legacy_config();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 10);
-        assert_eq!(config.theme.background, "#000000");
-        assert_eq!(config.theme.secondary_background, "#121212");
+        assert_eq!(config.config_version, 11);
+        assert_eq!(config.theme.background, "#05070b");
+        assert_eq!(config.theme.secondary_background, "#0a0f18");
         assert_eq!(config.theme.success, "#34d399");
     }
 
@@ -755,7 +776,7 @@ mod tests {
         config.theme.accent = "#ff3366".to_string();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 10);
+        assert_eq!(config.config_version, 11);
         assert_eq!(config.theme.background, "#070a14");
         assert_eq!(config.theme.accent, "#ff3366");
     }
@@ -775,8 +796,8 @@ mod tests {
 
         assert_eq!(config.theme.background, "#111111");
         assert_eq!(config.theme.accent, "#abcdef");
-        assert_eq!(config.theme.drawer_background, "#121212ee");
-        assert_eq!(config.theme.text_muted, "#808080");
+        assert_eq!(config.theme.drawer_background, "#0a0f18ee");
+        assert_eq!(config.theme.text_muted, "#6f7c8f");
     }
 
     #[test]
@@ -814,16 +835,16 @@ mod tests {
         let mut config = version_eight_oled_config();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 10);
-        assert_eq!(config.theme.active_preset_idx, 13);
-        assert_eq!(config.theme.background, "#000000");
-        assert_eq!(config.theme.accent, "#a855f7");
+        assert_eq!(config.config_version, 11);
+        assert_eq!(config.theme.active_preset_idx, 0);
+        assert_eq!(config.theme.background, "#05070b");
+        assert_eq!(config.theme.accent, "#3ad7f2");
         assert!(config.living_room_mode);
         assert!(config.esc_exit_fullscreen);
     }
 
     #[test]
-    fn migrates_the_untouched_console_graphite_theme_to_oled() {
+    fn migrates_the_untouched_console_graphite_theme_to_brand() {
         let mut config = AppConfig {
             config_version: 9,
             ..Default::default()
@@ -843,11 +864,11 @@ mod tests {
         config.theme.text_muted = "#7d8694".to_string();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 10);
-        assert_eq!(config.theme.active_preset_idx, 13);
-        assert_eq!(config.theme.background, "#000000");
-        assert_eq!(config.theme.accent, "#a855f7");
-        assert_eq!(config.theme.card_background, "#181818");
+        assert_eq!(config.config_version, 11);
+        assert_eq!(config.theme.active_preset_idx, 0);
+        assert_eq!(config.theme.background, "#05070b");
+        assert_eq!(config.theme.accent, "#3ad7f2");
+        assert_eq!(config.theme.card_background, "#0d1420");
     }
 
     #[test]
@@ -857,7 +878,7 @@ mod tests {
         config.theme.focus = "#ff3366".to_string();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 10);
+        assert_eq!(config.config_version, 11);
         assert_eq!(config.theme.background, "#000000");
         assert_eq!(config.theme.accent, "#ff3366");
         assert!(config.living_room_mode);
