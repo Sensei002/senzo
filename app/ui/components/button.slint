@@ -27,7 +27,11 @@ export component ButtonSurface inherits Rectangle {
     in property <length> focus-outline-size: Theme.focus-outline-size;
     opacity: root.enabled ? 1 : 0.5;
     border-width: root.has-focus ? root.focus-outline-size : 0px;
-    border-color: Theme.surface-light;
+    border-color: Theme.focus;
+    // Keyboard focus is an accent ring plus a soft halo. The halo is pinned to
+    // the focus state only, so hover never repaints a blur.
+    drop-shadow-blur: root.has-focus ? 0.65 * Theme.root-font-size : 0px;
+    drop-shadow-color: Theme.focus.with-alpha(0.55);
     // Rectangle is transparent by default. Do not bind background here: a base
     // binding competing with a derived button's background made the animation
     // fade through transparent and flash dark for one frame on hover-out.
@@ -67,6 +71,11 @@ export component ButtonSurface inherits Rectangle {
     }
     animate border-color {
         duration: 90ms;
+        easing: ease-out;
+        enabled: Theme.motion-enabled;
+    }
+    animate drop-shadow-blur {
+        duration: 140ms;
         easing: ease-out;
         enabled: Theme.motion-enabled;
     }
@@ -171,7 +180,8 @@ export component PillButton inherits ButtonSurface {
         || (root.has-hover && root.show-hover-outline)
         ? Theme.focus-outline-size
         : 0px;
-    border-color: root.has-hover ? root.hover-outline-color : root.outline-color;
+    border-color: root.has-focus ? Theme.focus
+        : (root.has-hover ? root.hover-outline-color : root.outline-color);
     background: root.has-hover
         ? root.hover-color
         : (root.primary ? root.accent-color : root.surface-color);
@@ -180,10 +190,13 @@ export component PillButton inherits ButtonSurface {
         ? ((root.has-hover || root.has-focus) ? 1 : root.idle-opacity)
         : 0.5;
     // A pinned shadow on primary actions keeps depth without repainting a
-    // blur on every hover frame. Hover itself is a flat color hand-off.
-    drop-shadow-blur: root.primary ? 0.8 * root.unit : 0px;
+    // blur on every hover frame. Hover itself is a flat color hand-off; focus
+    // promotes the same shadow into the shared accent halo.
+    drop-shadow-blur: root.has-focus ? 0.9 * root.unit : (root.primary ? 0.8 * root.unit : 0px);
     drop-shadow-offset-y: root.primary ? 0.18 * root.unit : 0px;
-    drop-shadow-color: root.primary ? Theme.primary-accent.with-alpha(0.28) : transparent;
+    drop-shadow-color: root.has-focus
+        ? Theme.focus.with-alpha(0.65)
+        : (root.primary ? Theme.primary-accent.with-alpha(0.28) : transparent);
     // ButtonSurface owns the hover animation. Re-declaring background here
     // started a second animation on the same property and flashed dark for a
     // frame when the pointer left a pill.

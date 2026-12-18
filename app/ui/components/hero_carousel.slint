@@ -98,7 +98,8 @@ export component HeroCarousel inherits Rectangle {
         };
 
     // Eight seconds is long enough to read the synopsis, but short enough that
-    // the home page keeps moving for someone who never touches the dots.
+    // the home page keeps moving for someone who never touches the bars. The
+    // indicator bars fill over the same 8 s window.
     advance-timer := Timer {
         interval: 8s;
         running: root.slides.length > 1 && !root.fading && !root.console-focused
@@ -249,23 +250,70 @@ export component HeroCarousel inherits Rectangle {
         }
     }
 
-    // Progress dots double as direct navigation. They sit over the artwork's
-    // lower-right corner where the bottom scrim is already dark.
+    // Segmented progress bars double as direct navigation and show how long
+    // the current slide has left to run. They sit over the artwork's lower-right
+    // corner where the bottom scrim is already dark.
     HorizontalLayout {
         x: parent.width - self.width - 3.5 * root.unit;
         y: parent.height - 3.4 * root.unit;
-        width: root.slides.length * 1.35 * root.unit;
+        width: root.slides.length * 2.2 * root.unit
+            + max(0, root.slides.length - 1) * 0.4 * root.unit;
         height: 1.4 * root.unit;
-        spacing: 0.45 * root.unit;
+        spacing: 0.4 * root.unit;
         alignment: end;
 
-        for index in root.slides.length : Rectangle {
-            width: index == root.active-index ? 1.7 * root.unit : 0.55 * root.unit;
-            height: 0.55 * root.unit;
+        for index in root.slides.length : segment := Rectangle {
+            property <bool> is-active: index == root.active-index;
+            // `filling` gates the 8 s width animation: the reset to zero on
+            // deactivation must be instant, only the fill itself animates.
+            property <bool> filling: false;
+            property <float> progress: 0.0;
+
+            width: 2.2 * root.unit;
+            height: 0.26 * root.unit;
             border-radius: self.height / 2;
-            background: index == root.active-index ? Theme.primary-accent : Theme.surface-light-30;
-            animate width { duration: Theme.motion-control; easing: ease-out; enabled: Theme.motion-enabled; }
-            animate background { duration: Theme.motion-control; enabled: Theme.motion-enabled; }
+            background: Theme.surface-light-30;
+            clip: true;
+
+            init => {
+                if (self.is-active) {
+                    fill-timer.start();
+                }
+            }
+
+            changed is-active => {
+                fill-timer.stop();
+                self.filling = false;
+                self.progress = 0.0;
+                if (self.is-active) {
+                    fill-timer.start();
+                }
+            }
+
+            fill-timer := Timer {
+                interval: 1ms;
+                running: false;
+                triggered => {
+                    self.stop();
+                    segment.filling = true;
+                    segment.progress = 1.0;
+                }
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * parent.progress;
+                height: parent.height;
+                border-radius: parent.border-radius;
+                background: Theme.primary-accent;
+
+                animate width {
+                    duration: 8s;
+                    easing: linear;
+                    enabled: Theme.motion-enabled && parent.filling;
+                }
+            }
 
             TouchArea {
                 mouse-cursor: MouseCursor.pointer;

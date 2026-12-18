@@ -8,27 +8,50 @@ export component NavTabButton inherits Rectangle {
     in property <image> logo-source;
     in property <bool> has-logo: false;
     in property <bool> selected: false;
+    // The expanded rail is the default desktop shape: every destination shows
+    // its name, so a first-time user never has to guess what an icon means.
+    // Narrow windows fall back to the icon-only rail, where the label appears
+    // on hover or while selected, exactly like the original navigation.
+    in property <bool> expanded: true;
+    in property <length> expanded-width: 11.8 * root.unit;
     in property <length> unit: Theme.root-font-size;
     callback clicked;
     callback double-clicked;
 
     property <length> item-size: max(3.5 * root.unit, 4.8 * root.unit);
-    width: root.item-size;
-    height: root.selected || button.has-hover ? root.item-size : 3.8 * root.unit;
+    width: root.expanded ? root.expanded-width : root.item-size;
+    height: root.expanded
+        ? 3.1 * root.unit
+        : (root.selected || button.has-hover ? root.item-size : 3.8 * root.unit);
     border-radius: Theme.border-radius;
     background: root.selected
-        ? Theme.overlay-hover
+        ? (root.expanded ? Theme.primary-accent.with-alpha(0.15) : Theme.overlay-hover)
         : (button.has-hover ? Theme.overlay-color : transparent);
 
-    animate background, height { duration: Theme.motion-fast; easing: ease-out; enabled: Theme.motion-enabled; }
+    animate background, height {
+        duration: Theme.motion-fast;
+        easing: ease-out;
+        enabled: Theme.motion-enabled;
+    }
 
-    if (root.selected) : Rectangle {
+    // Selection indicator stays mounted so it can spring in and out instead of
+    // popping with a conditional element.
+    Rectangle {
         x: 0px;
         y: (parent.height - self.height) / 2;
         width: 0.18 * root.unit;
-        height: parent.height * 0.52;
+        height: root.selected
+            ? (root.expanded ? 1.7 * root.unit : parent.height * 0.52)
+            : 0.4 * root.unit;
         border-radius: self.width / 2;
         background: Theme.accent;
+        opacity: root.selected ? 1 : 0;
+
+        animate opacity, height {
+            duration: Theme.motion-control;
+            easing: Theme.easing-spring;
+            enabled: Theme.motion-enabled;
+        }
     }
 
     button := ButtonSurface {
@@ -42,8 +65,10 @@ export component NavTabButton inherits Rectangle {
     }
 
     Image {
-        x: (parent.width - self.width) / 2;
-        y: root.selected || button.has-hover ? 0.5 * root.unit : (parent.height - self.height) / 2;
+        x: root.expanded ? 0.95 * root.unit : (parent.width - self.width) / 2;
+        y: root.expanded
+            ? (parent.height - self.height) / 2
+            : (root.selected || button.has-hover ? 0.5 * root.unit : (parent.height - self.height) / 2);
         width: 2.2 * root.unit;
         height: 2.2 * root.unit;
         source: root.has-logo
@@ -55,10 +80,26 @@ export component NavTabButton inherits Rectangle {
         opacity: root.has-logo ? 1 : (root.selected ? 1 : (button.has-hover ? 0.95 : 0.80));
         image-fit: contain;
 
-        animate y { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
+        animate x, y, opacity { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
     }
 
-    if (root.selected || button.has-hover) : Text {
+    if (root.expanded) : Text {
+        x: 3.2 * root.unit;
+        y: 0px;
+        width: parent.width - self.x - 0.5 * root.unit;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? Theme.primary-foreground : Theme.text-secondary;
+        font-size: 0.95 * root.unit;
+        font-weight: root.selected ? 600 : 500;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+        overflow: elide;
+
+        animate color { duration: Theme.motion-hover; enabled: Theme.motion-enabled; }
+    }
+
+    if (!root.expanded && (root.selected || button.has-hover)) : Text {
         z: 10;
         x: 0.5 * root.unit;
         y: 2.95 * root.unit;
@@ -82,6 +123,7 @@ export component Sidebar inherits Rectangle {
     in property <int> active-tab;
     in property <length> unit: Theme.root-font-size;
     in property <string> server-status: "Offline";
+    in property <bool> expanded: true;
     in property <IconData> board-icon;
     in property <IconData> discover-icon;
     in property <IconData> library-icon;
@@ -91,6 +133,7 @@ export component Sidebar inherits Rectangle {
 
     callback change-tab(int);
     callback tab-double-clicked(int);
+    callback shortcuts-requested;
 
     width: Theme.vertical-nav-bar-size;
     background: Theme.sidebar-background;
@@ -105,15 +148,15 @@ export component Sidebar inherits Rectangle {
     VerticalLayout {
         width: parent.width;
         alignment: start;
-        padding-top: 0.8 * root.unit;
-        spacing: 0.6 * root.unit;
+        padding-top: root.expanded ? 1.0 * root.unit : 0.8 * root.unit;
+        spacing: root.expanded ? 0.3 * root.unit : 0.6 * root.unit;
 
         Rectangle {
             width: parent.width;
-            height: 3.2 * root.unit;
+            height: root.expanded ? 4.4 * root.unit : 3.2 * root.unit;
             background: transparent;
 
-            Rectangle {
+            if (!root.expanded) : Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 4.9 * root.unit;
@@ -123,10 +166,10 @@ export component Sidebar inherits Rectangle {
             }
 
             Image {
-                x: (parent.width - self.width) / 2;
+                x: root.expanded ? 0.95 * root.unit : (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 4.6 * root.unit;
-                height: 2.4 * root.unit;
+                width: root.expanded ? 4.5 * root.unit : 4.6 * root.unit;
+                height: root.expanded ? 3.0 * root.unit : 2.4 * root.unit;
                 source: @image-url("../assets/images/senzo-logo.png");
                 image-fit: contain;
                 opacity: 0.95;
@@ -135,6 +178,8 @@ export component Sidebar inherits Rectangle {
 
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("Board");
             icon-source: @image-url("../assets/images/icons/home-outline.svg");
@@ -145,6 +190,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("Discover" => "Discover");
             icon-source: @image-url("../assets/images/icons/discover-outline.svg");
@@ -155,6 +202,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("Library" => "Library");
             icon-source: @image-url("../assets/images/icons/library-outline.svg");
@@ -165,6 +214,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("Calendar");
             icon-source: @image-url("../assets/images/icons/calendar-outline.svg");
@@ -175,6 +226,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("ADDONS" => "Addons");
             icon-source: @image-url("../assets/images/icons/addons-outline.svg");
@@ -185,6 +238,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("Plugins");
             icon-source: @image-url("../assets/images/icons/plugins-outline.svg");
@@ -195,6 +250,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("DOWNLOADS_TITLE" => "Downloads");
             icon-source: @image-url("../assets/images/icons/download.svg");
@@ -205,6 +262,8 @@ export component Sidebar inherits Rectangle {
         }
         NavTabButton {
             x: (parent.width - self.width) / 2;
+            expanded: root.expanded;
+            expanded-width: parent.width - 1.2 * root.unit;
             unit: root.unit;
             label: @tr("SETTINGS" => "Settings");
             icon-source: @image-url("../assets/images/icons/settings-outline.svg");
@@ -212,6 +271,53 @@ export component Sidebar inherits Rectangle {
             selected: root.active-tab == 4 || root.active-tab == 10;
             clicked => { root.change-tab(4); }
             double-clicked => { root.tab-double-clicked(4); }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        // Keyboard guide trigger pinned to the bottom of the rail. It teaches
+        // the "?" shortcut by simply existing.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            width: root.expanded ? parent.width - 1.2 * root.unit : 4.8 * root.unit;
+            height: root.expanded ? 2.9 * root.unit : 3.6 * root.unit;
+            border-radius: Theme.border-radius;
+            background: shortcuts-button.has-hover ? Theme.overlay-color : transparent;
+
+            animate background { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
+
+            shortcuts-button := ButtonSurface {
+                width: parent.width;
+                height: parent.height;
+                border-radius: parent.border-radius;
+                accessible-name: @tr("Keyboard shortcuts");
+                focus-on-tab-navigation: false;
+                clicked => { root.shortcuts-requested(); }
+            }
+
+            Image {
+                x: root.expanded ? 1.05 * root.unit : (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 1.7 * root.unit;
+                height: 1.7 * root.unit;
+                source: @image-url("../assets/images/icons/help.svg");
+                colorize: Theme.text-secondary;
+                opacity: shortcuts-button.has-hover ? 1 : 0.7;
+                image-fit: contain;
+            }
+
+            if (root.expanded) : Text {
+                x: 3.2 * root.unit;
+                width: parent.width - self.x - 0.5 * root.unit;
+                height: parent.height;
+                text: @tr("Shortcuts");
+                color: Theme.text-secondary;
+                font-size: 0.9 * root.unit;
+                font-weight: 500;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                overflow: elide;
+            }
         }
     }
 }

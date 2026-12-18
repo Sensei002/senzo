@@ -77,6 +77,7 @@ mod single_instance;
 mod taskbar_media;
 mod theme_studio;
 mod thumbnail_preview;
+mod toasts;
 mod torrent_cache_cleanup;
 mod torrent_file;
 mod tray;
@@ -88,6 +89,7 @@ mod window_style;
 // Modular sub-files
 mod app_model;
 mod callbacks;
+mod commands;
 mod discord;
 mod event_loop;
 mod logger;

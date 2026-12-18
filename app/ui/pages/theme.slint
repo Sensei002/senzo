@@ -9,6 +9,8 @@ import { Slider } from "../components/slider.slint";
 import { ColorUtils } from "../components/color_utils.slint";
 import { MediaCard, MediaCardItem } from "../components/media_card.slint";
 import { Chip } from "../components/chip.slint";
+import { MotionLab } from "../components/motion_lab.slint";
+import { ToggleSwitch } from "../components/toggle.slint";
 
 struct ThemePreset {
     name: string,
@@ -696,6 +698,12 @@ export component ThemePage inherits Rectangle {
     private property <int> active-canvas-tab: 0; // 0: SENZO, 1: Player, 2: Library, 3: Addons
     in-out property <int> selected-preset-idx: Theme.active-preset-idx;
     private property <bool> preset-dropdown-open: false;
+    private property <bool> motion-lab-open: false;
+
+    // "Other" tab live values. Radius and blur are driven straight through to
+    // the global tokens so the whole app reflects the studio's choices.
+    private property <float> corner-radius-px: Theme.border-radius / 1px;
+    private property <float> glass-blur-px: Theme.outer-glow-blur / 1px;
 
     private property <bool> sec-primary: true;
     private property <bool> sec-secondary: true;
@@ -1372,7 +1380,7 @@ export component ThemePage inherits Rectangle {
                         }
                     }
 
-                    // Tab 3: Other Customizers (Border Radius, Blur, Scrims)
+                    // Tab 3: Other Customizers (Border Radius, Blur, Motion)
                     if (root.active-left-tab == 3) : ScrollView {
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
@@ -1382,16 +1390,71 @@ export component ThemePage inherits Rectangle {
 
                             Text { text: @tr("Layout & Surfaces"); color: Theme.primary-foreground; font-size: 1 * root.unit; font-weight: 700; }
 
+                            // Corner Radius drives the shared radius ladder.
                             VerticalLayout {
                                 spacing: 0.4 * root.unit;
-                                Text { text: @tr("Corner Radius (px)"); color: Theme.text-secondary; font-size: 0.8 * root.unit; }
-                                Slider { height: 2 * root.unit; unit: root.unit; value: 10; minimum: 0; maximum: 24; }
+                                HorizontalLayout {
+                                    Text { text: @tr("Corner Radius (px)"); color: Theme.text-secondary; font-size: 0.8 * root.unit; horizontal-stretch: 1; }
+                                    Text { text: Math.round(root.corner-radius-px) + " px"; color: Theme.primary-accent; font-size: 0.8 * root.unit; font-weight: 700; }
+                                }
+                                Slider {
+                                    height: 2 * root.unit;
+                                    unit: root.unit;
+                                    value <=> root.corner-radius-px;
+                                    minimum: 0; maximum: 24; step: 1;
+                                    changed(val) => {
+                                        Theme.border-radius = val * 1px;
+                                        Theme.compact-radius = val * 0.667 * 1px;
+                                        Theme.radius-control = val * 0.667 * 1px;
+                                        Theme.radius-card = val * 1px;
+                                        Theme.radius-sheet = val * 1.333 * 1px;
+                                    }
+                                }
                             }
 
+                            // Glass blur controls the soft shadow halo used by sheets.
                             VerticalLayout {
                                 spacing: 0.4 * root.unit;
-                                Text { text: @tr("Glassmorphism Blur"); color: Theme.text-secondary; font-size: 0.8 * root.unit; }
-                                Slider { height: 2 * root.unit; unit: root.unit; value: 20; minimum: 0; maximum: 40; }
+                                HorizontalLayout {
+                                    Text { text: @tr("Glassmorphism Blur"); color: Theme.text-secondary; font-size: 0.8 * root.unit; horizontal-stretch: 1; }
+                                    Text { text: Math.round(root.glass-blur-px) + " px"; color: Theme.primary-accent; font-size: 0.8 * root.unit; font-weight: 700; }
+                                }
+                                Slider {
+                                    height: 2 * root.unit;
+                                    unit: root.unit;
+                                    value <=> root.glass-blur-px;
+                                    minimum: 0; maximum: 40; step: 1;
+                                    changed(val) => { Theme.outer-glow-blur = val * 1px; }
+                                }
+                            }
+
+                            Text { text: @tr("MOTION & FEEL"); color: Theme.text-muted; font-size: 0.75 * root.unit; font-weight: 700; letter-spacing: 0.05 * root.unit; }
+
+                            // Quick motion switch; the full tuning lab is one tap away.
+                            Rectangle {
+                                height: 3 * root.unit;
+                                border-radius: Theme.compact-radius;
+                                background: Theme.overlay;
+                                border-width: 1px;
+                                border-color: Theme.card-border;
+                                HorizontalLayout {
+                                    padding-left: 0.75 * root.unit;
+                                    padding-right: 0.75 * root.unit;
+                                    spacing: root.unit;
+                                    alignment: space-between;
+                                    Text { text: @tr("Interface motion"); color: Theme.text-secondary; font-size: 0.8 * root.unit; vertical-alignment: center; horizontal-stretch: 1; }
+                                    ToggleSwitch { unit: root.unit; checked <=> Theme.motion-enabled; active-color: Theme.primary-accent; }
+                                }
+                            }
+
+                            PillButton {
+                                unit: root.unit;
+                                height: 3 * root.unit;
+                                label: @tr("Open Motion Tuning Lab");
+                                icon-source: @image-url("../assets/images/icons/motion.svg");
+                                show-icon: true;
+                                outlined: true;
+                                clicked => { root.motion-lab-open = true; }
                             }
                         }
                     }
@@ -1487,6 +1550,17 @@ export component ThemePage inherits Rectangle {
                     }
                 }
             }
+        }
+
+        // Motion tuning lab overlay. Kept inside the studio so its live
+        // controls and the demo share the same page lifetime.
+        MotionLab {
+            width: 100%;
+            height: 100%;
+            z: 60;
+            unit: root.unit;
+            open: root.motion-lab-open;
+            close-requested => { root.motion-lab-open = false; }
         }
     }
 }

@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+import { Theme, Morph } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 
 export struct MediaCardItem {
@@ -75,18 +75,23 @@ export component MediaCard inherits Rectangle {
         : (root.poster-shape == "square"
             ? root.poster-width
             : root.poster-width * Theme.poster-shape-ratio);
-    // Pointer-down compression for the whole card. Cards are the most repeated
-    // element on screen, so only the render transform changes; timing stays
-    // constant because Slint 1.17 crashes on animation timing that reads a
-    // property used nowhere else.
+    // Hover lift and pointer-down compression for the whole card. Cards are
+    // the most repeated element on screen, so only the render transform
+    // changes: hover lifts to 1.04 over 180 ms and settles back over 120 ms,
+    // while a held pointer compresses the lifted card on the spring curve.
+    // Both `card-held` and `highlighted` are read by other bindings, so the
+    // timing expressions never depend on a property that exists only here.
     property <bool> card-held: card-button.pressed;
     private property <float> pressed-scale:
         root.card-held && Theme.motion-enabled ? Theme.press-scale : 1.0;
+    private property <float> hover-scale:
+        root.highlighted && root.enable-hover-scale ? 1.04 : 1.0;
     transform-origin: { x: self.width / 2, y: self.height / 2 };
-    transform-scale: root.pressed-scale * 100%;
+    transform-scale: root.pressed-scale * root.hover-scale * 100%;
     animate transform-scale {
-        duration: Theme.motion-spring;
-        easing: Theme.easing-spring;
+        duration: root.card-held ? Theme.motion-spring
+            : (root.highlighted ? 180ms : 120ms);
+        easing: root.card-held ? Theme.easing-spring : cubic-bezier(0.22, 1, 0.36, 1);
         enabled: Theme.motion-enabled;
     }
     property <bool> highlighted: card-button.has-hover || close-button.has-hover
@@ -102,7 +107,16 @@ export component MediaCard inherits Rectangle {
         accessible-name: root.item.title;
         border-width: 0px;
         focus-outline-size: 0px;
-        clicked => { root.clicked(); }
+        clicked => {
+            // Record the poster rect in window coordinates so Details can fly
+            // a ghost out of exactly where the user clicked.
+            Morph.origin-x = root.absolute-position.x + root.unit;
+            Morph.origin-y = root.absolute-position.y + root.unit;
+            Morph.origin-w = root.poster-width;
+            Morph.origin-h = root.poster-height;
+            Morph.armed = true;
+            root.clicked();
+        }
         double-clicked => { root.double-clicked(); }
         context-requested(x, y) => { root.context-requested(x, y); }
     }
@@ -134,8 +148,10 @@ export component MediaCard inherits Rectangle {
         }
     }
 
-    // CSS box-shadow equivalent: hollow 0.2rem stroke outline around the poster.
-    if (root.highlighted) : Rectangle {
+    // CSS box-shadow equivalent: hollow 0.2rem stroke outline around the
+    // poster. Kept mounted so the ring fades in and out with the hover lift
+    // instead of popping into existence.
+    Rectangle {
         x: root.unit - 0.2 * root.unit;
         y: root.unit - 0.2 * root.unit;
         width: root.poster-width + 0.4 * root.unit;
@@ -146,6 +162,13 @@ export component MediaCard inherits Rectangle {
         drop-shadow-blur: root.console-focused ? 0.9 * root.unit : 0px;
         drop-shadow-color: Theme.primary-accent;
         background: transparent;
+        opacity: root.highlighted ? 1.0 : 0.0;
+
+        animate opacity {
+            duration: root.highlighted ? 160ms : 120ms;
+            easing: ease-out;
+            enabled: Theme.motion-enabled;
+        }
         animate drop-shadow-blur { duration: Theme.motion-focus; easing: ease-out; enabled: Theme.motion-enabled; }
     }
 
@@ -157,6 +180,17 @@ export component MediaCard inherits Rectangle {
         background: Theme.overlay-color;
         border-radius: Theme.border-radius;
         clip: true;
+        // Soft lift shadow under the hovered poster. Pinned to 0 when idle so
+        // only the card under the pointer pays for a blur.
+        drop-shadow-blur: root.highlighted && root.enable-hover-scale ? 1.4 * root.unit : 0px;
+        drop-shadow-offset-y: root.highlighted && root.enable-hover-scale ? 0.55 * root.unit : 0px;
+        drop-shadow-color: #000000B3;
+
+        animate drop-shadow-blur, drop-shadow-offset-y {
+            duration: root.highlighted ? 180ms : 120ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+            enabled: Theme.motion-enabled;
+        }
 
         if (root.item.poster.width == 0 || (root.enable-lazy-loading && !root.is-visible)) : Image {
             x: parent.width * 0.1;
@@ -247,6 +281,14 @@ export component MediaCard inherits Rectangle {
                 : Theme.background.with-alpha(0.4);
             accessible-name: @tr("PLAYER_PLAY" => "Play");
             clicked => { root.play-clicked(); }
+            // The play pill pops forward on hover on the inherited spring
+            // curve, and still compresses while held.
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: (play-button.pressed && Theme.motion-enabled
+                    ? Theme.press-scale : 1.0)
+                * (root.highlighted ? 1.10 : 1.0) * 100%;
+            drop-shadow-blur: root.highlighted ? 0.9 * root.unit : 0px;
+            drop-shadow-color: Theme.secondary-accent.with-alpha(0.45);
 
             Image {
                 x: (parent.width - self.width) / 2;
@@ -338,13 +380,23 @@ export component MediaCard inherits Rectangle {
             width: parent.width - (root.show-menu-button ? 2.5 * root.unit : root.unit);
             height: parent.height;
             text: root.item.title;
-            color: Theme.primary-foreground;
+            // Idle titles sit a step back so the hovered card's title reads as
+            // the active one.
+            color: root.highlighted
+                ? Theme.primary-foreground
+                : Theme.primary-foreground.with-alpha(0.84);
             font-size: root.unit;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
             wrap: word-wrap;
             overflow: elide;
+
+            animate color {
+                duration: root.highlighted ? 160ms : 120ms;
+                easing: ease-out;
+                enabled: Theme.motion-enabled;
+            }
         }
 
         if (root.show-menu-button) : menu-button := ButtonSurface {
@@ -355,6 +407,8 @@ export component MediaCard inherits Rectangle {
             interaction-enabled: root.highlighted;
             opacity: root.highlighted ? 1 : 0;
             clicked => { root.menu-clicked(); }
+
+            animate opacity { duration: Theme.motion-hover; easing: ease-out; enabled: Theme.motion-enabled; }
 
             Image {
                 y: root.unit;

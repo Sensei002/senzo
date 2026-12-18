@@ -39,6 +39,7 @@ export component LibraryPage inherits Rectangle {
     callback local-add-root(string);
     callback local-rescan;
     callback local-play(string);
+    callback open-discover;
     in-out property <length> scroll-y: 0px;
 
     private property <bool> pagination-latched: false;
@@ -188,6 +189,8 @@ export component LibraryPage inherits Rectangle {
                 : (root.continue-watching-mode
                 ? @tr("Start watching something and it will appear here.")
                 : @tr("Add movies and series to find them here."));
+            action-label: root.local-mode ? "" : @tr("Discover something to watch");
+            action => { root.open-discover(); }
         }
 
         if (root.local-mode && root.local-scan-status != "") : Text {

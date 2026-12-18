@@ -15,6 +15,7 @@ export component SearchPage inherits Rectangle {
     callback item-selected(string, string, string);
     callback catalog-visible(int);
     callback poster-requested(string);
+    callback open-addons;
 
     in property <length> unit: Theme.root-font-size;
     property <int> visible-count: root.width > 2100px ? 9 :
@@ -92,6 +93,9 @@ export component SearchPage inherits Rectangle {
         unit: root.unit;
         icon-source: @image-url("../assets/images/icons/addons-outline.svg");
         title: @tr("No installed addons support search");
+        message: @tr("Install an add-on that provides a search catalog to search here.");
+        action-label: @tr("Open add-ons");
+        action => { root.open-addons(); }
     }
 
     if (root.query != "" && !root.loading && root.catalog-count > 0 && root.sections.length == 0) : EmptyState {

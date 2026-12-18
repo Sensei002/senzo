@@ -76,6 +76,17 @@ export global Theme {
     // scrollbar widths intentionally remain device independent pixel values.
     in-out property <length> border-radius: 0.75 * Theme.root-font-size;
     in-out property <length> compact-radius: 0.5 * Theme.root-font-size;
+    // Radius ladder: 8 px controls, 12 px cards (border-radius), 16 px sheets
+    // and modals. Pills keep using half their height.
+    in-out property <length> radius-control: 0.5 * Theme.root-font-size;
+    in-out property <length> radius-card: 0.75 * Theme.root-font-size;
+    in-out property <length> radius-sheet: 1 * Theme.root-font-size;
+    // Elevation ladder: raised surfaces get one step above the card tone plus
+    // a hairline top stroke; shadows stay soft and neutral so the accent is
+    // never competed with.
+    in-out property <color> surface-raised: #16161B;
+    in-out property <color> surface-stroke: #FFFFFF14;
+    in-out property <color> elevation-shadow: #000000A6;
     in-out property <length> focus-outline-size: 2px;
     in-out property <length> scrollbar-size: 6px;
     in-out property <length> horizontal-nav-bar-size: 5.5 * Theme.root-font-size;
@@ -131,4 +142,16 @@ export global Theme {
     // this semantic token separate preserves runtime theme customization.
     in-out property <color> skeleton-base: #ffffff1a;
     in-out property <color> skeleton-shimmer: #ffffff26;
+}
+
+// Shared-element handoff between a clicked poster and the Details page. The
+// card records its poster rect in window coordinates before the click reaches
+// Rust; Details consumes the armed rect on mount and flies a ghost from there
+// into the backdrop. A plain global keeps every page decoupled from Details.
+export global Morph {
+    in-out property <length> origin-x: 0px;
+    in-out property <length> origin-y: 0px;
+    in-out property <length> origin-w: 0px;
+    in-out property <length> origin-h: 0px;
+    in-out property <bool> armed: false;
 }

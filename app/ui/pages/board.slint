@@ -88,6 +88,7 @@ export component BoardPage inherits Rectangle {
     in property <bool> show-server-warning: false;
 
     callback item-selected(string, string, string);
+    callback browse-addons;
     callback play-clicked(string);
     callback hero-play-requested(string, string);
     callback hero-details-requested(string, string);
@@ -273,6 +274,58 @@ export component BoardPage inherits Rectangle {
         }
     }
 
+    // Staggered first wave. Rows claim an entrance slot in mount order, so
+    // only the rows that mount with the catalogue stagger in. Rows that mount
+    // later while scrolling already find their index below the floor and
+    // appear settled, which keeps the virtualized list from replaying the
+    // entrance every time a shelf scrolls back into view.
+    private property <int> entrance-floor: 0;
+
+    public function claim-entrance(index: int) -> bool {
+        if (index >= root.entrance-floor) {
+            root.entrance-floor = index + 1;
+            return true;
+        }
+        return false;
+    }
+
+    pure function stagger-delay(index: int) -> duration {
+        return index <= 0 ? 0ms
+            : (index == 1 ? 35ms
+            : (index == 2 ? 70ms
+            : (index == 3 ? 105ms
+            : (index == 4 ? 140ms
+            : (index == 5 ? 175ms
+            : (index == 6 ? 210ms
+            : (index == 7 ? 245ms : 280ms)))))));
+    }
+
+    // Skeleton-to-content crossfade. The placeholder list stays mounted for a
+    // beat after the catalogue lands so it can fade out under the incoming
+    // rows instead of vanishing on the same frame they appear.
+    private property <bool> placeholder-visible: root.loading && root.sections.length == 0;
+    private property <bool> placeholder-sticky: false;
+    private property <bool> placeholder-mounted: root.placeholder-visible || root.placeholder-sticky;
+
+    changed placeholder-visible => {
+        if (root.placeholder-visible) {
+            root.placeholder-sticky = false;
+            placeholder-unmount-timer.stop();
+        } else {
+            root.placeholder-sticky = true;
+            placeholder-unmount-timer.restart();
+        }
+    }
+
+    placeholder-unmount-timer := Timer {
+        interval: 220ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.placeholder-sticky = false;
+        }
+    }
+
     background: transparent;
 
     board-reveal-timer := Timer {
@@ -284,12 +337,19 @@ export component BoardPage inherits Rectangle {
         }
     }
 
-    if (root.loading && root.sections.length == 0) : ListView {
+    if (root.placeholder-mounted) : ListView {
         x: root.unit;
         y: 0px;
         width: max(0px, root.width - 2 * root.unit);
         height: parent.height;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        opacity: root.placeholder-visible ? 1.0 : 0.0;
+
+        animate opacity {
+            duration: 180ms;
+            easing: ease-out;
+            enabled: Theme.motion-enabled;
+        }
 
         for _catalog in [0, 1, 2] : MetaRowPlaceholder {
             width: parent.width;
@@ -306,7 +366,9 @@ export component BoardPage inherits Rectangle {
         unit: root.unit;
         icon-source: @image-url("../assets/images/icons/home-outline.svg");
         title: @tr("Nothing to watch yet");
-        message: @tr("Your recommendations and continue-watching items will appear here.");
+        message: @tr("Add-ons supply the catalogs and streams. Install one to fill this page.");
+        action-label: @tr("Browse add-ons");
+        action => { root.browse-addons(); }
     }
 
     // A faint console ambience sits behind the shelves without competing with
@@ -333,22 +395,27 @@ export component BoardPage inherits Rectangle {
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
         // One restrained entrance for the whole board when the catalogue
-        // lands. Rows themselves never animate on mount: the list is
-        // virtualized, so a per-row reveal would fire every time the user
-        // scrolls a shelf into being.
+        // lands. Per-row reveals are gated by BoardPage.claim-entrance(): only
+        // the rows that mount with the catalogue take a stagger slot, so a
+        // shelf that scrolls back into view never replays its entrance.
         //
-        // This moves the list and never fades it. A reveal that starts at
-        // zero opacity leaves the board invisible but still clickable when
-        // its trigger is missed, which is exactly what happened once the
-        // catalogue was already loaded at construction and the change
-        // handler never ran.
+        // The list settles from a small offset instead of staying hidden: a
+        // reveal that starts at zero opacity leaves the board invisible but
+        // still clickable when its trigger is missed. `init` arms the timer so
+        // a catalogue that was already loaded at construction still settles.
         private property <bool> settled: false;
         init => { board-reveal-timer.restart(); }
         y: self.settled ? 0px : 10px;
+        opacity: self.settled ? 1.0 : 0.0;
 
         animate y {
             duration: Theme.motion-enter;
             easing: Theme.easing-enter;
+            enabled: Theme.motion-enabled;
+        }
+        animate opacity {
+            duration: Theme.motion-control;
+            easing: ease-out;
             enabled: Theme.motion-enabled;
         }
 
@@ -356,7 +423,7 @@ export component BoardPage inherits Rectangle {
         // clamped to the hero's own height so the shelves below never move.
         private property <length> hero-drift: min(max(0px, -self.viewport-y), root.hero-height);
 
-        for section[index] in root.sections : Rectangle {
+        for section[index] in root.sections : section-row := Rectangle {
             property <string> p-shape: section.poster-shape != "" ? section.poster-shape : "poster";
             property <length> section-card-height: root.card-height-for(p-shape);
             // Scroll-driven drift for the hero artwork only. Reading the
@@ -369,11 +436,51 @@ export component BoardPage inherits Rectangle {
                 : 3 * root.unit + section-card-height + 2 * root.unit;
             background: transparent;
 
+            // First-wave entrance. claim-entrance() hands out slots in mount
+            // order, so each row that arrives with the catalogue rises 16 px
+            // and fades in one 35 ms beat after the row above it. Later mounts
+            // are already behind the floor and start settled.
+            private property <bool> row-animates: false;
+            private property <bool> row-entered: true;
+
             init => {
                 if (!section.is-hero && section.catalog-index >= 0) {
                     root.catalog-visible(section.catalog-index);
                 }
+                section-row.row-animates = root.claim-entrance(index);
+                section-row.row-entered = !section-row.row-animates;
+                if (section-row.row-animates) {
+                    row-enter-timer.start();
+                }
             }
+
+            row-enter-timer := Timer {
+                interval: root.stagger-delay(index);
+                running: false;
+                triggered => {
+                    self.stop();
+                    section-row.row-entered = true;
+                }
+            }
+
+            row-body := Rectangle {
+                x: 0px;
+                y: section-row.row-entered ? 0px : 16px;
+                width: parent.width;
+                height: parent.height;
+                opacity: section-row.row-entered ? 1.0 : 0.0;
+                background: transparent;
+
+                animate y {
+                    duration: Theme.motion-control;
+                    easing: Theme.easing-out;
+                    enabled: Theme.motion-enabled;
+                }
+                animate opacity {
+                    duration: Theme.motion-control;
+                    easing: ease-out;
+                    enabled: Theme.motion-enabled;
+                }
 
             if (section.is-hero) : HeroCarousel {
                 x: 0px;
@@ -437,6 +544,7 @@ export component BoardPage inherits Rectangle {
                     }
                 }
                 poster-requested(url) => { root.poster-requested(url); }
+            }
             }
         }
     }
