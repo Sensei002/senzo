@@ -122,6 +122,10 @@ export component BoardPage inherits Rectangle {
 
     property <length> card-width: root.console-mode ? 13 * root.unit : 12 * root.unit;
     property <length> card-height: (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 6 * root.unit;
+    // Catalogue shelves are grids, not single strips: each catalogue shows up
+    // to this many poster rows before its See All page. Continue watching
+    // stays a single strip.
+    in property <int> shelf-rows: 4;
     property <length> hero-height: root.hero-slides.length > 0
         ? (root.console-mode
             ? min(36 * root.unit, max(22 * root.unit, root.height * 0.52))
@@ -138,11 +142,33 @@ export component BoardPage inherits Rectangle {
         return (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 6 * root.unit;
     }
 
+    // Columns that fit the shelf width. Mirrors MediaCatalogRow.columns so the
+    // ListView delegate height always matches the grid it renders.
+    pure function shelf-columns() -> int {
+        return max(1, Math.floor((root.width - 2 * root.unit) / root.card-width));
+    }
+
+    // Poster rows used by one shelf. Catalogues with fewer items than a full
+    // grid shrink to the rows they actually fill; loading shelves reserve the
+    // full grid so the skeleton and the loaded shelf have the same height.
+    pure function shelf-row-count(index: int) -> int {
+        if (index < 0 || index >= root.sections.length) {
+            return 1;
+        }
+        if (root.sections[index].is-hero || root.sections[index].is-continue-watching) {
+            return 1;
+        }
+        if (root.sections[index].items.length == 0) {
+            return root.sections[index].loading ? root.shelf-rows : 1;
+        }
+        return min(root.shelf-rows, max(1, (root.sections[index].items.length + root.shelf-columns() - 1) / root.shelf-columns()));
+    }
+
     pure function section-height(index: int) -> length {
         if (index >= 0 && index < root.sections.length) {
             return root.sections[index].is-hero
                 ? root.hero-height + 0.5 * root.unit
-                : 3 * root.unit + root.card-height-for(root.sections[index].poster-shape) + 2 * root.unit;
+                : 3 * root.unit + root.shelf-row-count(index) * root.card-height-for(root.sections[index].poster-shape) + 2 * root.unit;
         }
         return 0px;
     }
@@ -151,9 +177,14 @@ export component BoardPage inherits Rectangle {
         if (index < 0 || index >= root.sections.length) {
             return 0;
         }
-        return root.sections[index].is-hero
-            ? root.hero-slides.length
-            : root.sections[index].items.length;
+        if (root.sections[index].is-hero) {
+            return root.hero-slides.length;
+        }
+        if (root.sections[index].is-continue-watching) {
+            return root.sections[index].items.length;
+        }
+        // Console focus only travels across cards the grid actually shows.
+        return min(root.sections[index].items.length, root.shelf-columns() * root.shelf-rows);
     }
 
     pure function row-has-items(index: int) -> bool {
@@ -426,7 +457,7 @@ export component BoardPage inherits Rectangle {
             width: parent.width;
             height: section.is-hero
                 ? root.hero-height + 0.5 * root.unit
-                : 3 * root.unit + section-card-height + 2 * root.unit;
+                : 3 * root.unit + root.shelf-row-count(index) * section-card-height + 2 * root.unit;
             background: transparent;
 
             // First-wave entrance. claim-entrance() hands out slots in mount
@@ -494,6 +525,7 @@ export component BoardPage inherits Rectangle {
                 height: parent.height;
                 unit: root.unit;
                 poster-shape: p-shape;
+                rows: section.is-continue-watching ? 1 : root.shelf-rows;
                 title: section.is-continue-watching
                     ? @tr("BOARD_CONTINUE_WATCHING" => "Continue watching")
                     : section.title;

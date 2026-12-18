@@ -173,6 +173,9 @@ export component PillButton inherits ButtonSurface {
     in property <brush> hover-outline-color: root.outline-color;
     in property <bool> show-hover-outline: true;
     in property <float> idle-opacity: 1;
+    // Long-running actions (refresh all, install) show a rotating glyph until
+    // the work finishes instead of only swapping the label text.
+    in property <bool> busy: false;
 
     height: 3.5 * root.unit;
     border-radius: root.height / 2;
@@ -188,7 +191,7 @@ export component PillButton inherits ButtonSurface {
     accessible-name: root.label;
     opacity: root.enabled
         ? ((root.has-hover || root.has-focus) ? 1 : root.idle-opacity)
-        : 0.5;
+        : (root.busy ? 0.85 : 0.5);
     // A pinned shadow on primary actions keeps depth without repainting a
     // blur on every hover frame. Hover itself is a flat color hand-off; focus
     // promotes the same shadow into the shared accent halo.
@@ -206,6 +209,21 @@ export component PillButton inherits ButtonSurface {
         spacing: 0.75 * root.unit;
         padding-left: 1.25 * root.unit;
         padding-right: 1.25 * root.unit;
+
+        if (root.busy) : VerticalLayout {
+            alignment: center;
+            Image {
+                width: root.icon-size;
+                height: root.icon-size;
+                source: @image-url("../assets/images/icons/rotate.svg");
+                colorize: root.has-hover
+                    ? root.hover-foreground-color
+                    : root.foreground-color;
+                image-fit: contain;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: (animation-tick() / 900ms) * 360deg;
+            }
+        }
 
         if (root.show-icon && root.use-svg-icon) : VerticalLayout {
             alignment: center;

@@ -819,7 +819,7 @@ export component ThemePage inherits Rectangle {
     }
 
     public function select-preset-by-name(name: string) {
-        if (name == "SENZO Cyan") { root.selected-preset-idx = 0; root.apply-theme(#22D3EE, #080D11, #0D171D, #101B21, #1E343D, #F3FAFC); }
+        if (name == "SENZO Cyan") { root.selected-preset-idx = 0; root.apply-theme(#3AD7F2, #05070B, #0A0F18, #0D1420, #1D2836, #E9EEF7); }
         else if (name == "Dracula Dark") { root.selected-preset-idx = 1; root.apply-theme(#bd93f9, #282a36, #44475a, #21222c, #6272a4, #f8f8f2); }
         else if (name == "Nordic Frost (Nord)") { root.selected-preset-idx = 2; root.apply-theme(#88c0d0, #2e3440, #3b4252, #434c5e, #4c566a, #eceff4); }
         else if (name == "Catppuccin Mocha") { root.selected-preset-idx = 3; root.apply-theme(#cba6f7, #1e1e2e, #181825, #313244, #45475a, #cdd6f4); }
@@ -892,8 +892,8 @@ export component ThemePage inherits Rectangle {
                         icon-source: @image-url("../assets/images/icons/reset.svg");
                         outlined: true;
                         clicked => {
-                            root.selected-preset-idx = 13;
-                            root.apply-theme(#a855f7, #000000, #121212, #181818, #282828, #ffffff);
+                            root.selected-preset-idx = 0;
+                            root.apply-theme(#3AD7F2, #05070B, #0A0F18, #0D1420, #1D2836, #E9EEF7);
                             root.reset-theme();
                         }
                     }
@@ -902,7 +902,11 @@ export component ThemePage inherits Rectangle {
         }
 
         // ── Main Workspace Body (Left Controls Column + Right Live Canvas) ──
+        // The workspace takes every pixel the header leaves. Without the
+        // stretch the body collapsed to the preferred height of its children
+        // and the studio rendered as a small strip under the header.
         HorizontalLayout {
+            vertical-stretch: 1;
             spacing: 0px;
 
             // ── Left Column: Tweakcn Sidebar Customizer Controls ──
@@ -951,6 +955,7 @@ export component ThemePage inherits Rectangle {
 
                     // Tab 0: Colors Scroll View
                     if (root.active-left-tab == 0) : ScrollView {
+                        vertical-stretch: 1;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                         VerticalLayout {
@@ -1143,6 +1148,7 @@ export component ThemePage inherits Rectangle {
 
                     // Tab 1: Presets List View
                     if (root.active-left-tab == 1) : ScrollView {
+                        vertical-stretch: 1;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                         VerticalLayout {
@@ -1200,6 +1206,7 @@ export component ThemePage inherits Rectangle {
 
                     // Tab 2: Typography Customizer & Font Family Picker
                     if (root.active-left-tab == 2) : ScrollView {
+                        vertical-stretch: 1;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                         VerticalLayout {
@@ -1382,6 +1389,7 @@ export component ThemePage inherits Rectangle {
 
                     // Tab 3: Other Customizers (Border Radius, Blur, Motion)
                     if (root.active-left-tab == 3) : ScrollView {
+                        vertical-stretch: 1;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                         VerticalLayout {
@@ -1464,6 +1472,7 @@ export component ThemePage inherits Rectangle {
             // ── Right Column: SENZO Live Canvas Grid ──
             VerticalLayout {
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
                 padding: 1.25 * root.unit;
                 spacing: 1.25 * root.unit;
 
@@ -1498,6 +1507,7 @@ export component ThemePage inherits Rectangle {
 
                 // Interactive SENZO Cards Grid View
                 ScrollView {
+                    vertical-stretch: 1;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                     // Sub-tab 0: SENZO 2x2 Grid View
@@ -1551,16 +1561,20 @@ export component ThemePage inherits Rectangle {
                 }
             }
         }
+    }
 
-        // Motion tuning lab overlay. Kept inside the studio so its live
-        // controls and the demo share the same page lifetime.
-        MotionLab {
-            width: 100%;
-            height: 100%;
-            z: 60;
-            unit: root.unit;
-            open: root.motion-lab-open;
-            close-requested => { root.motion-lab-open = false; }
-        }
+    // Motion tuning lab overlay. Kept inside the studio so its live controls
+    // and the demo share the same page lifetime. It sits outside the page's
+    // VerticalLayout so it covers the whole page instead of taking a layout
+    // slot from the workspace.
+    MotionLab {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 60;
+        unit: root.unit;
+        open: root.motion-lab-open;
+        close-requested => { root.motion-lab-open = false; }
     }
 }
