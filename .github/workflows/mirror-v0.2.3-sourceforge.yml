@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   mirror:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'mirror: retry SENZO v0.2.3 SourceForge upload'
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'retry SENZO v0.2.3 SourceForge upload')
     name: Validate and mirror stable release
     runs-on: ubuntu-24.04
     timeout-minutes: 90
