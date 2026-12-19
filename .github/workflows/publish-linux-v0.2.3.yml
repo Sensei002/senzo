@@ -18,7 +18,7 @@ jobs:
   publish:
     # This workflow is intentionally one-shot. Only the dedicated publication
     # commit can publish v0.2.3; ordinary edits to this file cannot.
-    if: github.event.head_commit.message == 'release: publish SENZO v0.2.3 Linux-only'
+    if: "github.event.head_commit.message == 'release: publish SENZO v0.2.3 Linux-only'"
     name: Publish Linux x86_64 assets
     runs-on: ubuntu-24.04
     timeout-minutes: 20
