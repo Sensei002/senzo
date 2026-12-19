@@ -89,8 +89,192 @@ export function classifyReleaseAssets(names, version) {
     ["windows-x64-portable", new RegExp(`^senzo-v${v}-x86_64-pc-windows-msvc\\.zip$`), "portable"],
     ["linux-x64", new RegExp(`^senzo-v${v}-x86_64-unknown-linux-gnu$`), "binary"],
     ["linux-deb-x64", new RegExp(`^senzo_${v}-[0-9]+_amd64\\.deb$`), "package"],
-    ["linux-rpm-x64", new RegExp(`^senzo-${v}-[0-9]+(?:\\.[A-Za-z0-9_]+)?\\.x86_64\\.rpm$`), "package"],
-    ["linux-arch-x64", new RegExp(`^senzo-${v}-[0-9]+-x86_64\\.pkg\\.tar\\.zst$`), "package"],
+    // Arch and Fedora packaging jobs depend on the Linux build. Keep these
+    // optional so a verified partial-platform release can still be mirrored.
+    ["linux-rpm-x64", new RegExp(`^senzo-${v}-[0-9]+(?:\\.[A-Za-z0-9_]+)?\\.x86_64\\.rpm#!/usr/bin/env node
+// Mirror a stable GitHub release to SourceForge and publish the updater
+// manifest only after every mirrored file has been verified.
+//
+// This script is deliberately fail-closed: the public manifest is the last
+// thing written, and an older release can never overwrite a newer manifest.
+
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream } from "node:fs";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+
+const OWNER = "Sensei002";
+const REPO = "senzo";
+const SCHEMA = 1;
+const FRS_HOST = "frs.sourceforge.net";
+const WEB_HOST = "web.sourceforge.net";
+const FRS_PATH = "/home/frs/project/senzo/releases";
+const WEB_PATH = "/home/project-web/senzo/htdocs/updates";
+const PUBLIC_BASE = "https://senzo.sourceforge.io";
+const DOWNLOAD_BASE = "https://sourceforge.net/projects/senzo/files/releases";
+const EXPECTED_FINGERPRINT = "SHA256:209BDmH3jsRyO9UeGPPgLWPSegKmYCBIya0nR/AWWCY";
+const USER_AGENT = "senzo-release-publisher";
+const API = "https://api.github.com";
+const MAX_RELEASE_NOTES = 256 * 1024;
+const ASSET_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_ASSET_REDIRECTS = 5;
+const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) &&
+      path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+})();
+
+function requiredEnv(name) {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function parseStableTag(tag) {
+  const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag ?? "");
+  if (!match) {
+    return null;
+  }
+  return { version: `${match[1]}.${match[2]}.${match[3]}` };
+}
+
+export function compareVersions(left, right) {
+  const parse = (value) => {
+    const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(value);
+    if (!match) {
+      throw new Error(`Invalid stable version: ${value}`);
+    }
+    return match.slice(1).map(BigInt);
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] < b[index]) return -1;
+    if (a[index] > b[index]) return 1;
+  }
+  return 0;
+}
+
+export function classifyReleaseAssets(names, version) {
+  const v = escapeRegExp(version);
+  const rules = [
+    ["windows-x64", new RegExp(`^SENZO-Setup-v${v}-x64\\.exe$`), "installer"],
+    ["windows-x64-portable", new RegExp(`^senzo-v${v}-x86_64-pc-windows-msvc\\.zip$`), "portable"],
+    ["linux-x64", new RegExp(`^senzo-v${v}-x86_64-unknown-linux-gnu$`), "binary"],
+    ["linux-deb-x64", new RegExp(`^senzo_${v}-[0-9]+_amd64\\.deb$`), "package"],
+), "package", true],
+    ["linux-arch-x64", new RegExp(`^senzo-${v}-[0-9]+-x86_64\\.pkg\\.tar\\.zst#!/usr/bin/env node
+// Mirror a stable GitHub release to SourceForge and publish the updater
+// manifest only after every mirrored file has been verified.
+//
+// This script is deliberately fail-closed: the public manifest is the last
+// thing written, and an older release can never overwrite a newer manifest.
+
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream } from "node:fs";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+
+const OWNER = "Sensei002";
+const REPO = "senzo";
+const SCHEMA = 1;
+const FRS_HOST = "frs.sourceforge.net";
+const WEB_HOST = "web.sourceforge.net";
+const FRS_PATH = "/home/frs/project/senzo/releases";
+const WEB_PATH = "/home/project-web/senzo/htdocs/updates";
+const PUBLIC_BASE = "https://senzo.sourceforge.io";
+const DOWNLOAD_BASE = "https://sourceforge.net/projects/senzo/files/releases";
+const EXPECTED_FINGERPRINT = "SHA256:209BDmH3jsRyO9UeGPPgLWPSegKmYCBIya0nR/AWWCY";
+const USER_AGENT = "senzo-release-publisher";
+const API = "https://api.github.com";
+const MAX_RELEASE_NOTES = 256 * 1024;
+const ASSET_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_ASSET_REDIRECTS = 5;
+const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) &&
+      path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+})();
+
+function requiredEnv(name) {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function parseStableTag(tag) {
+  const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag ?? "");
+  if (!match) {
+    return null;
+  }
+  return { version: `${match[1]}.${match[2]}.${match[3]}` };
+}
+
+export function compareVersions(left, right) {
+  const parse = (value) => {
+    const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(value);
+    if (!match) {
+      throw new Error(`Invalid stable version: ${value}`);
+    }
+    return match.slice(1).map(BigInt);
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] < b[index]) return -1;
+    if (a[index] > b[index]) return 1;
+  }
+  return 0;
+}
+
+export function classifyReleaseAssets(names, version) {
+  const v = escapeRegExp(version);
+  const rules = [
+    ["windows-x64", new RegExp(`^SENZO-Setup-v${v}-x64\\.exe$`), "installer"],
+    ["windows-x64-portable", new RegExp(`^senzo-v${v}-x86_64-pc-windows-msvc\\.zip$`), "portable"],
+    ["linux-x64", new RegExp(`^senzo-v${v}-x86_64-unknown-linux-gnu$`), "binary"],
+    ["linux-deb-x64", new RegExp(`^senzo_${v}-[0-9]+_amd64\\.deb$`), "package"],
+), "package", true],
     ["macos-arm64", new RegExp(`^senzo-v${v}-aarch64-apple-darwin\\.dmg$`), "disk_image"],
     ["macos-x64", new RegExp(`^senzo-v${v}-x86_64-apple-darwin\\.dmg$`), "disk_image"],
     // Android APKs are versioned with the release tag and a CI run number so
@@ -100,8 +284,12 @@ export function classifyReleaseAssets(names, version) {
   ];
 
   const selected = {};
-  for (const [key, pattern, kind] of rules) {
+  for (const [key, pattern, kind, optional = false] of rules) {
     const matches = names.filter((name) => pattern.test(name));
+    if (optional && matches.length === 0) {
+      console.log(`Optional ${key} asset is not present in v${version}; skipping it.`);
+      continue;
+    }
     if (matches.length !== 1) {
       throw new Error(
         `Expected exactly one ${key} asset for v${version}, found ${matches.length}: ${matches.join(", ") || "none"}`
