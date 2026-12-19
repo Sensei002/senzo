@@ -1,5 +1,7 @@
 # SENZO
 
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/senzo/)
+
 <p align="center">
   <img src="app/assets/app.ico" width="76" alt="SENZO logo" />
   <br />
