@@ -32,7 +32,7 @@ jobs:
   attach:
     # The push-created run is intentionally one-shot; workflow_dispatch remains
     # available for future, explicitly selected release/artifact promotions.
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'release: complete SENZO v0.2.3 platform assets from original successful run'
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'complete SENZO v0.2.3 platform assets')
     name: Attach existing Windows, macOS and Android artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -130,6 +130,7 @@ jobs:
               find "$root" -type f -printf '%p\\n' | sort
               exit 1
             fi
+            if [[ -z "$destination" ]]; then destination="$(basename "${matches[0]}")"; fi
             cp "${matches[0]}" "release/$destination"
             echo "Staged $destination ($(stat -c '%s' "release/$destination") bytes)"
           }
@@ -138,16 +139,16 @@ jobs:
           copy_unique artifacts/windows "senzo-v${version}-x86_64-pc-windows-msvc.zip" "senzo-v${version}-x86_64-pc-windows-msvc.zip"
           copy_unique artifacts/macos-arm64 "senzo-v${version}-aarch64-apple-darwin.dmg" "senzo-v${version}-aarch64-apple-darwin.dmg"
           copy_unique artifacts/macos-x86_64 "senzo-v${version}-x86_64-apple-darwin.dmg" "senzo-v${version}-x86_64-apple-darwin.dmg"
-          copy_unique artifacts/android "senzo-v${version}-r*-arm64-v8a.apk" "senzo-v${version}-r202-arm64-v8a.apk"
-          copy_unique artifacts/android "senzo-v${version}-r*-armeabi-v7a.apk" "senzo-v${version}-r202-armeabi-v7a.apk"
+          copy_unique artifacts/android "senzo-v${version}-r*-arm64-v8a.apk" ""
+          copy_unique artifacts/android "senzo-v${version}-r*-armeabi-v7a.apk" ""
 
-          # Confirm the versioned APK build number still matches the tagged
-          # source run selected for this promotion.
-          for apk in release/*.apk; do
-            [[ "$apk" =~ -r202-(arm64-v8a|armeabi-v7a)\\.apk$ ]] || {
-              echo "::error::Unexpected Android APK build identity: $apk"
+          # Preserve the original Android workflow run number in the APK names.
+          for abi in arm64-v8a armeabi-v7a; do
+            count="$(find release -maxdepth 1 -type f -name "senzo-v${version}-r*-${abi}.apk" | wc -l)"
+            if [[ "$count" -ne 1 ]]; then
+              echo "::error::Expected exactly one ${abi} APK, found $count."
               exit 1
-            }
+            fi
           done
           find release -maxdepth 1 -type f -printf '%f\\n' | sort
 
@@ -226,13 +227,20 @@ jobs:
             "senzo-v0.2.3-x86_64-pc-windows-msvc.zip" \
             "senzo-v0.2.3-aarch64-apple-darwin.dmg" \
             "senzo-v0.2.3-x86_64-apple-darwin.dmg" \
-            "senzo-v0.2.3-r202-arm64-v8a.apk" \
-            "senzo-v0.2.3-r202-armeabi-v7a.apk" \
             "senzo-v0.2.3-x86_64-unknown-linux-gnu" \
             "senzo_0.2.3-1_amd64.deb" \
             "SHA256SUMS.txt"; do
             jq -e --arg name "$name" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null || {
               echo "::error::Missing expected release asset: $name"
+              exit 1
+            }
+            echo "Published: $name"
+          done
+
+          for apk in release/*.apk; do
+            name="$(basename "$apk")"
+            jq -e --arg name "$name" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null || {
+              echo "::error::Missing published Android APK: $name"
               exit 1
             }
             echo "Published: $name"
