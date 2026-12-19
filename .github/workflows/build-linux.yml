@@ -3,7 +3,7 @@ name: Linux desktop build
 on:
   workflow_dispatch:
   push:
-    branches: ["development"]
+    branches: ["development", "main"]
     paths-ignore:
       - "android/**"
       - "docs/**"
@@ -41,6 +41,8 @@ jobs:
       LIBTORRENT_STATIC: "1"
       # Keep the same two-job parallelism as the verified 22-minute development build.
       CARGO_BUILD_JOBS: "2"
+      # Stable builds use a lower-memory profile on the free hosted runner.
+      CARGO_PROFILE_RELEASE_LTO: "off"
     steps:
       - uses: actions/checkout@v7
         with:
