@@ -1,0 +1,136 @@
+name: Publish SENZO v0.2.3 (Linux only)
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/publish-linux-v0.2.3.yml"
+
+concurrency:
+  group: senzo-v0.2.3-linux-publication
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    # This workflow is intentionally one-shot. Only the dedicated publication
+    # commit can publish v0.2.3; ordinary edits to this file cannot.
+    if: github.event.head_commit.message == 'release: publish SENZO v0.2.3 Linux-only'
+    name: Publish Linux x86_64 assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: v0.2.3
+      SOURCE_RUN_ID: "50517993744"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v0.2.3
+          fetch-depth: 0
+
+      - name: Download the already-verified Linux build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/linux-binary artifacts/linux-deb
+          gh run download "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name senzo-linux-x64 \
+            --dir artifacts/linux-binary
+          gh run download "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name senzo-linux-deb \
+            --dir artifacts/linux-deb
+
+      - name: Stage and verify Linux release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+
+          binary="$(find artifacts/linux-binary -type f -name senzo -print -quit)"
+          deb="$(find artifacts/linux-deb -type f -name '*.deb' -print -quit)"
+          if [[ -z "$binary" || -z "$deb" ]]; then
+            echo "The verified Linux binary or DEB artifact is missing." >&2
+            find artifacts -maxdepth 4 -type f -printf '%p\n' | sort
+            exit 1
+          fi
+
+          deb_version="$(dpkg-deb -f "$deb" Version)"
+          if [[ "$deb_version" != 0.2.3* ]]; then
+            echo "Expected a v0.2.3 DEB, received version $deb_version." >&2
+            exit 1
+          fi
+
+          cp "$binary" "release/senzo-${RELEASE_TAG}-x86_64-unknown-linux-gnu"
+          cp "$deb" "release/senzo_0.2.3-1_amd64.deb"
+          chmod +x "release/senzo-${RELEASE_TAG}-x86_64-unknown-linux-gnu"
+          (cd release && sha256sum * > SHA256SUMS.txt)
+          find release -maxdepth 1 -type f -printf '%f\n' | sort
+
+      - name: Generate v0.2.3 release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous_tag="$(git describe --tags --abbrev=0 "${RELEASE_TAG}^")"
+          python scripts/generate_release_notes.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$RELEASE_TAG" \
+            --previous-tag "$previous_tag" \
+            --asset-dir release \
+            --changelog CHANGELOG.md \
+            --output RELEASE_BODY.md
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("RELEASE_BODY.md")
+          body = path.read_text(encoding="utf-8")
+          marker = "## SENZO v0.2.3\n"
+          notice = (
+              "\n> **Limited platform publication:** this release contains "
+              "Linux x86_64 portable and Debian/Ubuntu packages only. "
+              "Windows, macOS, Android, Arch and Fedora assets were not rebuilt.\n"
+          )
+          if marker not in body:
+              raise SystemExit("Could not find the SENZO v0.2.3 release-note heading.")
+          path.write_text(body.replace(marker, marker + notice, 1), encoding="utf-8")
+          PY
+          cat RELEASE_BODY.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.2.3
+          target_commitish: v0.2.3
+          name: SENZO v0.2.3
+          body_path: RELEASE_BODY.md
+          files: release/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+          make_latest: true
+          token: ${{ github.token }}
+
+      - name: Refresh SENZO website release data
+        if: success()
+        env:
+          REVALIDATE_SECRET: ${{ secrets.SENZO_WEBSITE_REVALIDATE_SECRET }}
+        run: |
+          if [ -z "$REVALIDATE_SECRET" ]; then
+            echo "::warning::Website revalidation secret is missing; the website will refresh on its normal cache interval."
+            exit 0
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer ${REVALIDATE_SECRET}" \
+            "https://senzostream.vercel.app/api/releases/revalidate" || {
+              echo "::warning::Website revalidation failed. The GitHub release remains published."
+              exit 0
+            }
