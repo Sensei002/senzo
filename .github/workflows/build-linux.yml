@@ -3,7 +3,7 @@ name: Linux desktop build
 on:
   workflow_dispatch:
   push:
-    branches: ["development"]
+    branches: ["development", "ci/rebuild-v0.2.3-linux"]
     paths-ignore:
       - "android/**"
       - "docs/**"
@@ -19,7 +19,7 @@ env:
   CARGO_HTTP_MULTIPLEXING: false
   # Stable releases come from main or a version tag. Branch builds must never
   # offer the last stable release through the in-app updater.
-  SENZO_UPDATE_CHANNEL: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && 'stable' || 'development' }}
+  SENZO_UPDATE_CHANNEL: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/rebuild-v0.2.3-linux') && 'stable' || 'development' }}
   # Must be a SENZO-owned Discord application. Never use Stremio's app id.
   SENZO_DISCORD_APP_ID: ${{ vars.SENZO_DISCORD_APP_ID }}
   SENZO_DISCORD_FALLBACK_IMAGE: ${{ vars.SENZO_DISCORD_FALLBACK_IMAGE }}
