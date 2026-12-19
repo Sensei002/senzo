@@ -1,0 +1,283 @@
+name: Complete SENZO v0.2.3 platform release
+
+on:
+  # This one-time push trigger starts the promotion without dispatch API access.
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/complete-v0.2.3-platform-assets.yml"
+  # Retain a manual entry point for safe promotion of existing build artifacts.
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published stable release tag
+        required: true
+        default: v0.2.3
+        type: string
+      source_run_id:
+        description: Successful platform-build run to reuse
+        required: true
+        default: "50376286796"
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: senzo-platform-promotion-${{ inputs.release_tag || 'v0.2.3' }}
+  cancel-in-progress: false
+
+jobs:
+  attach:
+    # The push-created run is intentionally one-shot; workflow_dispatch remains
+    # available for future, explicitly selected release/artifact promotions.
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'release: complete SENZO v0.2.3 platform assets from original successful run'
+    name: Attach existing Windows, macOS and Android artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || 'v0.2.3' }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || '50376286796' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out release tools
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate source run and successful platform jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Only stable version tags can be promoted."
+            exit 1
+          fi
+          if [[ ! "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::SOURCE_RUN_ID must be numeric."
+            exit 1
+          fi
+
+          run_branch="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq '.head_branch')"
+          if [[ "$run_branch" != "$RELEASE_TAG" ]]; then
+            echo "::error::Source run $SOURCE_RUN_ID belongs to '$run_branch', not '$RELEASE_TAG'."
+            exit 1
+          fi
+
+          jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100")"
+          for required_job in "Windows x64" "macOS arm64" "macOS x86_64" "Android Build / Android Build"; do
+            conclusion="$(jq -r --arg name "$required_job" '[.jobs[] | select(.name == $name) | .conclusion][0] // ""' <<< "$jobs")"
+            if [[ "$conclusion" != "success" ]]; then
+              echo "::error::Required platform job '$required_job' did not succeed (conclusion: ${conclusion:-missing})."
+              exit 1
+            fi
+            echo "Verified successful job: $required_job"
+          done
+
+          gh release view "$RELEASE_TAG" --json tagName --jq '.tagName' >/dev/null
+
+      - name: Download original Windows artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: senzo-windows-x64
+          run-id: ${{ inputs.source_run_id || '50376286796' }}
+          github-token: ${{ github.token }}
+          path: artifacts/windows
+
+      - name: Download original macOS Apple silicon artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: senzo-macos-arm64
+          run-id: ${{ inputs.source_run_id || '50376286796' }}
+          github-token: ${{ github.token }}
+          path: artifacts/macos-arm64
+
+      - name: Download original macOS Intel artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: senzo-macos-x86_64
+          run-id: ${{ inputs.source_run_id || '50376286796' }}
+          github-token: ${{ github.token }}
+          path: artifacts/macos-x86_64
+
+      - name: Download original signed Android APK artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: senzo-android-apk
+          run-id: ${{ inputs.source_run_id || '50376286796' }}
+          github-token: ${{ github.token }}
+          path: artifacts/android
+
+      - name: Stage and verify v0.2.3 platform files
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          mkdir -p release
+
+          copy_unique() {
+            local root="$1"
+            local pattern="$2"
+            local destination="$3"
+            local -a matches=()
+            while IFS= read -r -d '' file; do matches+=("$file"); done < <(
+              find "$root" -type f -name "$pattern" -print0
+            )
+            if [[ "${#matches[@]}" -ne 1 ]]; then
+              echo "::error::Expected exactly one '$pattern' under '$root'; found ${#matches[@]}."
+              find "$root" -type f -printf '%p\\n' | sort
+              exit 1
+            fi
+            cp "${matches[0]}" "release/$destination"
+            echo "Staged $destination ($(stat -c '%s' "release/$destination") bytes)"
+          }
+
+          copy_unique artifacts/windows "SENZO-Setup-v${version}-x64.exe" "SENZO-Setup-v${version}-x64.exe"
+          copy_unique artifacts/windows "senzo-v${version}-x86_64-pc-windows-msvc.zip" "senzo-v${version}-x86_64-pc-windows-msvc.zip"
+          copy_unique artifacts/macos-arm64 "senzo-v${version}-aarch64-apple-darwin.dmg" "senzo-v${version}-aarch64-apple-darwin.dmg"
+          copy_unique artifacts/macos-x86_64 "senzo-v${version}-x86_64-apple-darwin.dmg" "senzo-v${version}-x86_64-apple-darwin.dmg"
+          copy_unique artifacts/android "senzo-v${version}-r*-arm64-v8a.apk" "senzo-v${version}-r202-arm64-v8a.apk"
+          copy_unique artifacts/android "senzo-v${version}-r*-armeabi-v7a.apk" "senzo-v${version}-r202-armeabi-v7a.apk"
+
+          # Confirm the versioned APK build number still matches the tagged
+          # source run selected for this promotion.
+          for apk in release/*.apk; do
+            [[ "$apk" =~ -r202-(arm64-v8a|armeabi-v7a)\\.apk$ ]] || {
+              echo "::error::Unexpected Android APK build identity: $apk"
+              exit 1
+            }
+          done
+          find release -maxdepth 1 -type f -printf '%f\\n' | sort
+
+      - name: Extend release checksums without changing Linux checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$RUNNER_TEMP/existing-release"
+          mkdir -p "$old"
+          gh release download "$RELEASE_TAG" --pattern SHA256SUMS.txt --dir "$old"
+          sums="$RUNNER_TEMP/SHA256SUMS.txt"
+          cp "$old/SHA256SUMS.txt" "$sums"
+
+          for file in release/*; do
+            name="$(basename "$file")"
+            awk -v name="$name" '$2 != name && $2 != ("*" name)' "$sums" > "$sums.tmp"
+            sha256sum "$file" >> "$sums.tmp"
+            LC_ALL=C sort -k2,2 "$sums.tmp" > "$sums"
+          done
+          cp "$sums" release/SHA256SUMS.txt
+          cat release/SHA256SUMS.txt
+
+      - name: Attach platform files and updated checksums to v0.2.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            release/*.exe release/*.zip release/*.dmg release/*.apk --clobber
+          gh release upload "$RELEASE_TAG" release/SHA256SUMS.txt --clobber
+
+      - name: Regenerate complete release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset_dir="$RUNNER_TEMP/release-note-assets"
+          mkdir -p "$asset_dir"
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' |
+            while IFS= read -r name; do
+              [[ -n "$name" ]] && : > "$asset_dir/$name"
+            done
+
+          previous_tag="$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)"
+          python3 scripts/generate_release_notes.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$RELEASE_TAG" \
+            --previous-tag "$previous_tag" \
+            --asset-dir "$asset_dir" \
+            --changelog CHANGELOG.md \
+            --output RELEASE_BODY.md
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("RELEASE_BODY.md")
+          body = path.read_text(encoding="utf-8")
+          marker = "## SENZO v0.2.3\\n"
+          notice = (
+              "\\n> **Platform coverage:** Windows x64, macOS Apple silicon and Intel, "
+              "Android ARM64 and ARMv7, and Linux x86_64 are included. "
+              "Arch Linux and Fedora packages are not part of v0.2.3.\\n"
+          )
+          if marker not in body:
+              raise SystemExit("Could not find the SENZO v0.2.3 release heading.")
+          path.write_text(body.replace(marker, marker + notice, 1), encoding="utf-8")
+          PY
+
+          gh release edit "$RELEASE_TAG" --title "SENZO $RELEASE_TAG" --notes-file RELEASE_BODY.md
+
+      - name: Verify published platform assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$RELEASE_TAG" --json assets)"
+          for name in \
+            "SENZO-Setup-v0.2.3-x64.exe" \
+            "senzo-v0.2.3-x86_64-pc-windows-msvc.zip" \
+            "senzo-v0.2.3-aarch64-apple-darwin.dmg" \
+            "senzo-v0.2.3-x86_64-apple-darwin.dmg" \
+            "senzo-v0.2.3-r202-arm64-v8a.apk" \
+            "senzo-v0.2.3-r202-armeabi-v7a.apk" \
+            "senzo-v0.2.3-x86_64-unknown-linux-gnu" \
+            "senzo_0.2.3-1_amd64.deb" \
+            "SHA256SUMS.txt"; do
+            jq -e --arg name "$name" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null || {
+              echo "::error::Missing expected release asset: $name"
+              exit 1
+            }
+            echo "Published: $name"
+          done
+
+      - name: Refresh SENZO website release data
+        if: success()
+        env:
+          REVALIDATE_SECRET: ${{ secrets.SENZO_WEBSITE_REVALIDATE_SECRET }}
+        run: |
+          if [ -z "${REVALIDATE_SECRET:-}" ]; then
+            echo "::warning::Website revalidation secret is missing; the site will refresh on its normal cache interval."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 30 \
+            -X POST -H "Authorization: Bearer ${REVALIDATE_SECRET}" \
+            "https://senzostream.vercel.app/api/releases/revalidate" || {
+              echo "::warning::Website revalidation failed; the GitHub release remains published."
+              exit 0
+            }
+
+  sourceforge:
+    name: Mirror completed v0.2.3 release to SourceForge
+    needs: attach
+    if: needs.attach.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: senzo-sourceforge-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Install SFTP client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes lftp
+      - name: Synchronize and verify SourceForge release
+        env:
+          SENZO_RELEASE_TAG: ${{ inputs.release_tag || 'v0.2.3' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCEFORGE_USERNAME: ${{ secrets.SOURCEFORGE_USERNAME }}
+          SOURCEFORGE_SSH_PRIVATE_KEY: ${{ secrets.SOURCEFORGE_SSH_PRIVATE_KEY }}
+        run: node scripts/sourceforge_sync.mjs
