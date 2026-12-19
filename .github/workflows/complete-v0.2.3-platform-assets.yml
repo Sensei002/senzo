@@ -204,15 +204,15 @@ jobs:
 
           path = Path("RELEASE_BODY.md")
           body = path.read_text(encoding="utf-8")
-          marker = "## SENZO v0.2.3\\n"
+          marker = "## SENZO v0.2.3"
           notice = (
-              "\\n> **Platform coverage:** Windows x64, macOS Apple silicon and Intel, "
+              "> **Platform coverage:** Windows x64, macOS Apple silicon and Intel, "
               "Android ARM64 and ARMv7, and Linux x86_64 are included. "
-              "Arch Linux and Fedora packages are not part of v0.2.3.\\n"
+              "Arch Linux and Fedora packages are not part of v0.2.3."
           )
           if marker not in body:
               raise SystemExit("Could not find the SENZO v0.2.3 release heading.")
-          path.write_text(body.replace(marker, marker + notice, 1), encoding="utf-8")
+          path.write_text(body.replace(marker, marker + "\n\n" + notice, 1), encoding="utf-8")
           PY
 
           gh release edit "$RELEASE_TAG" --title "SENZO $RELEASE_TAG" --notes-file RELEASE_BODY.md
