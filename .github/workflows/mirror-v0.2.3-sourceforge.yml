@@ -1,0 +1,85 @@
+name: Mirror SENZO v0.2.3 to SourceForge
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/mirror-v0.2.3-sourceforge.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag to mirror
+        required: true
+        default: v0.2.3
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourceforge-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'mirror: retry SENZO v0.2.3 SourceForge upload'
+    name: Validate and mirror stable release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SENZO_RELEASE_TAG: ${{ inputs.tag || 'v0.2.3' }}
+      GITHUB_TOKEN: ${{ github.token }}
+      SOURCEFORGE_USERNAME: ${{ secrets.SOURCEFORGE_USERNAME }}
+      SOURCEFORGE_SSH_PRIVATE_KEY: ${{ secrets.SOURCEFORGE_SSH_PRIVATE_KEY }}
+    steps:
+      - name: Check out release tools
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Install SFTP client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes lftp
+
+      - name: Validate SourceForge sync script and v0.2.3 asset selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/sourceforge_sync.mjs
+          node --input-type=module <<'NODE'
+          import { classifyReleaseAssets } from "./scripts/sourceforge_sync.mjs";
+
+          const names = [
+            "SENZO-Setup-v0.2.3-x64.exe",
+            "senzo-v0.2.3-x86_64-pc-windows-msvc.zip",
+            "senzo-v0.2.3-x86_64-unknown-linux-gnu",
+            "senzo_0.2.3-1_amd64.deb",
+            "senzo-v0.2.3-aarch64-apple-darwin.dmg",
+            "senzo-v0.2.3-x86_64-apple-darwin.dmg",
+            "senzo-v0.2.3-r202-arm64-v8a.apk",
+            "senzo-v0.2.3-r202-armeabi-v7a.apk",
+            "SHA256SUMS.txt",
+          ];
+          const files = classifyReleaseAssets(names, "0.2.3");
+          const expected = [
+            "windows-x64",
+            "windows-x64-portable",
+            "linux-x64",
+            "linux-deb-x64",
+            "macos-arm64",
+            "macos-x64",
+            "android-arm64",
+            "android-armv7",
+          ];
+          for (const key of expected) {
+            if (!files[key]) throw new Error("Missing SourceForge asset mapping: " + key);
+          }
+          if (Object.keys(files).length !== expected.length) {
+            throw new Error("Unexpected SourceForge asset mapping count: " + Object.keys(files).length);
+          }
+          console.log("SourceForge classifier passed for all eight binary assets.");
+          NODE
+
+      - name: Synchronize and verify SourceForge release
+        run: node scripts/sourceforge_sync.mjs
