@@ -85,20 +85,20 @@ export function compareVersions(left, right) {
 export function classifyReleaseAssets(names, version) {
   const v = escapeRegExp(version);
   const rules = [
-    ["windows-x64", new RegExp(\`^SENZO-Setup-v\${v}-x64\\.exe$\`), "installer"],
-    ["windows-x64-portable", new RegExp(\`^senzo-v\${v}-x86_64-pc-windows-msvc\\.zip$\`), "portable"],
-    ["linux-x64", new RegExp(\`^senzo-v\${v}-x86_64-unknown-linux-gnu$\`), "binary"],
-    ["linux-deb-x64", new RegExp(\`^senzo_\${v}-[0-9]+_amd64\\.deb$\`), "package"],
+    ["windows-x64", new RegExp(`^SENZO-Setup-v${v}-x64\\.exe$`), "installer"],
+    ["windows-x64-portable", new RegExp(`^senzo-v${v}-x86_64-pc-windows-msvc\\.zip$`), "portable"],
+    ["linux-x64", new RegExp(`^senzo-v${v}-x86_64-unknown-linux-gnu$`), "binary"],
+    ["linux-deb-x64", new RegExp(`^senzo_${v}-[0-9]+_amd64\\.deb$`), "package"],
     // Arch and Fedora packaging jobs depend on Linux. Keep these optional
     // for v0.2.3 while still requiring them whenever they are attached.
-    ["linux-rpm-x64", new RegExp(\`^senzo-\${v}-[0-9]+(?:\\.[A-Za-z0-9_]+)?\\.x86_64\\.rpm$\`), "package", true],
-    ["linux-arch-x64", new RegExp(\`^senzo-\${v}-[0-9]+-x86_64\\.pkg\\.tar\\.zst$\`), "package", true],
-    ["macos-arm64", new RegExp(\`^senzo-v\${v}-aarch64-apple-darwin\\.dmg$\`), "disk_image"],
-    ["macos-x64", new RegExp(\`^senzo-v\${v}-x86_64-apple-darwin\\.dmg$\`), "disk_image"],
+    ["linux-rpm-x64", new RegExp(`^senzo-${v}-[0-9]+(?:\\.[A-Za-z0-9_]+)?\\.x86_64\\.rpm$`), "package", true],
+    ["linux-arch-x64", new RegExp(`^senzo-${v}-[0-9]+-x86_64\\.pkg\\.tar\\.zst$`), "package", true],
+    ["macos-arm64", new RegExp(`^senzo-v${v}-aarch64-apple-darwin\\.dmg$`), "disk_image"],
+    ["macos-x64", new RegExp(`^senzo-v${v}-x86_64-apple-darwin\\.dmg$`), "disk_image"],
     // Android APKs are versioned with the release tag and a CI run number so
     // a rebuild never silently replaces the binary users already downloaded.
-    ["android-arm64", new RegExp(\`^senzo-v\${v}-r[0-9]+-arm64-v8a\\.apk$\`), "apk"],
-    ["android-armv7", new RegExp(\`^senzo-v\${v}-r[0-9]+-armeabi-v7a\\.apk$\`), "apk"],
+    ["android-arm64", new RegExp(`^senzo-v${v}-r[0-9]+-arm64-v8a\\.apk$`), "apk"],
+    ["android-armv7", new RegExp(`^senzo-v${v}-r[0-9]+-armeabi-v7a\\.apk$`), "apk"],
   ];
 
   const selected = {};
