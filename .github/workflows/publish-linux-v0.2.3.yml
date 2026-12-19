@@ -102,19 +102,19 @@ jobs:
           cat RELEASE_BODY.md
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: v0.2.3
-          target_commitish: v0.2.3
-          name: SENZO v0.2.3
-          body_path: RELEASE_BODY.md
-          files: release/*
-          fail_on_unmatched_files: true
-          generate_release_notes: false
-          draft: false
-          prerelease: false
-          make_latest: true
-          token: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The tag already exists. Do not pass target_commitish: GitHub's
+          # GITHUB_TOKEN cannot create a release against an older commit that
+          # changes workflow files relative to main. --verify-tag preserves
+          # the existing v0.2.3 tag and prevents creating a replacement tag.
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title "SENZO v0.2.3" \
+            --notes-file RELEASE_BODY.md \
+            --latest \
+            release/*
 
       - name: Refresh SENZO website release data
         if: success()
