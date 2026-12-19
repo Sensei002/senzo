@@ -134,7 +134,9 @@ jobs:
           # swap, disk, cgroup OOM counters and the largest processes each minute.
           (
             set -o pipefail
-            cargo build --locked --release --package senzo --timings 2>&1 | tee build.log
+            # Compile the large Slint-backed application target with a lower-memory
+          # codegen profile. Dependencies retain the normal optimized release profile.
+          cargo rustc --locked --release --package senzo --bin senzo --timings -- -C opt-level=2 -C codegen-units=64 -Zthreads=1 2>&1 | tee build.log
           ) &
           build_pid=$!
 
