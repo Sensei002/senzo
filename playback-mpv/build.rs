@@ -327,11 +327,12 @@ fn download_verified(url: &str, destination: &Path, expected: &str) -> Result<()
                 break;
             }
             Err(error) => {
+                let retry_message = error.to_string();
                 last_error = Some(error);
                 let _ = fs::remove_file(&temporary);
                 if attempt < MPV_DOWNLOAD_ATTEMPTS {
                     println!(
-                        "cargo:warning=MPV download attempt {attempt}/{MPV_DOWNLOAD_ATTEMPTS} failed: {error}; retrying"
+                        "cargo:warning=MPV download attempt {attempt}/{MPV_DOWNLOAD_ATTEMPTS} failed: {retry_message}; retrying"
                     );
                     std::thread::sleep(Duration::from_secs(2u64.pow(attempt - 1) * 2));
                 }
