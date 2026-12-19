@@ -5,6 +5,7 @@ on:
   push:
     branches: ["development", "main"]
     paths-ignore:
+      - ".github/workflows/**"
       - "android/**"
       - "docs/**"
       - "**/*.md"
