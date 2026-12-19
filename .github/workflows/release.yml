@@ -360,10 +360,8 @@ jobs:
   linux:
     if: github.ref != 'refs/heads/fix/windows-libtorrent-session-smoke'
     name: Linux x64
-    # ubuntu-24.04 repeatedly lost this job to runner shutdowns during the
-    # long release build. 22.04 has the same toolchain support and a much
-    # steadier hosted-runner fleet for this workload.
-    runs-on: ubuntu-22.04
+    # Match the proven Linux release environment and stay on the supported Ubuntu 24.04 image.
+    runs-on: ubuntu-24.04
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
@@ -376,16 +374,6 @@ jobs:
       # Keep the Linux runner within its memory budget. The release profile
       # otherwise compiles many heavy native/Slint crates in parallel.
       CARGO_BUILD_JOBS: "2"
-      # Persist compiler outputs as they are produced, so a runner shutdown
-      # mid-build does not throw away an hour of compilation.
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: "sccache"
-      # The final ThinLTO link is the one step that repeatedly loses the
-      # runner to SIGTERM (exit 143) on public 16 GB Linux runners. It is a
-      # single long, memory-heavy process that sccache cannot checkpoint.
-      # Skip LTO on Linux only; dependencies are still fully optimized and
-      # the shipped binary is functionally identical.
-      CARGO_PROFILE_RELEASE_LTO: "off"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -394,13 +382,6 @@ jobs:
         with:
           toolchain: nightly-2026-05-03
       - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: senzo-linux-x64
-          cache-on-failure: true
-      - name: Run sccache-cache
-        uses: mozilla-actions/sccache-action@v0.0.11
-        with:
-          version: "v0.16.0"
       - name: Install native dependencies
         run: |
           sudo apt-get update
