@@ -374,6 +374,8 @@ jobs:
       # Keep the Linux runner within its memory budget. The release profile
       # otherwise compiles many heavy native/Slint crates in parallel.
       CARGO_BUILD_JOBS: "2"
+      # Avoid the high-memory ThinLTO final link on free 16 GB Linux runners.
+      CARGO_PROFILE_RELEASE_LTO: "off"
     steps:
       - uses: actions/checkout@v7
         with:
