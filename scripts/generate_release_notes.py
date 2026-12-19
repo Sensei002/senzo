@@ -24,8 +24,8 @@ ASSET_PATTERNS = (
         "senzo-v*-x86_64-pc-windows-msvc.zip",
         "Windows automatic updater",
     ),
-    ("senzo-v*-aarch64-apple-darwin.zip", "macOS Apple silicon"),
-    ("senzo-v*-x86_64-apple-darwin.zip", "macOS Intel"),
+    ("senzo-v*-aarch64-apple-darwin.dmg", "macOS Apple silicon"),
+    ("senzo-v*-x86_64-apple-darwin.dmg", "macOS Intel"),
     (
         "senzo-v*-x86_64-unknown-linux-gnu",
         "Linux x64 portable",
