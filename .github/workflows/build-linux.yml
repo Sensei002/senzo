@@ -39,9 +39,8 @@ jobs:
       VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
       PKG_CONFIG_PATH: ${{ github.workspace }}/vcpkg_installed/x64-linux-v3-static-release/lib/pkgconfig
       LIBTORRENT_STATIC: "1"
-      # Keep the Linux runner within its memory budget. The release profile
-      # otherwise compiles many heavy native/Slint crates in parallel.
-      CARGO_BUILD_JOBS: "2"
+      # Compile serially to minimize peak memory use on the hosted Linux runner.
+      CARGO_BUILD_JOBS: "1"
     steps:
       - uses: actions/checkout@v7
         with:
