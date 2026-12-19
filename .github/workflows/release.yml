@@ -417,10 +417,80 @@ jobs:
             sudo swapon /swapfile
           fi
           free -h
-      - name: Build release
+      - name: Build release with live resource diagnostics
+        shell: bash
         run: |
-          set -o pipefail
-          cargo build --locked --release --package senzo 2>&1 | tee build.log
+          set -uo pipefail
+          mkdir -p diagnostics
+
+          snapshot() {
+            {
+              echo
+              echo "=== Linux build resource snapshot: $(date -u --iso-8601=seconds) ==="
+              echo "CPU cores: $(nproc)"
+              echo "--- memory and swap ---"
+              free -h
+              swapon --show || true
+              echo "--- filesystem capacity ---"
+              df -hT "$GITHUB_WORKSPACE" /
+              echo "--- filesystem inodes ---"
+              df -i "$GITHUB_WORKSPACE" /
+              echo "--- memory pressure ---"
+              cat /proc/pressure/memory 2>/dev/null || true
+              echo "--- cgroup memory counters ---"
+              for file in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.events; do
+                if [ -r "$file" ]; then
+                  echo "[$file]"
+                  cat "$file"
+                fi
+              done
+              echo "--- top resident processes ---"
+              ps -eo pid,ppid,rss,%mem,%cpu,etime,comm,args --sort=-rss | head -n 12 || true
+            } | tee -a diagnostics/resource-samples.log
+          }
+
+          {
+            echo "=== Linux build environment ==="
+            date -u --iso-8601=seconds
+            uname -a
+            rustc --version --verbose
+            cargo --version
+            echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-unset}"
+            echo "CARGO_PROFILE_RELEASE_LTO=${CARGO_PROFILE_RELEASE_LTO:-default}"
+          } | tee diagnostics/build-environment.log
+
+          snapshot
+
+          # Run Cargo in its own process so the monitor can sample memory,
+          # swap, disk, cgroup OOM counters and the largest processes each minute.
+          (
+            set -o pipefail
+            cargo build --locked --release --package senzo --timings 2>&1 | tee build.log
+          ) &
+          build_pid=$!
+
+          (
+            sample=0
+            while kill -0 "$build_pid" 2>/dev/null; do
+              sleep 60
+              kill -0 "$build_pid" 2>/dev/null || break
+              sample=$((sample + 1))
+              echo "Resource monitor sample $sample" | tee -a diagnostics/monitor-status.log
+              snapshot
+            done
+          ) &
+          monitor_pid=$!
+
+          set +e
+          wait "$build_pid"
+          build_status=$?
+          kill "$monitor_pid" 2>/dev/null || true
+          wait "$monitor_pid" 2>/dev/null || true
+          set -e
+
+          snapshot
+          echo "Cargo build exit code: $build_status" | tee diagnostics/build-exit-code.txt
+          exit "$build_status"
       - name: Report build failure
         if: failure()
         continue-on-error: true
@@ -441,6 +511,17 @@ jobs:
           fi
           msg=$(sed -n "${n},$((n+25))p" "$clean" | sed 's/::/ - /g; s/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=Rust build error::$msg"
+      - name: Upload Linux build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: senzo-linux-diagnostics-${{ github.run_id }}
+          path: |
+            build.log
+            diagnostics/
+            target/cargo-timings/
+          if-no-files-found: warn
+          compression-level: 1
       - name: Install cargo-deb
         uses: taiki-e/install-action@v2.85.4
         with:
