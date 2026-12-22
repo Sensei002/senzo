@@ -527,7 +527,7 @@ jobs:
           if-no-files-found: warn
           compression-level: 1
       - name: Install cargo-deb
-        uses: taiki-e/install-action@v2.85.4
+        uses: taiki-e/install-action@v2.91.4
         with:
           tool: cargo-deb
       - name: Build DEB Package
