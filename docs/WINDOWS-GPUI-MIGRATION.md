@@ -2,8 +2,13 @@
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
-> **Last reconciled against:** 4066f6997b6bfabe52c918160634210be0315fa5  
+> **Last reconciled against:** `a3b4d28` plus the M2/M3 implementation slice in this session
 > **Scope:** Replace the Windows Slint presentation layer with a complete native GPUI frontend. Linux and macOS stay on Slint; Android stays on Kotlin/Jetpack Compose.
+
+Companion documents:
+
+- **`docs/WINDOWS-GPUI-AUDIT.md`** — M1 feature, route, component, workflow, state, and Slint-coupling audit.
+- **`docs/MPV-GPUI-SPIKE.md`** — M3 MPV/GPUI rendering investigation and recommended native-surface architecture.
 
 This document is the working source of truth for the Windows GPUI migration. It is written so the owner or another AI/developer agent can take an individual milestone without having to infer the intended architecture, product scope, or current completion state.
 
@@ -55,8 +60,7 @@ This checklist reflects the repository at the commit named in the document heade
 - [x] Added a standalone senzo-storage crate containing the shared local database and application-path implementation.
 - [x] Changed the existing Slint app to re-export the shared storage API, keeping its existing call sites stable.
 - [x] Configured GPUI to depend on senzo-storage with default features disabled.
-- [x] Made the storage crate's core-env-bridge optional. The Slint app still gets the default bridge; GPUI currently opts out.
-- [x] Avoided pulling the current core-env / stream-server / libtorrent native dependency chain into the first GPUI storage build.
+- [x] Made the storage crate's core-env-bridge optional. The Slint app still gets the default bridge; GPUI now uses it too because `core-env` itself only requires the native stream-server / libtorrent stack under its `in-process` feature. GPUI depends on `core-env`/`senzo-storage` default features (pure-Rust core environment + shared database) and does not enable `in-process`.
 - [x] Added a GPUI-side Tokio service runtime.
 - [x] Initialized the existing SENZO application-data paths and local database from the GPUI process.
 - [x] Read the current active local profile and local profile count from the existing database.
@@ -64,6 +68,11 @@ This checklist reflects the repository at the commit named in the document heade
 - [x] Added working section navigation for Home, Discover, Library, Add-ons, Plugins, Downloads, and Settings.
 - [x] Kept the GPUI pages honest: sections that are not migrated show an explicit placeholder instead of fabricated catalog or playback data.
 - [x] Kept the existing Slint app, its core runtime path, and its MPV integration in place.
+- [x] Added the GPUI service host (`app-gpui/src/backend.rs`) that hydrates the real Stremio core buckets from the shared database and constructs the same `AppModel` used by the Slint app.
+- [x] Added a real `Runtime<DesktopEnv, AppModel>` host in GPUI with initial Board/Discover/Library/Continue Watching/add-on loads and a Tokio-to-GPUI watch snapshot bridge.
+- [x] Connected Home to real Board catalogs and Continue Watching with loading, empty, per-catalog error, details preview, and Refresh catalogs actions.
+- [x] Added a rustls `HttpClient` adapter so GPUI loads real poster/backdrop artwork through its own image cache.
+- [x] Replaced the purple prototype palette with the official SENZO navy/cyan theme tokens in the GPUI shell.
 
 ### Baseline build verification
 
@@ -77,14 +86,14 @@ Run link: https://github.com/Sensei002/senzo/actions/runs/52079040405
 
 ### Not done yet
 
-- [ ] GPUI does not yet host the Stremio core runtime.
-- [ ] GPUI does not yet have a frontend-neutral application service/event layer.
-- [ ] The current GPUI pages are not connected to real catalog, search, metadata, library, add-on, plugin, or download state.
+- [x] GPUI hosts the Stremio core runtime for the Home/Board vertical slice (storage hydration, real catalog/continue-watching loads, snapshot events).
+- [ ] The GPUI service layer is not yet a complete frontend-neutral command/event facade (no profile switching, search/catalog commands, playback commands, cancellation, or service tests yet).
+- [ ] The current GPUI pages beyond Home are not connected to real catalog, search, metadata, library, add-on, plugin, or download state.
 - [ ] Existing profile management workflows are not fully ported; GPUI currently displays a read-only active-profile summary.
-- [ ] Search is only a visual placeholder in the GPUI header.
-- [ ] The current Slint UI components and page designs have not yet been recreated in GPUI.
-- [ ] The complete current navigation model has not yet been ported.
-- [ ] GPUI has no proven native in-window MPV video surface.
+- [ ] Search is only a non-interactive placeholder in the GPUI header.
+- [ ] The current Slint UI components and page designs have only been partially recreated in GPUI (theme tokens, sidebar, poster cards, hero panel, shelves).
+- [ ] The complete current navigation model has not yet been ported (Calendar, Movies, Shows, Anime, Kids, Search route, Direct Sources, Theme Studio, route history).
+- [ ] GPUI has no proven native in-window MPV video surface (M3 investigation complete, prototype pending).
 - [ ] Playback controls, tracks, subtitles, shaders, HDR, thumbnails, hardware decoding, and watch-progress synchronization are not yet integrated into GPUI.
 - [ ] Add-on installation/configuration, plugin runtime, Direct Sources, Nuvio-compatible plugins, and their error/loading flows are not yet integrated.
 - [ ] Downloads and local media workflows are not yet integrated.
@@ -222,64 +231,64 @@ Use the checkboxes as the live progress tracker. Update this document whenever a
 
 ### M1 — Feature audit, UX baseline, and acceptance matrix
 
-**Status: NOT STARTED**
+**Status: IN PROGRESS — code-level audit complete; reference screenshots pending**
 
-- [ ] Capture reference screenshots of the current Windows Slint app at representative sizes, including 1280×720, 1366×768, and 1920×1080.
-- [ ] Record the active navigation structure and every visible route, modal, drawer, menu, and player overlay.
-- [ ] Record important interaction flows: first launch, profile selection, search, open details, choose a stream, playback, resume, add-on install, download, settings change, and application exit/restart.
-- [ ] Record loading, empty, offline, error, and retry states for each data-driven page.
-- [ ] Build a feature parity checklist from the existing Slint pages and Rust modules.
-- [ ] Note keyboard shortcuts, focus order, context menus, drag/drop, hover states, and window/fullscreen behavior.
-- [ ] Identify which existing modules are UI-independent and which are coupled to Slint.
-- [ ] Store the audit findings in this document or a linked focused checklist; do not rely on screenshots alone.
+See **`docs/WINDOWS-GPUI-AUDIT.md`** for the full audit.
 
-**Definition of done:** an agent can take any existing SENZO page or workflow and know what must be reproduced and how its success will be tested.
+- [ ] Capture reference screenshots of the current Windows Slint app at representative sizes, including 1280×720, 1366×768, and 1920×1080. *(Capture procedure recorded in the audit §11; not possible in the headless build environment.)*
+- [x] Record the active navigation structure and every visible route, modal, drawer, menu, and player overlay.
+- [x] Record important interaction flows: first launch, profile selection, search, open details, choose a stream, playback, resume, add-on install, download, settings change, and application exit/restart.
+- [x] Record loading, empty, offline, error, and retry states for each data-driven page.
+- [x] Build a feature parity checklist from the existing Slint pages and Rust modules.
+- [x] Note keyboard shortcuts, focus order, context menus, drag/drop, hover states, and window/fullscreen behavior.
+- [x] Identify which existing modules are UI-independent and which are coupled to Slint.
+- [x] Store the audit findings in this document or a linked focused checklist; do not rely on screenshots alone.
+
+**Definition of done:** an agent can take any existing SENZO page or workflow and know what must be reproduced and how its success will be tested. *(Remaining: reference screenshots.)*
 
 ### M2 — GPUI application service host and Stremio runtime
 
-**Status: NOT STARTED — HIGH PRIORITY**
+**Status: IN PROGRESS — real runtime + Home vertical slice implemented; runtime verification on Windows and full command/event facade pending**
 
-- [ ] Design a service facade between GPUI views and SENZO's existing Rust services.
-- [ ] Separate startup concerns: logging, single-instance behavior, paths, database, credentials, runtime, stream server, and frontend window startup.
-- [ ] Inspect the existing run_application / run_app setup in app/src/main.rs and document the exact initialization order and shutdown expectations.
-- [ ] Bring up the required Stremio core runtime for GPUI without requiring Slint components.
-- [ ] Reuse the existing app model/core model contracts where they are genuinely UI-neutral.
-- [ ] Reuse existing runtime actions and event semantics rather than implementing a parallel, incompatible state machine.
-- [ ] Add a typed command interface from GPUI to services.
-- [ ] Add a typed event/subscription interface from services back to GPUI.
-- [ ] Handle runtime errors, offline state, cancellation, retries, and shutdown.
-- [ ] Ensure callbacks originating on native/player threads are marshalled safely.
-- [ ] Keep all database and network operations off the GPUI render path.
+- [x] Design a service facade between GPUI views and SENZO's existing Rust services (`app-gpui/src/backend.rs`, `app-gpui/src/services/`).
+- [ ] Separate startup concerns: logging, single-instance behavior, paths, database, credentials, runtime, stream server, and frontend window startup. *(Paths, DB, credentials, core runtime and window startup are separated; logging, single-instance and stream-server remain.)*
+- [x] Inspect the existing run_application / run_app setup in app/src/main.rs and document the exact initialization order and shutdown expectations.
+- [x] Bring up the required Stremio core runtime for GPUI without requiring Slint components.
+- [x] Reuse the existing app model/core model contracts where they are genuinely UI-neutral.
+- [x] Reuse existing runtime actions and event semantics rather than implementing a parallel, incompatible state machine.
+- [ ] Add a typed command interface from GPUI to services. *(Refresh catalogs currently dispatches real core actions; the full typed command set is still pending.)*
+- [ ] Add a typed event/subscription interface from services back to GPUI. *(Snapshot watch channel implemented; field-level event filtering/subscription lifecycle pending.)*
+- [ ] Handle runtime errors, offline state, cancellation, retries, and shutdown. *(Catalog error/empty/loading states and manual refresh exist; shutdown hook and cancellation pending.)*
+- [x] Ensure callbacks originating on native/player threads are marshalled safely. *(Core effects run on the Tokio runtime; snapshots cross to GPUI through a watch channel consumed on the GPUI foreground executor.)*
+- [x] Keep all database and network operations off the GPUI render path.
 - [ ] Add tests for startup failure, runtime shutdown, event delivery, and cancellation.
 
-**Definition of done:** GPUI can start the real SENZO application runtime and receive real model updates without requiring Slint. A small vertical slice (for example, loading one real catalog) proves the architecture before every screen is ported.
-
-**Important:** the current GPUI backend.rs only initializes storage and reads a profile summary. It is not the Stremio runtime host.
+**Definition of done:** GPUI can start the real SENZO application runtime and receive real model updates without requiring Slint. A small vertical slice (for example, loading one real catalog) proves the architecture before every screen is ported. *(Implemented in code; needs a Windows runtime pass to verify real network catalogs and mark the milestone complete.)*
 
 ### M3 — Prove native MPV rendering feasibility early
 
-**Status: NOT STARTED — EARLY TECHNICAL GATE**
+**Status: IN PROGRESS — architecture investigation complete; prototype not yet built/validated**
 
-Do this early rather than waiting until all screens have been rebuilt. Native video rendering is one of the highest-risk parts of the migration.
+See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis (existing OpenGL FBO pipeline, GPUI D3D11 reality, option comparison, recommended child-HWND + embedded MPV path, and validation checklist).
 
 - [ ] Build a minimal isolated Windows GPUI + MPV rendering prototype.
-- [ ] Inspect playback-mpv/ for reusable playback controller, render context, render source, event, and state contracts.
-- [ ] Inspect app/src/mpv_integration.rs to identify which logic is reusable and which code is tied to Slint's borrowed OpenGL texture and Winit accessors.
-- [ ] Determine how GPUI's Windows renderer/device and MPV's render API can safely share or interoperate with a native surface.
+- [x] Inspect playback-mpv/ for reusable playback controller, render context, render source, event, and state contracts.
+- [x] Inspect app/src/mpv_integration.rs to identify which logic is reusable and which code is tied to Slint's borrowed OpenGL texture and Winit accessors.
+- [x] Determine how GPUI's Windows renderer/device and MPV's render API can safely share or interoperate with a native surface.
 - [ ] Test a video surface embedded inside the GPUI window; do not accept a separate floating player window as the final product.
 - [ ] Prove resize, aspect-ratio changes, clipping, z-order, fullscreen entry/exit, and window close behavior.
 - [ ] Test GPU device loss/reset and repeated player create/destroy cycles.
 - [ ] Confirm audio starts and stops cleanly and does not leave background playback after closing the view.
-- [ ] Record the chosen rendering approach and its constraints before implementing the full player.
+- [x] Record the chosen rendering approach and its constraints before implementing the full player.
 
 **Definition of done:** a real local video plays inside the GPUI application's player region, responds correctly to resize/fullscreen, and can be closed without leaking render resources. If the direct GPU interop route is not viable, document and test the best native Windows child-surface alternative before choosing it.
 
 ### M4 — GPUI design system and shell parity
 
-**Status: NOT STARTED**
+**Status: IN PROGRESS — palette tokens, sidebar styling and basic media cards/skeletons started**
 
-- [ ] Audit app/ui/theme.slint and the reusable components in app/ui/components/.
-- [ ] Define GPUI semantic color, typography, spacing, radius, elevation, border, focus, and motion tokens.
+- [x] Audit app/ui/theme.slint and the reusable components in app/ui/components/.
+- [x] Define GPUI semantic color, typography, spacing, radius, elevation, border, focus, and motion tokens. *(Official palette tokens are in `app-gpui/src/theme.rs`; motion/spacing tokens still to expand.)*
 - [ ] Recreate common controls: buttons, icon buttons, text inputs, selects, checkboxes, toggles, sliders, chips, cards, tooltips, dialogs, drawers, toasts, menus, and loading placeholders.
 - [ ] Recreate the sidebar and current navigation behavior, not just its labels.
 - [ ] Recreate the top-level search/profile/header behavior.
@@ -292,16 +301,16 @@ Do this early rather than waiting until all screens have been rebuilt. Native vi
 
 ### M5 — Home / Board and catalog shelves
 
-**Status: NOT STARTED**
+**Status: IN PROGRESS — real Board catalogs, Continue Watching, hero panel, details preview and refresh states implemented**
 
 - [ ] Port the Board/Home page from app/ui/pages/board.slint.
-- [ ] Connect real catalogs and continue-watching previews through the service facade.
-- [ ] Recreate hero slides, catalog rows, poster cards, metadata badges, and shelf actions.
+- [x] Connect real catalogs and continue-watching previews through the service facade.
+- [ ] Recreate hero slides, catalog rows, poster cards, metadata badges, and shelf actions. *(Single hero panel, poster cards and horizontal shelves exist; carousel/logo/badges/see-all remain.)*
 - [ ] Support visible-catalog loading and pagination/preloading behavior.
-- [ ] Preserve catalog ordering, visibility behavior, and per-profile state where applicable.
-- [ ] Open the correct details route when a media card is selected.
+- [x] Preserve catalog ordering, visibility behavior, and per-profile state where applicable.
+- [x] Open the correct details route when a media card is selected. *(Opens a details view with real catalog metadata; full routed Details page is M7.)*
 - [ ] Support removing/dismissing continue-watching entries and opening the full library view.
-- [ ] Add skeleton/loading, no-catalog, offline, image-failure, and retry states.
+- [x] Add skeleton/loading, no-catalog, offline, image-failure, and retry states. *(Per-catalog error/retry and image background placeholders exist; image-failure fallback is basic.)*
 - [ ] Validate scrolling with large catalogs and image-heavy content.
 
 **Definition of done:** Home displays real SENZO data and its key actions work; it is not a static welcome screen.
@@ -581,12 +590,12 @@ The workflow currently:
 2. Installs Rust 1.100.0, the Windows MSVC target, and rustfmt.
 3. Runs GPUI formatting verification.
 4. Runs shared storage formatting verification.
-5. Builds the standalone GPUI executable for x86_64-pc-windows-msvc.
+5. Builds the standalone GPUI executable for x86_64-pc-windows-msvc (including the shared `senzo-storage` / `core-env` / `credential-store` crates; the native stream-server stack stays excluded because `core-env/in-process` is not enabled).
 6. Uploads the executable as a workflow artifact.
 
 Because the existing root rust-toolchain.toml and .cargo/config.toml are tailored to the Slint workspace, run GPUI commands from a working directory outside the repository and pass the absolute GPUI manifest path. The exact commands are documented in app-gpui/README.md; keep that guidance synchronized if the toolchain strategy changes.
 
-The GPUI workflow is path-filtered. It runs on pushes to dev-gpui only when one of the listed application, storage, manifest, lockfile, or workflow paths changes. A documentation-only change under docs/ does not match those paths. The standard Linux/macOS/Windows and Android workflows also exclude documentation-only changes or do not target dev-gpui.
+The GPUI workflow is path-filtered. It runs on pushes to dev-gpui only when one of the listed application, storage, core-env, credential-store, manifest, lockfile, or workflow paths changes. A documentation-only change under docs/ does not match those paths. The standard Linux/macOS/Windows and Android workflows also exclude documentation-only changes or do not target dev-gpui.
 
 Do not use workflow_dispatch merely to test a docs-only update. Code changes must still be validated by the relevant workflow.
 
@@ -612,12 +621,10 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 
 ## 13. Current next actions
 
-The next implementation sequence should be:
-
-1. Complete M1's feature/UX audit using the current Slint pages and real Windows screenshots.
-2. Start M2 by documenting and extracting the existing Stremio runtime boot/service boundary without importing Slint into GPUI.
-3. Run M3's native MPV rendering spike early, in parallel where possible, and treat it as a technical gate.
-4. Build the GPUI design system and complete Home/Discover vertical slices on top of real service data.
-5. Continue through the remaining milestones and update this roadmap as each definition of done is met.
+1. Verify the new GPUI service host/Home slice on a real Windows desktop session (real catalogs, poster images, error/refresh paths, app exit) and add service tests (snapshot projection, startup failure, refresh).
+2. Complete the remaining M1 screenshot capture and use it to drive M4 component parity.
+3. Build the M3 native child-HWND + embedded-MPV prototype (`docs/MPV-GPUI-SPIKE.md`), validate it on Windows, then implement M10 on top.
+4. Extend the service facade with typed commands for Search/Discover/Details/Library/Add-ons, then port M6/M7 screens using the M4 design system.
+5. Continue through M8–M13, updating this roadmap as each definition of done is genuinely met.
 
 **The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.
