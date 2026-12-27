@@ -10,7 +10,7 @@ members = [
     "server-connector",
     "stream-ranking",
 ]
-exclude = ["vendor/i-slint-renderer-skia", "vendor/i-slint-core"]
+exclude = ["vendor/i-slint-renderer-skia", "vendor/i-slint-core", "senzo-storage"]
 
 [workspace.package]
 authors = ["perpetus <perpetus.github@gmail.com>"]

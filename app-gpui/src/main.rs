@@ -6,6 +6,8 @@ use gpui::{
 };
 use gpui_platform::application;
 
+mod backend;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
     Home,
@@ -330,7 +332,17 @@ impl Render for SenzoApp {
                             div()
                                 .text_sm()
                                 .text_color(rgb(0x78869d))
-                                .child("Migration build"),
+                                .child("Migration build")
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(0x57c9aa))
+                                    .child(
+                                        backend::summary()
+                                            .map(|summary| format!("Profile: {}", summary.name))
+                                            .unwrap_or_else(|| "Local database unavailable".to_owned()),
+                                    ),
+                            ),
                         ),
                 ),
             );
@@ -415,6 +427,10 @@ fn info_card(
 }
 
 fn main() {
+    if let Err(error) = backend::start() {
+        eprintln!("SENZO local storage could not be initialized: {error}");
+    }
+
     application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
         cx.open_window(

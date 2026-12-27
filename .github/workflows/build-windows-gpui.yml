@@ -6,6 +6,12 @@ on:
     branches: ["dev-gpui"]
     paths:
       - "app-gpui/**"
+      - "senzo-storage/**"
+      - "app/Cargo.toml"
+      - "app/src/db.rs"
+      - "app/src/paths.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/build-windows-gpui.yml"
 
 permissions:
@@ -48,6 +54,10 @@ jobs:
       - name: Verify GPUI formatting
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" -- --check
+
+      - name: Verify shared storage formatting
+        working-directory: ${{ runner.temp }}
+        run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/senzo-storage/Cargo.toml" -- --check
 
       - name: Build native GPUI executable
         working-directory: ${{ runner.temp }}

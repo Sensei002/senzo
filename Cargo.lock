@@ -9370,6 +9370,7 @@ dependencies = [
  "serde",
  "serde_bencode",
  "serde_json",
+ "senzo-storage",
  "server",
  "server-connector",
  "sha1 0.11.0",
@@ -9563,6 +9564,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "senzo-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "core-env",
+ "dirs",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "turso",
+ "uuid 1.24.0",
 ]
 
 [[package]]

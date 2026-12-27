@@ -10,6 +10,7 @@ stremio-core.workspace = true
 stream-server.workspace = true
 enginefs.workspace = true
 core-env = { path = "../core-env" }
+senzo-storage = { path = "../senzo-storage" }
 playback-mpv = { path = "../playback-mpv" }
 server-connector = { path = "../server-connector" }
 slint = { workspace = true, features = [
