@@ -1,19 +1,90 @@
-use anyhow::Context as _;
-use std::sync::OnceLock;
-use tokio::runtime::{Builder, Runtime};
+//! GPUI-facing service host.
+//!
+//! Owns the Tokio runtime, opens SENZO's existing local database, hydrates the
+//! real Stremio core buckets, constructs the same `AppModel` used by the Slint
+//! frontend, and projects immutable snapshots to the GPUI entity.
 
-#[derive(Clone, Debug)]
-pub struct LocalProfileSummary {
-    pub name: String,
-    pub profile_count: usize,
-    pub database_path: String,
+use std::sync::{Arc, OnceLock};
+
+use anyhow::Context as _;
+use core_env::DesktopEnv;
+use futures::StreamExt as _;
+use stremio_core::{
+    constants::{
+        DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY,
+        NOTIFICATIONS_STORAGE_KEY, PROFILE_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY,
+        STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    },
+    models::{
+        calendar::Calendar,
+        catalog_with_filters::CatalogWithFilters,
+        catalogs_with_extra::{CatalogsWithExtra, Selected as CatalogsWithExtraSelected},
+        continue_watching_preview::ContinueWatchingPreview,
+        ctx::Ctx,
+        installed_addons_with_filters::{
+            InstalledAddonsRequest, InstalledAddonsWithFilters, Selected as InstalledSelected,
+        },
+        library_with_filters::{
+            ContinueWatchingFilter, LibraryRequest, LibraryWithFilters, NotRemovedFilter,
+            Selected as LibrarySelected, Sort,
+        },
+        local_search::LocalSearch,
+        player::Player,
+        streaming_server::StreamingServer,
+    },
+    runtime::{
+        Env as _, Runtime as CoreRuntime, RuntimeAction,
+        msg::{Action, ActionLoad},
+    },
+    types::{
+        addon::Descriptor, events::DismissedEventsBucket, library::LibraryBucket,
+        notifications::NotificationsBucket, profile::Profile, resource::MetaItemPreview,
+        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, streams::StreamsBucket,
+    },
+};
+use tokio::{
+    runtime::{Builder, Runtime as TokioRuntime},
+    sync::watch,
+};
+
+use crate::services::{
+    model::{AppModel, AppModelField},
+    snapshot::{AppSnapshot, build_snapshot},
+};
+
+static SERVICE_RUNTIME: OnceLock<TokioRuntime> = OnceLock::new();
+
+pub struct BackendHandle {
+    runtime: CoreRuntime<DesktopEnv, AppModel>,
+    pub snapshots: watch::Receiver<AppSnapshot>,
 }
 
-static SERVICE_RUNTIME: OnceLock<Runtime> = OnceLock::new();
-static LOCAL_PROFILE: OnceLock<LocalProfileSummary> = OnceLock::new();
+impl BackendHandle {
+    /// Re-requests the Board catalogs from the live core runtime. Used by the
+    /// Home refresh affordance and as a real retry path after network errors.
+    pub fn reload_board(&self) {
+        let runtime = self.runtime.clone();
+        let Some(service_runtime) = SERVICE_RUNTIME.get() else {
+            return;
+        };
+        service_runtime.spawn(async move {
+            runtime.dispatch(RuntimeAction {
+                field: Some(AppModelField::Board),
+                action: Action::Unload,
+            });
+            runtime.dispatch(RuntimeAction {
+                field: Some(AppModelField::Board),
+                action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
+                    r#type: None,
+                    extra: vec![],
+                })),
+            });
+        });
+    }
+}
 
-/// Initializes the shared local storage services once for this process.
-pub fn start() -> anyhow::Result<()> {
+/// Initializes the SENZO service runtime and core model once for this process.
+pub fn start() -> anyhow::Result<BackendHandle> {
     let runtime = Builder::new_multi_thread()
         .enable_all()
         .thread_name("senzo-gpui-services")
@@ -22,35 +93,176 @@ pub fn start() -> anyhow::Result<()> {
     SERVICE_RUNTIME
         .set(runtime)
         .map_err(|_| anyhow::anyhow!("SENZO service runtime was already initialized"))?;
-
-    let runtime = SERVICE_RUNTIME
+    let service_runtime = SERVICE_RUNTIME
         .get()
         .expect("service runtime was just installed");
-    let summary = runtime.block_on(initialize_local_storage())?;
-    LOCAL_PROFILE
-        .set(summary)
-        .map_err(|_| anyhow::anyhow!("SENZO local profile was already initialized"))?;
-    Ok(())
+    core_env::install_runtime_handle(service_runtime.handle().clone());
+    let (core, snapshots) = service_runtime.block_on(initialize_services())?;
+    Ok(BackendHandle {
+        runtime: core,
+        snapshots,
+    })
 }
 
-pub fn summary() -> Option<&'static LocalProfileSummary> {
-    LOCAL_PROFILE.get()
-}
-
-async fn initialize_local_storage() -> anyhow::Result<LocalProfileSummary> {
+async fn initialize_services() -> anyhow::Result<(
+    CoreRuntime<DesktopEnv, AppModel>,
+    watch::Receiver<AppSnapshot>,
+)> {
     let paths = senzo_storage::paths::initialize()
         .context("could not initialize the SENZO application data directory")?;
     senzo_storage::db::init_db(paths.database())
         .await
         .context("could not open the existing SENZO local database")?;
 
+    let credential_store: Arc<dyn credential_store::CredentialStore> =
+        Arc::new(credential_store::PlatformCredentialStore::default());
+    core_env::install_credential_store(credential_store);
+
+    let (profile_id, profile_name, profile_count) = load_active_profile().await?;
+    core_env::set_active_profile_scope(profile_id);
+
+    let StartupStorage {
+        mut profile,
+        library,
+        streams_bucket,
+        server_urls,
+        notifications,
+        search_history,
+        dismissed_events,
+    } = load_startup_storage().await;
+
+    // SENZO has no accounts: every install is a local profile. Clear any
+    // legacy Stremio auth key so the core never attempts a remote login while
+    // keeping add-ons, library and settings intact.
+    if profile.auth.is_some() || profile.addons_locked {
+        profile.auth = None;
+        profile.addons_locked = false;
+        if let Err(error) = DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&profile)).await {
+            eprintln!("could not clear legacy Stremio session from the local profile: {error}");
+        }
+    }
+
+    let (continue_watching_preview, continue_watching_preview_effects) =
+        ContinueWatchingPreview::new(&library, &notifications);
+    let (discover, discover_effects) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
+    let (library_model, library_effects) =
+        LibraryWithFilters::<NotRemovedFilter>::new(&library, &notifications);
+    let (continue_watching, continue_watching_effects) =
+        LibraryWithFilters::<ContinueWatchingFilter>::new(&library, &notifications);
+    let (remote_addons, remote_addons_effects) = CatalogWithFilters::<Descriptor>::new(&profile);
+    let (installed_addons, installed_addons_effects) = InstalledAddonsWithFilters::new(&profile);
+    let (streaming_server, streaming_server_effects) = StreamingServer::new::<DesktopEnv>(&profile);
+    let (local_search, local_search_effects) = LocalSearch::new::<DesktopEnv>();
+
+    let model = AppModel {
+        ctx: Ctx::new(
+            profile,
+            library,
+            streams_bucket,
+            server_urls,
+            notifications,
+            search_history,
+            dismissed_events,
+        ),
+        continue_watching_preview,
+        board: CatalogsWithExtra::default(),
+        discover,
+        library: library_model,
+        continue_watching,
+        search: CatalogsWithExtra::default(),
+        local_search,
+        calendar: Calendar::default(),
+        meta_details: Default::default(),
+        player: Player {
+            collect_seek_logs: true,
+            ..Default::default()
+        },
+        remote_addons,
+        installed_addons,
+        addon_details: Default::default(),
+        streaming_server,
+    };
+
+    let mut all_effects = Vec::new();
+    all_effects.extend(continue_watching_preview_effects);
+    all_effects.extend(discover_effects);
+    all_effects.extend(library_effects);
+    all_effects.extend(continue_watching_effects);
+    all_effects.extend(remote_addons_effects);
+    all_effects.extend(installed_addons_effects);
+    all_effects.extend(streaming_server_effects);
+    all_effects.extend(local_search_effects);
+
+    let (core, mut events) = CoreRuntime::<DesktopEnv, AppModel>::new(model, all_effects, 1000);
+    let initial_snapshot = match core.model() {
+        Ok(model) => build_snapshot(&model, &profile_name, profile_count),
+        Err(_) => AppSnapshot {
+            profile_name: profile_name.clone(),
+            profile_count,
+            ..Default::default()
+        },
+    };
+    let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot);
+
+    let event_runtime = core.clone();
+    let event_profile_name = profile_name.clone();
+    tokio::spawn(async move {
+        while events.next().await.is_some() {
+            let snapshot = match event_runtime.model() {
+                Ok(model) => build_snapshot(&model, &event_profile_name, profile_count),
+                Err(_) => break,
+            };
+            if snapshot_tx.send(snapshot).is_err() {
+                break;
+            }
+        }
+    });
+
+    dispatch_initial_loads(&core);
+    Ok((core, snapshot_rx))
+}
+
+fn dispatch_initial_loads(core: &CoreRuntime<DesktopEnv, AppModel>) {
+    core.dispatch(RuntimeAction {
+        field: None,
+        action: Action::Load(ActionLoad::CatalogWithFilters(None)),
+    });
+    core.dispatch(RuntimeAction {
+        field: Some(AppModelField::Board),
+        action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
+            r#type: None,
+            extra: vec![],
+        })),
+    });
+    core.dispatch(RuntimeAction {
+        field: Some(AppModelField::LocalSearch),
+        action: Action::Load(ActionLoad::LocalSearch),
+    });
+    core.dispatch(RuntimeAction {
+        field: None,
+        action: Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
+            request: LibraryRequest {
+                r#type: None,
+                sort: Sort::LastWatched,
+                page: Default::default(),
+            },
+        })),
+    });
+    core.dispatch(RuntimeAction {
+        field: None,
+        action: Action::Load(ActionLoad::InstalledAddonsWithFilters(InstalledSelected {
+            request: InstalledAddonsRequest { r#type: None },
+        })),
+    });
+}
+
+async fn load_active_profile() -> anyhow::Result<(String, String, usize)> {
     let connection = senzo_storage::db::get_conn()
         .await
         .context("could not acquire the SENZO database connection")?;
-
     let mut active_rows = connection
         .query(
-            "SELECT p.name
+            "SELECT p.id, p.name
              FROM local_profiles p
              INNER JOIN app_state s ON s.value = p.id
              WHERE s.key = 'active_profile_id'
@@ -59,29 +271,131 @@ async fn initialize_local_storage() -> anyhow::Result<LocalProfileSummary> {
         )
         .await
         .context("could not read the active local profile")?;
-    let active_profile = active_rows
-        .next()
-        .await?
-        .map(|row| row.get::<String>(0))
-        .transpose()?
-        .unwrap_or_else(|| "Local Profile".to_owned());
+    let active = match active_rows.next().await? {
+        Some(row) => Some((row.get::<String>(0)?, row.get::<String>(1)?)),
+        None => None,
+    };
     drop(active_rows);
+
+    let (profile_id, profile_name) = match active {
+        Some(found) => found,
+        None => {
+            let mut fallback_rows = connection
+                .query(
+                    "SELECT id, name FROM local_profiles ORDER BY created_at, id LIMIT 1",
+                    (),
+                )
+                .await
+                .context("could not read local profiles")?;
+            let fallback = match fallback_rows.next().await? {
+                Some(row) => Some((row.get::<String>(0)?, row.get::<String>(1)?)),
+                None => None,
+            };
+            drop(fallback_rows);
+            fallback.unwrap_or_else(|| ("default".to_owned(), "Local Profile".to_owned()))
+        }
+    };
 
     let mut count_rows = connection
         .query("SELECT COUNT(*) FROM local_profiles", ())
         .await
         .context("could not count local profiles")?;
-    let profile_count = count_rows
-        .next()
-        .await?
-        .map(|row| row.get::<i64>(0))
-        .transpose()?
-        .unwrap_or_default()
-        .max(0) as usize;
+    let profile_count = match count_rows.next().await? {
+        Some(row) => row.get::<i64>(0)?.max(0) as usize,
+        None => 0,
+    };
+    drop(count_rows);
+    Ok((profile_id, profile_name, profile_count))
+}
 
-    Ok(LocalProfileSummary {
-        name: active_profile,
-        profile_count,
-        database_path: paths.database().to_string_lossy().into_owned(),
-    })
+struct StartupStorage {
+    profile: Profile,
+    library: LibraryBucket,
+    streams_bucket: StreamsBucket,
+    server_urls: ServerUrlsBucket,
+    notifications: NotificationsBucket,
+    search_history: SearchHistoryBucket,
+    dismissed_events: DismissedEventsBucket,
+}
+
+async fn load_startup_storage() -> StartupStorage {
+    let profile = storage_value(
+        PROFILE_STORAGE_KEY,
+        DesktopEnv::get_storage::<Profile>(PROFILE_STORAGE_KEY).await,
+    )
+    .unwrap_or_default();
+
+    let mut library = LibraryBucket::new(profile.uid(), vec![]);
+    if let Some(recent_bucket) = storage_value(
+        LIBRARY_RECENT_STORAGE_KEY,
+        DesktopEnv::get_storage::<LibraryBucket>(LIBRARY_RECENT_STORAGE_KEY).await,
+    ) {
+        library.merge_bucket(recent_bucket);
+    }
+    if let Some(other_bucket) = storage_value(
+        LIBRARY_STORAGE_KEY,
+        DesktopEnv::get_storage::<LibraryBucket>(LIBRARY_STORAGE_KEY).await,
+    ) {
+        library.merge_bucket(other_bucket);
+    }
+
+    let streams_bucket = storage_value(
+        STREAMS_STORAGE_KEY,
+        DesktopEnv::get_storage::<StreamsBucket>(STREAMS_STORAGE_KEY).await,
+    )
+    .unwrap_or_else(|| StreamsBucket::new(profile.uid()));
+
+    let mut server_urls = storage_value(
+        STREAMING_SERVER_URLS_STORAGE_KEY,
+        DesktopEnv::get_storage::<ServerUrlsBucket>(STREAMING_SERVER_URLS_STORAGE_KEY).await,
+    );
+    if server_urls.is_none() {
+        server_urls = storage_value(
+            "server_urls",
+            DesktopEnv::get_storage::<ServerUrlsBucket>("server_urls").await,
+        );
+    }
+    let server_urls =
+        server_urls.unwrap_or_else(|| ServerUrlsBucket::new::<DesktopEnv>(profile.uid()));
+
+    let notifications = storage_value(
+        NOTIFICATIONS_STORAGE_KEY,
+        DesktopEnv::get_storage::<NotificationsBucket>(NOTIFICATIONS_STORAGE_KEY).await,
+    )
+    .unwrap_or_else(|| NotificationsBucket::new::<DesktopEnv>(profile.uid(), vec![]));
+
+    let search_history = storage_value(
+        SEARCH_HISTORY_STORAGE_KEY,
+        DesktopEnv::get_storage::<SearchHistoryBucket>(SEARCH_HISTORY_STORAGE_KEY).await,
+    )
+    .unwrap_or_else(|| SearchHistoryBucket::new(profile.uid()));
+
+    let dismissed_events = storage_value(
+        DISMISSED_EVENTS_STORAGE_KEY,
+        DesktopEnv::get_storage::<DismissedEventsBucket>(DISMISSED_EVENTS_STORAGE_KEY).await,
+    )
+    .unwrap_or_else(|| DismissedEventsBucket::new(profile.uid()));
+
+    StartupStorage {
+        profile,
+        library,
+        streams_bucket,
+        server_urls,
+        notifications,
+        search_history,
+        dismissed_events,
+    }
+}
+
+fn storage_value<T>(
+    key: &str,
+    result: Result<Option<T>, stremio_core::runtime::EnvError>,
+) -> Option<T> {
+    match result {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("startup storage bucket '{key}' could not be read: {error}");
+            None
+        }
+    }
 }

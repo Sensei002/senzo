@@ -7,6 +7,8 @@ on:
     paths:
       - "app-gpui/**"
       - "senzo-storage/**"
+      - "core-env/**"
+      - "credential-store/**"
       - "app/Cargo.toml"
       - "app/src/db.rs"
       - "app/src/paths.rs"
@@ -59,8 +61,10 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/senzo-storage/Cargo.toml" -- --check
 
-      # GPUI intentionally disables senzo-storage's core-env bridge here;
-      # the Slint app retains that bridge and its libtorrent/stream-server stack.
+      # GPUI uses senzo-storage's core-env bridge for the shared database and
+      # pure-Rust Stremio core environment. The native stream-server/libtorrent
+      # stack is only enabled by core-env's `in-process` feature, which the
+      # Slint app keeps and the GPUI package intentionally does not enable.
       - name: Build native GPUI executable
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 build --release --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc

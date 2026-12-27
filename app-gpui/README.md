@@ -13,9 +13,11 @@ This directory is the dedicated Windows desktop UI migration track.
 
 ## Current milestone
 
-The first milestone establishes a standalone native GPUI window, a dark SENZO shell, and working section navigation. The GPUI executable now opens SENZO's existing local database through a shared `senzo-storage` crate. The existing Slint app re-exports that same crate, so both desktop frontends use one database implementation and one application-data path. The GPUI shell reads and displays the active local profile.
+The GPUI frontend now hosts the real SENZO Stremio core runtime through the shared `core-env` / `senzo-storage` stack: it opens the existing local database, hydrates the active profile's core buckets, constructs the same `AppModel` as the Slint app, dispatches initial catalog/library/add-on loads, and streams immutable snapshots into the GPUI entity.
 
-Catalog, search, metadata, add-on, library, download, and playback screens are still migration placeholders; they do not display fabricated data. The Stremio core runtime has not yet been attached to GPUI, and native libmpv rendering inside a GPUI Windows window remains unvalidated.
+Home renders real Board catalogs and Continue Watching from that runtime, with a details preview using real metadata, loading skeletons, per-catalog error states, and a working **Refresh catalogs** action. Poster artwork is loaded through a rustls-backed GPUI `HttpClient`.
+
+The remaining sidebar sections are still honest migration placeholders. Discover, Search, Library, Calendar, Add-ons, Plugins, Direct Sources, Downloads, Settings, profiles, and native libmpv playback inside a GPUI window are not ported yet. See `docs/WINDOWS-GPUI-MIGRATION.md`, `docs/WINDOWS-GPUI-AUDIT.md`, and `docs/MPV-GPUI-SPIKE.md` for the live roadmap and technical findings.
 
 ## GPUI pin
 
@@ -37,8 +39,8 @@ The executable is named senzo-gpui.exe.
 
 ## Next migration milestones
 
-1. **Shared storage foundation (complete):** both desktop frontends use the same SENZO database and application-data path implementation.
-2. Initialize the Stremio core runtime in GPUI and connect real catalogs, search, metadata, add-ons, library, and local profile actions.
-3. Port settings, plugins, and downloads onto the shared service layer.
+1. **Shared storage + real core runtime (complete for the Home vertical slice):** both desktop frontends use the same SENZO database, application-data paths, `DesktopEnv`, and Stremio core model.
+2. Extend the service facade with typed commands and port Discover, Search, and full Details/Library flows onto real data.
+3. Port settings, profiles, plugins, Direct Sources, and downloads onto the shared service layer.
 4. Prove a native Windows libmpv rendering surface, including resize, fullscreen, subtitles, audio tracks, hardware decoding, and HDR.
 5. Replace the temporary GPUI shell screens with the complete SENZO Windows experience, then switch Windows packaging after feature and playback checks pass.
