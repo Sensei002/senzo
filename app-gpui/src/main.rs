@@ -263,6 +263,7 @@ impl SenzoApp {
             div()
                 .w(px(320.0))
                 .h(px(190.0))
+                .flex_none()
                 .rounded_lg()
                 .overflow_hidden()
                 .bg(rgb(theme::SURFACE_RAISED))
@@ -271,6 +272,7 @@ impl SenzoApp {
             div()
                 .w(px(320.0))
                 .h(px(190.0))
+                .flex_none()
                 .rounded_lg()
                 .bg(rgb(theme::SURFACE_RAISED))
                 .flex()
@@ -327,6 +329,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_sm()
+                    .truncate()
                     .text_color(rgb(theme::TEXT_SECONDARY))
                     .child(description.clone()),
             );
@@ -334,6 +337,7 @@ impl SenzoApp {
         info = info.child(
             div()
                 .id("hero-open-details")
+                .self_start()
                 .px_4()
                 .py_2()
                 .rounded_md()
@@ -759,6 +763,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_sm()
+                    .truncate()
                     .text_color(rgb(theme::TEXT_SECONDARY))
                     .child(description.clone()),
             );
@@ -772,6 +777,7 @@ impl SenzoApp {
             .child(
                 div()
                     .id("details-back")
+                    .self_start()
                     .px_4()
                     .py_2()
                     .rounded_md()
@@ -893,10 +899,11 @@ impl SenzoApp {
                                 section.milestone()
                             )),
                     )
-                    .child(
-                        div()
-                            .id("placeholder-back-home")
-                            .mt_2()
+                    .ch                            .child(
+                                div()
+                                    .id("placeholder-back-home")
+                                    .self_start()
+                                    .mt_2()
                             .px_4()
                             .py_2()
                             .rounded_md()
