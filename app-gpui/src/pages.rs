@@ -17,12 +17,23 @@ use crate::{
 };
 
 impl SenzoApp {
-    fn open_card(&self, card: &MediaCard, cx: &mut Context<Self>) {
+    fn open_card(&mut self, card: &MediaCard, cx: &mut Context<Self>) {
         self.send(ServiceCommand::OpenDetails {
             id: card.id.clone(),
             media_type: card.media_type.clone(),
             video_id: None,
         });
+        if self.section != Section::Details {
+            self.previous_section = self.section;
+            self.section = Section::Details;
+        }
+        cx.notify();
+    }
+
+    fn close_details(&mut self, cx: &mut Context<Self>) {
+        if self.section == Section::Details {
+            self.section = self.previous_section;
+        }
         cx.notify();
     }
 
@@ -36,8 +47,10 @@ impl SenzoApp {
                 theme::DANGER,
             );
         }
-        if let Some(details) = &self.snapshot.details {
-            return self.render_details(details, cx);
+        if self.section == Section::Details {
+            if let Some(details) = &self.snapshot.details {
+                return self.render_details(details, cx);
+            }
         }
         match self.section {
             Section::Home => self.render_home(cx),
@@ -49,6 +62,7 @@ impl SenzoApp {
             Section::Search => self.render_search(cx),
             Section::Library => self.render_library(cx),
             Section::Calendar => self.render_calendar(cx),
+            Section::Details => self.render_placeholder(cx),
             _ => self.render_placeholder(cx),
         }
     }
@@ -706,6 +720,7 @@ impl SenzoApp {
         let back = action_button("details-back", "← Back", false).on_click(cx.listener(
             |this, _, _, cx| {
                 this.send(ServiceCommand::CloseDetails);
+                this.close_details(cx);
                 cx.notify();
             },
         ));

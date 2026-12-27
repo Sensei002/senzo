@@ -31,6 +31,7 @@ pub(crate) enum Section {
     Anime,
     Kids,
     Search,
+    Details,
 }
 
 impl Section {
@@ -65,6 +66,7 @@ impl Section {
             Self::Anime => "Anime",
             Self::Kids => "Kids",
             Self::Search => "Search",
+            Self::Details => "Details",
         }
     }
 
@@ -83,6 +85,7 @@ impl Section {
             Self::Anime => "A",
             Self::Kids => "K",
             Self::Search => "⌕",
+            Self::Details => "i",
         }
     }
 
@@ -101,6 +104,7 @@ impl Section {
             Self::Anime => "Browse anime across connected catalogs.",
             Self::Kids => "Family-friendly movies and shows.",
             Self::Search => "Search across your connected catalogs.",
+            Self::Details => "Inspect metadata, episodes, streams and library actions.",
         }
     }
 
@@ -113,6 +117,7 @@ impl Section {
             Self::Library => "M7 · library management and local media",
             Self::Calendar => "M7 · calendar and upcoming episodes",
             Self::Search => "M6 · global and local search",
+            Self::Details => "M7 · media metadata and actions",
             Self::Addons => "M8 · add-on installation and configuration",
             Self::Plugins => "M8 · provider plugin management",
             Self::Downloads => "M9 · download manager and local media",
@@ -132,6 +137,7 @@ impl Section {
 
 pub(crate) struct SenzoApp {
     pub(crate) section: Section,
+    pub(crate) previous_section: Section,
     pub(crate) snapshot: AppSnapshot,
     pub(crate) startup_error: Option<String>,
     pub(crate) backend: Option<BackendHandle>,
@@ -160,6 +166,7 @@ impl SenzoApp {
             .unwrap_or_default();
         let mut app = Self {
             section: Section::Home,
+            previous_section: Section::Home,
             snapshot,
             startup_error,
             backend,
@@ -262,6 +269,7 @@ impl SenzoApp {
                     .child(section.label()),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
+                this.previous_section = this.section;
                 this.section = section;
                 if let Some(value) = section.discover_type() {
                     this.send(ServiceCommand::SelectDiscoverTypeByValue(value.to_owned()));
