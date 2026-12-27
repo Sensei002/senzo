@@ -64,7 +64,7 @@ jobs:
 
       - name: Test GPUI service projection
         working-directory: ${{ runner.temp }}
-        run: cargo +1.100.0 test --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml"
+        run: cargo +1.100.0 test --bin senzo-gpui --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml"
 
       # GPUI uses senzo-storage's core-env bridge for the shared database and
       # pure-Rust Stremio core environment. The native stream-server/libtorrent
@@ -78,6 +78,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: senzo-windows-gpui
-          path: app-gpui/target/x86_64-pc-windows-msvc/release/senzo-gpui.exe
+          path: |
+            app-gpui/target/x86_64-pc-windows-msvc/release/senzo-gpui.exe
+            app-gpui/target/x86_64-pc-windows-msvc/release/libmpv-2.dll
+            app-gpui/target/x86_64-pc-windows-msvc/release/licenses/mpv/LICENSE.GPL
+            app-gpui/target/x86_64-pc-windows-msvc/release/licenses/mpv/LICENSE.LGPL
           if-no-files-found: error
           compression-level: 1
