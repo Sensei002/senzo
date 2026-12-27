@@ -6,6 +6,7 @@ on:
     branches: ["dev-gpui"]
     paths:
       - "app-gpui/**"
+      - "playback-mpv/**"
       - "senzo-storage/**"
       - "core-env/**"
       - "credential-store/**"
