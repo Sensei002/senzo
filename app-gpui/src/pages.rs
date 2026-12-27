@@ -879,14 +879,15 @@ impl SenzoApp {
         if !details.seasons.is_empty() {
             let mut season_row = div().w_full().flex().flex_wrap().gap_2();
             for season in &details.seasons {
+                let season_value = *season;
                 season_row = season_row.child(
                     filter_chip(
-                        format!("details-season-{season}"),
-                        format!("Season {season}"),
-                        self.active_season == *season,
+                        format!("details-season-{season_value}"),
+                        format!("Season {season_value}"),
+                        self.active_season == season_value,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active_season = *season;
+                        this.active_season = season_value;
                         cx.notify();
                     })),
                 );

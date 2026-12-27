@@ -102,13 +102,13 @@ pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedS
                 .text_lg()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::TEXT_PRIMARY))
-                .child(title),
+                .child(title.into()),
         )
         .child(
             div()
                 .text_xs()
                 .text_color(rgb(theme::TEXT_MUTED))
-                .child(status),
+                .child(status.into()),
         )
 }
 
