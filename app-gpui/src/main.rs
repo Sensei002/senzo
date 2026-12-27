@@ -78,7 +78,7 @@ impl Default for SenzoApp {
 }
 
 impl SenzoApp {
-    fn navigation_item(&self, section: Section, cx: &mut Context<Self>) -> Div {
+    fn navigation_item(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.section == section;
         div()
             .id(section.label())
