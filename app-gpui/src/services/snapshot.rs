@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use stremio_core::{
-    models::common::Loadable,
+    models::common::{Loadable, ResourceError},
     types::{addon::Descriptor, resource::MetaItemPreview},
 };
 
@@ -116,6 +116,9 @@ pub fn build_snapshot(model: &AppModel, profile_name: &str, profile_count: usize
                 board_loading = true;
                 CatalogState::Loading
             }
+            // Add-ons without a usable catalog response are omitted, matching
+            // the Slint board projection instead of showing an error shelf.
+            Some(Loadable::Err(ResourceError::EmptyContent)) => continue,
             Some(Loadable::Err(error)) => {
                 board_error_count += 1;
                 CatalogState::Failed(error.to_string())
@@ -134,9 +137,13 @@ pub fn build_snapshot(model: &AppModel, profile_name: &str, profile_count: usize
                 }
             }
         };
+        let mut media_type = page.request.path.r#type.clone();
+        if let Some(first) = media_type.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
         catalogs.push(CatalogSnapshot {
             id: page.request.path.id.clone(),
-            title,
+            title: format!("{title} – {media_type}"),
             state,
         });
     }

@@ -34,7 +34,7 @@ use stremio_core::{
     },
     runtime::{
         Env as _, Runtime as CoreRuntime, RuntimeAction,
-        msg::{Action, ActionLoad},
+        msg::{Action, ActionCatalogsWithExtra, ActionLoad},
     },
     types::{
         addon::Descriptor, events::DismissedEventsBucket, library::LibraryBucket,
@@ -78,6 +78,15 @@ impl BackendHandle {
                     r#type: None,
                     extra: vec![],
                 })),
+            });
+            // Catalogs start as content: None and only fetch once a range is
+            // requested (the Slint frontend does this from its visibility
+            // loader). Request the full board range for the Home slice.
+            runtime.dispatch(RuntimeAction {
+                field: Some(AppModelField::Board),
+                action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
+                    0..usize::MAX,
+                )),
             });
         });
     }
@@ -241,6 +250,12 @@ fn dispatch_initial_loads(core: &CoreRuntime<DesktopEnv, AppModel>) {
             r#type: None,
             extra: vec![],
         })),
+    });
+    // Load the catalogs created by the previous action. Without this range
+    // request the core leaves every Board catalog at `content: None`.
+    core.dispatch(RuntimeAction {
+        field: Some(AppModelField::Board),
+        action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..usize::MAX)),
     });
     core.dispatch(RuntimeAction {
         field: Some(AppModelField::LocalSearch),
