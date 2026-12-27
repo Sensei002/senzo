@@ -3,18 +3,26 @@
 //! Owns the Tokio runtime, opens SENZO's existing local database, hydrates the
 //! real Stremio core buckets, constructs the same `AppModel` used by the Slint
 //! frontend, and projects immutable snapshots to the GPUI entity.
+//!
+//! Views dispatch typed [`ServiceCommand`] values; the host executes them on
+//! the Tokio runtime, publishes field-filtered snapshot/notice events through
+//! the [`EventHub`], and updates a `watch` channel consumed by the GPUI app.
 
 use std::{
     sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context as _;
 use core_env::DesktopEnv;
-use futures::StreamExt as _;
+use futures::{FutureExt as _, StreamExt as _};
+use playback_mpv::{
+    EndReason, PlaybackCommand, PlaybackController, PlaybackEvent, PlaybackRuntime, PlaybackState,
+    PlayerConfig,
+};
 use stremio_core::{
     constants::{
         DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY,
@@ -22,8 +30,9 @@ use stremio_core::{
         STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
     },
     models::{
+        addon_details::Selected as AddonDetailsSelected,
         calendar::Calendar,
-        catalog_with_filters::CatalogWithFilters,
+        catalog_with_filters::{CatalogWithFilters, Selected as CatalogWithFiltersSelected},
         catalogs_with_extra::{CatalogsWithExtra, Selected as CatalogsWithExtraSelected},
         common::Loadable,
         continue_watching_preview::ContinueWatchingPreview,
@@ -36,23 +45,25 @@ use stremio_core::{
             Selected as LibrarySelected, Sort,
         },
         local_search::LocalSearch,
-        player::Player,
+        meta_details::Selected as MetaDetailsSelected,
+        player::{Player, Selected as PlayerSelected},
         streaming_server::StreamingServer,
     },
     runtime::{
-        Env as _, Runtime as CoreRuntime, RuntimeAction,
+        Env as _, Runtime as CoreRuntime, RuntimeAction, RuntimeEvent,
         msg::{
             Action, ActionCatalogWithFilters, ActionCatalogsWithExtra, ActionCtx,
-            ActionLibraryWithFilters, ActionLoad, ActionSearch,
+            ActionLibraryWithFilters, ActionLoad, ActionPlayer, ActionSearch,
+            ActionStreamingServer,
         },
     },
     types::{
-        addon::{Descriptor, ExtraValue, ResourcePath},
+        addon::{Descriptor, ExtraValue, Manifest, ResourcePath, ResourceRequest},
         events::DismissedEventsBucket,
         library::LibraryBucket,
         notifications::NotificationsBucket,
-        profile::Profile,
-        resource::MetaItemPreview,
+        profile::{Profile, Settings as ProfileSettings},
+        resource::{MetaItemPreview, StreamSource},
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
         streams::StreamsBucket,
@@ -61,40 +72,88 @@ use stremio_core::{
 use tokio::{
     runtime::{Builder, Runtime as TokioRuntime},
     sync::watch,
+    task::JoinHandle,
 };
 
-use crate::services::{
-    model::{AppModel, AppModelField},
-    snapshot::{AppSnapshot, build_snapshot},
+use crate::{
+    logging,
+    services::{
+        debounce::DebouncedTask,
+        events::{EventHub, SnapshotTopic, Subscription, TopicFilter, changed_topics},
+        model::{AppModel, AppModelField},
+        pagination::{PaginationIdentity, PaginationScope, gate},
+        snapshot::{
+            AppSettingsView, AppSnapshot, PlayerSnapshot, PlayerTrackView, ProfileView,
+            SnapshotExtras, SnapshotView, build_snapshot_full,
+        },
+    },
+    startup,
 };
 
 static SERVICE_RUNTIME: OnceLock<TokioRuntime> = OnceLock::new();
-static SEARCH_GENERATION: OnceLock<Arc<AtomicU64>> = OnceLock::new();
+
+/// Number of Board shelves requested on the first page and per lazy preload
+/// window. Core's `LoadRange` end is inclusive, so a window of four shelves
+/// spans `start..=start + 3`.
+const BOARD_PRELOAD_ROWS: usize = 4;
+const LOCAL_SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// Page opened by the streaming-server warning's install action.
+pub const STREAMING_SERVER_DOWNLOAD_URL: &str = "https://www.stremio.com/download-service";
+/// Visible notice shown when the user submits a magnet/stremio deep link.
+pub const DEEP_LINK_NOTICE: &str = "Magnet and stremio:// links are not available in the GPUI client yet. Open them in the Slint SENZO client.";
 
 /// Typed user intents dispatched from GPUI views to the real core runtime.
 #[derive(Clone, Debug)]
 pub enum ServiceCommand {
+    // Home / Board
     ReloadBoard,
-    LocalSearchChanged(String),
-    SubmitSearch(String),
-    SearchNextPage,
+    LoadBoardRange {
+        start: usize,
+        end: usize,
+    },
+    RemoveContinueWatching {
+        id: String,
+    },
+    PostponeServerWarning,
+    NeverShowServerWarning,
+    ReloadStreamingServer,
+
+    // Discover
     SelectDiscoverType(usize),
     SelectDiscoverTypeByValue(String),
-    SelectDiscoverGenre(String),
     SelectDiscoverCatalog(usize),
+    SelectDiscoverGenre(String),
     SelectDiscoverExtra {
-        extra_index: usize,
-        option_index: usize,
+        extra: String,
+        value: String,
     },
+    ResetDiscoverFilters,
     ReloadDiscover,
     DiscoverNextPage,
+    SelectDiscoverPreview {
+        id: String,
+        media_type: String,
+        video_id: Option<String>,
+    },
+    InstallSelectedDiscoverAddon,
+
+    // Search
+    LocalSearchChanged(String),
+    SubmitSearch(String),
+    SearchNextPage {
+        index: usize,
+    },
     ClearSearch,
+
+    // Details
     OpenDetails {
         id: String,
         media_type: String,
         video_id: Option<String>,
     },
-    CloseDetails,
+
+    // Library and shared media actions
     ToggleLibrary {
         id: String,
         media_type: String,
@@ -105,16 +164,309 @@ pub enum ServiceCommand {
         id: String,
         watched: bool,
     },
+    RemoveFromLibrary {
+        id: String,
+    },
     SelectLibraryType(usize),
     SelectLibrarySort(usize),
     LibraryNextPage,
+
+    // Calendar
     CalendarOpen,
     CalendarPrev,
     CalendarNext,
+
+    // Add-ons
+    LoadRemoteAddons,
+    RemoteAddonsNextPage,
+    InstallAddonFromUrl(String),
+    InstallRemoteAddon {
+        transport_url: String,
+    },
+    UninstallAddon {
+        transport_url: String,
+    },
+    OpenAddonDetails {
+        transport_url: String,
+    },
+    CloseAddonDetails,
+
+    // Settings, profiles and search history
+    ApplyCoreSettings(ProfileSettings),
+    ClearSearchHistory,
+    SetLivingRoomMode(bool),
+    SwitchProfile {
+        profile_id: String,
+    },
+    CreateProfile {
+        name: String,
+        role: String,
+    },
+    DeleteProfile {
+        profile_id: String,
+    },
+    LoadProfiles,
+
+    // Playback
+    PlayStream {
+        stream_index: usize,
+    },
+    AttachPlayerSurface {
+        hwnd: isize,
+    },
+    DetachPlayerSurface,
+    TogglePause,
+    SeekAbsolute {
+        position_ms: u64,
+    },
+    SeekRelative {
+        delta_ms: i64,
+    },
+    SetVolume {
+        volume: f64,
+    },
+    ToggleMute,
+    CycleSpeed,
+    CycleAudioTrack,
+    CycleSubtitleTrack,
+    StopPlayback,
 }
 
+/// GPUI-owned preference keys stored in the shared `settings` table.
+pub const SETTING_LIVING_ROOM: &str = "gpui.living_room_mode";
+
+/// How a submitted search field value should be handled.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SearchInput {
+    Empty,
+    DeepLink(String),
+    Query(String),
+}
+
+/// Trims raw input and keeps magnet/stremio deep links out of the catalog
+/// search path: the Slint client routes them to its deep-link handler, which
+/// is not ported to GPUI yet, so they must not be faked as searches.
+pub fn classify_search_input(raw: &str) -> SearchInput {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        SearchInput::Empty
+    } else if trimmed.starts_with("magnet:") || trimmed.starts_with("stremio:") {
+        SearchInput::DeepLink(trimmed.to_owned())
+    } else {
+        SearchInput::Query(trimmed.to_owned())
+    }
+}
+
+/// Builds the core `MetaDetails` selection used by both the details route and
+/// the Discover preview panel. An explicit video opens that video's streams;
+/// metadata-only selection lets Core guess the default video.
+pub fn details_selection(meta_path: ResourcePath, video_id: Option<String>) -> MetaDetailsSelected {
+    let stream_path = video_id
+        .filter(|value| !value.is_empty())
+        .map(|id| ResourcePath {
+            resource: "stream".to_owned(),
+            r#type: meta_path.r#type.clone(),
+            id,
+            extra: vec![],
+        });
+    MetaDetailsSelected {
+        meta_path,
+        stream_path,
+        guess_stream: true,
+    }
+}
+
+/// Cancellation/shutdown state shared by the host and the snapshot task.
+/// Kept separate so shutdown semantics can be unit tested without starting
+/// the real database-backed runtime.
+struct ShutdownGate {
+    hub: Arc<EventHub>,
+    debounce: Arc<DebouncedTask>,
+    snapshot_task: Mutex<Option<JoinHandle<()>>>,
+    closed: AtomicBool,
+}
+
+impl ShutdownGate {
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    /// Returns `true` for the first caller only.
+    fn begin(&self) -> bool {
+        !self.closed.swap(true, Ordering::AcqRel)
+    }
+
+    fn cancel_local(&self) {
+        self.debounce.cancel();
+        self.hub.close();
+        let task = self
+            .snapshot_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(task) = task {
+            task.abort();
+        }
+    }
+}
+
+struct ServiceHost {
+    runtime: tokio::runtime::Handle,
+    core: Mutex<Option<CoreRuntime<DesktopEnv, AppModel>>>,
+    shutdown: ShutdownGate,
+    view: Mutex<SnapshotView>,
+    search_generation: AtomicU64,
+    profile_name: Mutex<String>,
+    profile_count: Mutex<usize>,
+    extras: Mutex<SnapshotExtras>,
+    snapshot_tx: watch::Sender<AppSnapshot>,
+    last_snapshot: Mutex<AppSnapshot>,
+    playback: Mutex<Option<PlaybackSession>>,
+    pending_playback: Mutex<Option<PendingPlayback>>,
+    player_hwnd: Mutex<Option<isize>>,
+}
+
+#[derive(Clone)]
+struct PendingPlayback {
+    url: String,
+    start_at: Option<f64>,
+    title: String,
+    subtitle: String,
+}
+
+#[derive(Clone, Default)]
+struct PlayerMeta {
+    title: String,
+    subtitle: String,
+}
+
+struct PlaybackSession {
+    runtime: PlaybackRuntime,
+    controller: PlaybackController,
+    meta: Arc<Mutex<PlayerMeta>>,
+    state: Arc<Mutex<PlaybackState>>,
+}
+
+#[derive(Default)]
+struct ProgressTracker {
+    last_paused: Option<bool>,
+    last_time: u64,
+    last_time_dispatch: Option<Instant>,
+}
+
+impl ServiceHost {
+    fn is_closed(&self) -> bool {
+        self.shutdown.is_closed()
+    }
+
+    fn core(&self) -> Option<CoreRuntime<DesktopEnv, AppModel>> {
+        self.core
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn view(&self) -> SnapshotView {
+        self.view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_view(&self, view: SnapshotView) {
+        *self.view.lock().unwrap_or_else(PoisonError::into_inner) = view;
+    }
+
+    fn bump_search_generation(&self) -> u64 {
+        self.search_generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn extras(&self) -> SnapshotExtras {
+        self.extras
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn update_extras(&self, update: impl FnOnce(&mut SnapshotExtras)) {
+        update(&mut self.extras.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    fn profile_name(&self) -> String {
+        self.profile_name
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn profile_count(&self) -> usize {
+        *self
+            .profile_count
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sends a fresh snapshot to the GPUI watch channel and publishes
+    /// field-filtered events for every topic that changed since the last one.
+    fn publish(&self, snapshot: AppSnapshot) {
+        let mut last = self
+            .last_snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if snapshot == *last {
+            return;
+        }
+        let topics = changed_topics(&last, &snapshot);
+        *last = snapshot.clone();
+        drop(last);
+        if !topics.is_empty() {
+            self.shutdown
+                .hub
+                .publish_snapshot(Arc::new(snapshot.clone()), &topics);
+        }
+        let _ = self.snapshot_tx.send(snapshot);
+    }
+
+    /// Re-projects the live core model and publishes the result. Used for
+    /// host-owned state (settings, profiles, player) that does not emit core
+    /// events by itself.
+    fn refresh(&self) {
+        let Some(core) = self.core() else {
+            return;
+        };
+        let snapshot = project_snapshot(&core, self);
+        self.publish(snapshot);
+    }
+
+    fn notice(&self, topic: SnapshotTopic, message: impl Into<String>) {
+        self.shutdown.hub.publish_notice(topic, message);
+    }
+
+    async fn shutdown(&self) {
+        if !self.shutdown.begin() {
+            return;
+        }
+        logging::info("services: shutdown requested");
+        self.shutdown.cancel_local();
+        // Drop the core runtime handle so no further effects are scheduled.
+        drop(
+            self.core
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
+        let runtime = self.runtime.clone();
+        let join = runtime.spawn(async {
+            senzo_storage::db::close_and_checkpoint_db().await;
+        });
+        let _ = join.await;
+        logging::info("services: shutdown complete; database closed and checkpointed");
+    }
+}
+
+#[derive(Clone)]
 pub struct BackendHandle {
-    runtime: CoreRuntime<DesktopEnv, AppModel>,
+    host: Arc<ServiceHost>,
     pub snapshots: watch::Receiver<AppSnapshot>,
 }
 
@@ -122,18 +474,72 @@ impl BackendHandle {
     /// Dispatches a typed UI intent on the service runtime so the GPUI render
     /// thread never performs model updates or core I/O.
     pub fn send(&self, command: ServiceCommand) {
-        let runtime = self.runtime.clone();
-        let Some(service_runtime) = SERVICE_RUNTIME.get() else {
+        if self.host.is_closed() {
+            logging::debug("services: command ignored after shutdown");
             return;
-        };
-        service_runtime.spawn(async move { dispatch_command(&runtime, command).await });
+        }
+        let host = Arc::clone(&self.host);
+        self.host.runtime.spawn(async move {
+            dispatch_command(&host, command).await;
+        });
     }
 
-    /// Re-requests the Board catalogs from the live core runtime. Used by the
-    /// Home refresh affordance and as a real retry path after network errors.
-    pub fn reload_board(&self) {
-        self.send(ServiceCommand::ReloadBoard);
+    /// Subscribes to field-filtered snapshot and notice events.
+    pub fn subscribe(&self, filter: TopicFilter) -> Subscription {
+        self.host.shutdown.hub.subscribe(filter)
     }
+
+    /// Aborts background work, closes event subscriptions, drops the core
+    /// runtime handle and checkpoint-closes the shared SENZO database.
+    /// Idempotent; safe to call from the GPUI quit hook.
+    pub async fn shutdown(&self) {
+        self.host.shutdown().await;
+    }
+}
+
+fn dispatch(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    field: Option<AppModelField>,
+    action: Action,
+) {
+    core.dispatch(RuntimeAction { field, action });
+}
+
+fn dispatch_load_meta_details(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    id: &str,
+    media_type: &str,
+    video_id: Option<String>,
+) {
+    let meta_path = ResourcePath {
+        resource: "meta".to_owned(),
+        r#type: media_type.to_owned(),
+        id: id.to_owned(),
+        extra: vec![],
+    };
+    dispatch(
+        core,
+        Some(AppModelField::MetaDetails),
+        Action::Load(ActionLoad::MetaDetails(details_selection(
+            meta_path, video_id,
+        ))),
+    );
+}
+
+fn select_discover_request(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    request: stremio_core::types::addon::ResourceRequest,
+    reason: &str,
+) {
+    gate().reset(PaginationScope::Discover);
+    logging::debug(&format!("discover filter change ({reason})"));
+    dispatch(
+        core,
+        Some(AppModelField::Discover),
+        Action::Load(ActionLoad::CatalogWithFilters(Some(
+            CatalogWithFiltersSelected { request },
+        ))),
+    );
 }
 
 fn select_discover_type(core: &CoreRuntime<DesktopEnv, AppModel>, index: usize) {
@@ -146,150 +552,281 @@ fn select_discover_type(core: &CoreRuntime<DesktopEnv, AppModel>, index: usize) 
             .map(|option| option.request.clone())
     });
     if let Some(request) = request {
-        core.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Load(ActionLoad::CatalogWithFilters(Some(
-                stremio_core::models::catalog_with_filters::Selected { request },
-            ))),
-        });
+        select_discover_request(core, request, "type");
     }
 }
 
-fn select_discover_extra(
-    core: &CoreRuntime<DesktopEnv, AppModel>,
-    extra_index: usize,
-    option_index: usize,
-) {
+fn select_discover_extra(core: &CoreRuntime<DesktopEnv, AppModel>, extra_name: &str, value: &str) {
     let request = core.model().ok().and_then(|model| {
         model
             .discover
             .selectable
             .extra
-            .get(extra_index)
-            .and_then(|extra| extra.options.get(option_index))
-            .map(|option| option.request.clone())
+            .iter()
+            .find(|extra| extra.name == extra_name)
+            .and_then(|extra| {
+                extra
+                    .options
+                    .iter()
+                    .find(|option| option.value.as_deref().unwrap_or_default() == value)
+                    .map(|option| option.request.clone())
+            })
     });
     if let Some(request) = request {
-        core.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Load(ActionLoad::CatalogWithFilters(Some(
-                stremio_core::models::catalog_with_filters::Selected { request },
-            ))),
-        });
+        select_discover_request(core, request, extra_name);
+    } else {
+        logging::warn(&format!(
+            "discover extra '{extra_name}' has no option matching '{value}'"
+        ));
     }
 }
 
-async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: ServiceCommand) {
+/// Resolves a full metadata preview for `id` from any model that already holds
+/// it. Used by library/watched actions so Core receives real metadata rather
+/// than UI-fabricated fields when a loaded preview exists.
+fn find_preview(model: &AppModel, id: &str) -> Option<MetaItemPreview> {
+    if let Some(preview) = model
+        .meta_details
+        .meta_items
+        .iter()
+        .find_map(|resource| resource.content.as_ref().and_then(Loadable::ready))
+        .filter(|meta| meta.preview.id == id)
+        .map(|meta| meta.preview.clone())
+    {
+        return Some(preview);
+    }
+    let from_pages =
+        |pages: &[stremio_core::models::catalogs_with_extra::CatalogPage<MetaItemPreview>]| {
+            pages.iter().find_map(|page| {
+                page.content
+                    .as_ref()
+                    .and_then(Loadable::ready)
+                    .and_then(|items| items.iter().find(|item| item.id == id))
+                    .cloned()
+            })
+        };
+    if let Some(preview) = from_pages(&model.discover.catalog) {
+        return Some(preview);
+    }
+    for catalog in model
+        .search
+        .catalogs
+        .iter()
+        .chain(model.board.catalogs.iter())
+    {
+        if let Some(preview) = from_pages(catalog) {
+            return Some(preview);
+        }
+    }
+    None
+}
+
+fn update_profile_settings(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    update: impl FnOnce(&mut stremio_core::types::profile::Settings),
+) {
+    let Ok(model) = core.model() else {
+        return;
+    };
+    let mut settings = model.ctx.profile.settings.clone();
+    drop(model);
+    update(&mut settings);
+    dispatch(
+        core,
+        Some(AppModelField::Ctx),
+        Action::Ctx(ActionCtx::UpdateSettings(settings)),
+    );
+}
+
+fn search_catalog_identity(model: &AppModel, index: usize) -> Option<PaginationIdentity> {
+    let catalog = model.search.catalogs.get(index)?;
+    let last = catalog.last()?;
+    PaginationIdentity::new(
+        PaginationScope::SearchCatalog(index),
+        model.search.selected.as_ref(),
+        &last.request,
+    )
+}
+
+fn discover_next_page_identity(model: &AppModel) -> Option<PaginationIdentity> {
+    model
+        .discover
+        .selectable
+        .next_page
+        .as_ref()
+        .and_then(|next_page| {
+            PaginationIdentity::new(
+                PaginationScope::Discover,
+                model
+                    .discover
+                    .selected
+                    .as_ref()
+                    .map(|selected| &selected.request),
+                &next_page.request,
+            )
+        })
+}
+
+fn library_next_page_identity(model: &AppModel) -> Option<PaginationIdentity> {
+    model
+        .library
+        .selectable
+        .next_page
+        .as_ref()
+        .and_then(|next_page| {
+            PaginationIdentity::new(
+                PaginationScope::Library,
+                model.library.selected.as_ref(),
+                &next_page.request,
+            )
+        })
+}
+
+/// Mirrors the Slint sync loop: observe the current next-page identity for
+/// every paginated model so the gate re-arms as soon as Core advances a page
+/// or a filter changes.
+fn observe_pagination(model: &AppModel) {
+    gate().observe(
+        PaginationScope::Discover,
+        discover_next_page_identity(model),
+    );
+    gate().observe(PaginationScope::Library, library_next_page_identity(model));
+    for index in 0..model.search.catalogs.len() {
+        gate().observe(
+            PaginationScope::SearchCatalog(index),
+            search_catalog_identity(model, index),
+        );
+    }
+}
+
+fn reset_search_gates(core: &CoreRuntime<DesktopEnv, AppModel>) {
+    if let Ok(model) = core.model() {
+        for index in 0..model.search.catalogs.len() {
+            gate().reset(PaginationScope::SearchCatalog(index));
+        }
+    }
+    gate().reset(PaginationScope::Search);
+}
+
+fn discover_has_item(model: &AppModel, id: &str, media_type: &str) -> bool {
+    model.discover.catalog.iter().any(|page| {
+        page.content
+            .as_ref()
+            .and_then(Loadable::ready)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item.id == id && item.r#type == media_type)
+            })
+    })
+}
+
+fn first_discover_item(core: &CoreRuntime<DesktopEnv, AppModel>) -> Option<(String, String)> {
+    let model = core.model().ok()?;
+    if model.meta_details.selected.is_some() {
+        return None;
+    }
+    model.discover.catalog.iter().find_map(|page| {
+        page.content
+            .as_ref()
+            .and_then(Loadable::ready)?
+            .first()
+            .map(|item| (item.id.clone(), item.r#type.clone()))
+    })
+}
+
+async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
+    if host.is_closed() {
+        return;
+    }
+    let Some(core) = host.core() else {
+        return;
+    };
     match command {
         ServiceCommand::ReloadBoard => {
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Board),
-                action: Action::Unload,
-            });
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Board),
-                action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
+            dispatch(&core, Some(AppModelField::Board), Action::Unload);
+            dispatch(
+                &core,
+                Some(AppModelField::Board),
+                Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
                     r#type: None,
                     extra: vec![],
                 })),
-            });
+            );
             // Catalogs start as content: None and only fetch once a range is
-            // requested (the Slint frontend does this from its visibility
-            // loader). Request the full board range for the Home slice.
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Board),
-                action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
-                    0..usize::MAX,
+            // requested. Load the first four shelves immediately; the rest are
+            // requested lazily as the Home page scrolls.
+            dispatch(
+                &core,
+                Some(AppModelField::Board),
+                Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
+                    0..BOARD_PRELOAD_ROWS - 1,
                 )),
-            });
+            );
         }
-        ServiceCommand::LocalSearchChanged(query) => {
-            let Some(generation) = SEARCH_GENERATION.get() else {
-                return;
-            };
-            let current = generation.fetch_add(1, Ordering::AcqRel) + 1;
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            if generation.load(Ordering::Acquire) != current {
-                return;
-            }
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::LocalSearch),
-                action: Action::Search(ActionSearch::Search {
-                    search_query: query,
-                    max_results: 5,
-                }),
-            });
-        }
-        ServiceCommand::SubmitSearch(query) => {
-            if let Some(generation) = SEARCH_GENERATION.get() {
-                generation.fetch_add(1, Ordering::AcqRel);
-            }
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Search),
-                action: Action::Unload,
-            });
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Search),
-                action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
-                    r#type: None,
-                    extra: vec![ExtraValue {
-                        name: "search".to_owned(),
-                        value: query,
-                    }],
-                })),
-            });
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Search),
-                action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
-                    0..usize::MAX,
-                )),
-            });
-        }
-        ServiceCommand::SearchNextPage => {
-            let count = core
+        ServiceCommand::LoadBoardRange { start, end } => {
+            let end = end.max(start);
+            let in_range = core
                 .model()
                 .ok()
-                .map(|model| model.search.catalogs.len())
-                .unwrap_or_default();
-            if count > 0 {
-                core.dispatch(RuntimeAction {
-                    field: Some(AppModelField::Search),
-                    action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..count)),
-                });
+                .is_some_and(|model| start < model.board.catalogs.len());
+            if in_range {
+                logging::debug(&format!("board lazy range request {start}..={end}"));
+                dispatch(
+                    &core,
+                    Some(AppModelField::Board),
+                    Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(start..end)),
+                );
             }
         }
-        ServiceCommand::SelectDiscoverType(index) => select_discover_type(core, index),
+        ServiceCommand::RemoveContinueWatching { id } => {
+            dispatch(
+                &core,
+                None,
+                Action::Ctx(ActionCtx::RewindLibraryItem(id.clone())),
+            );
+            dispatch(
+                &core,
+                None,
+                Action::Ctx(ActionCtx::DismissNotificationItem(id)),
+            );
+        }
+        ServiceCommand::PostponeServerWarning => {
+            let dismissed_until = chrono::Utc::now()
+                .checked_add_months(chrono::Months::new(1))
+                .unwrap_or_else(chrono::Utc::now);
+            update_profile_settings(&core, |settings| {
+                settings.streaming_server_warning_dismissed = Some(dismissed_until);
+            });
+        }
+        ServiceCommand::NeverShowServerWarning => {
+            let dismissed_until = chrono::Utc::now()
+                .checked_add_months(chrono::Months::new(600))
+                .unwrap_or_else(chrono::Utc::now);
+            update_profile_settings(&core, |settings| {
+                settings.streaming_server_warning_dismissed = Some(dismissed_until);
+            });
+        }
+        ServiceCommand::ReloadStreamingServer => {
+            dispatch(
+                &core,
+                Some(AppModelField::StreamingServer),
+                Action::StreamingServer(ActionStreamingServer::Reload),
+            );
+        }
+        ServiceCommand::SelectDiscoverType(index) => select_discover_type(&core, index),
         ServiceCommand::SelectDiscoverTypeByValue(value) => {
-            let index = core.model().ok().and_then(|model| {
+            let matched = core.model().ok().and_then(|model| {
                 model
                     .discover
                     .selectable
                     .types
                     .iter()
-                    .position(|option| option.r#type == value)
+                    .find(|option| option.r#type.eq_ignore_ascii_case(&value))
+                    .map(|option| option.request.clone())
             });
-            if let Some(index) = index {
-                select_discover_type(core, index);
-            }
-        }
-        ServiceCommand::SelectDiscoverGenre(value) => {
-            let indices = core.model().ok().and_then(|model| {
-                model
-                    .discover
-                    .selectable
-                    .extra
-                    .iter()
-                    .position(|extra| extra.name == "genre")
-                    .and_then(|extra_index| {
-                        model.discover.selectable.extra[extra_index]
-                            .options
-                            .iter()
-                            .position(|option| option.value.as_deref() == Some(value.as_str()))
-                            .map(|option_index| (extra_index, option_index))
-                    })
-            });
-            if let Some((extra_index, option_index)) = indices {
-                select_discover_extra(core, extra_index, option_index);
+            if let Some(request) = matched {
+                select_discover_request(&core, request, "type");
             }
         }
         ServiceCommand::SelectDiscoverCatalog(index) => {
@@ -302,85 +839,260 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                     .map(|option| option.request.clone())
             });
             if let Some(request) = request {
-                core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Load(ActionLoad::CatalogWithFilters(Some(
-                        stremio_core::models::catalog_with_filters::Selected { request },
-                    ))),
-                });
+                select_discover_request(&core, request, "catalog");
             }
         }
-        ServiceCommand::SelectDiscoverExtra {
-            extra_index,
-            option_index,
-        } => select_discover_extra(core, extra_index, option_index),
+        ServiceCommand::SelectDiscoverGenre(value) => {
+            let normalized = if value.is_empty()
+                || value.eq_ignore_ascii_case("genre")
+                || value.eq_ignore_ascii_case("all genres")
+            {
+                ""
+            } else {
+                value.as_str()
+            };
+            select_discover_extra(&core, "genre", normalized);
+        }
+        ServiceCommand::SelectDiscoverExtra { extra, value } => {
+            select_discover_extra(&core, &extra, &value);
+        }
+        ServiceCommand::ResetDiscoverFilters => {
+            // Re-selecting the active type's default request clears genre and
+            // all extra filters while staying on the same content type.
+            let request = core.model().ok().and_then(|model| {
+                model
+                    .discover
+                    .selectable
+                    .types
+                    .iter()
+                    .find(|option| option.selected)
+                    .or_else(|| model.discover.selectable.types.first())
+                    .map(|option| option.request.clone())
+            });
+            if let Some(request) = request {
+                select_discover_request(&core, request, "reset");
+            } else {
+                dispatch(
+                    &core,
+                    Some(AppModelField::Discover),
+                    Action::Load(ActionLoad::CatalogWithFilters(None)),
+                );
+            }
+        }
         ServiceCommand::ReloadDiscover => {
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Discover),
-                action: Action::Unload,
+            gate().reset(PaginationScope::Discover);
+            host.set_view(SnapshotView::default());
+            dispatch(&core, Some(AppModelField::Discover), Action::Unload);
+            dispatch(
+                &core,
+                Some(AppModelField::Discover),
+                Action::Load(ActionLoad::CatalogWithFilters(None)),
+            );
+        }
+        ServiceCommand::DiscoverNextPage => {
+            let identity = core
+                .model()
+                .ok()
+                .and_then(|model| discover_next_page_identity(&model));
+            if gate().try_begin(identity) {
+                dispatch(
+                    &core,
+                    Some(AppModelField::Discover),
+                    Action::CatalogWithFilters(ActionCatalogWithFilters::LoadNextPage),
+                );
+            } else {
+                logging::debug("discover next page skipped (no next page or already pending)");
+            }
+        }
+        ServiceCommand::SelectDiscoverPreview {
+            id,
+            media_type,
+            video_id,
+        } => {
+            let current = host.view();
+            let already_selected = current.selected_discover_preview.as_ref().is_some_and(
+                |(current_id, current_type)| current_id == &id && current_type == &media_type,
+            );
+            let meta_loaded = core.model().ok().is_some_and(|model| {
+                model
+                    .meta_details
+                    .selected
+                    .as_ref()
+                    .is_some_and(|selected| {
+                        selected.meta_path.id == id && selected.meta_path.r#type == media_type
+                    })
+                    && model
+                        .meta_details
+                        .meta_items
+                        .iter()
+                        .any(|item| item.content.is_some())
             });
-            core.dispatch(RuntimeAction {
-                field: None,
-                action: Action::Load(ActionLoad::CatalogWithFilters(None)),
+            if already_selected && meta_loaded {
+                return;
+            }
+            host.set_view(SnapshotView {
+                selected_discover_preview: Some((id.clone(), media_type.clone())),
             });
+            dispatch_load_meta_details(&core, &id, &media_type, video_id);
+        }
+        ServiceCommand::InstallSelectedDiscoverAddon => {
+            let result = core.model().ok().map(|model| {
+                let base = model
+                    .discover
+                    .selected
+                    .as_ref()
+                    .map(|selected| selected.request.base.clone());
+                let descriptor = base.and_then(|base| {
+                    model
+                        .remote_addons
+                        .catalog
+                        .iter()
+                        .filter_map(|page| page.content.as_ref().and_then(Loadable::ready))
+                        .flatten()
+                        .find(|addon| addon.transport_url == base)
+                        .cloned()
+                });
+                let installed = model.discover.selected.as_ref().is_some_and(|selected| {
+                    model
+                        .ctx
+                        .profile
+                        .addons
+                        .iter()
+                        .any(|addon| addon.transport_url == selected.request.base)
+                });
+                (installed, descriptor)
+            });
+            match result {
+                Some((true, _)) => {
+                    logging::info("discover: selected add-on is already installed");
+                }
+                Some((false, Some(descriptor))) => {
+                    logging::info(&format!(
+                        "discover: installing add-on {}",
+                        descriptor.manifest.name
+                    ));
+                    host.shutdown.hub.publish_notice(
+                        SnapshotTopic::Discover,
+                        format!("Installing add-on: {}", descriptor.manifest.name),
+                    );
+                    dispatch(
+                        &core,
+                        None,
+                        Action::Ctx(ActionCtx::InstallAddon(descriptor)),
+                    );
+                }
+                Some((false, None)) => {
+                    host.shutdown.hub.publish_notice(
+                        SnapshotTopic::Discover,
+                        "The add-on providing this catalog is not loaded in the add-on directory yet. Open Add-ons to install it.",
+                    );
+                }
+                None => {}
+            }
+        }
+        ServiceCommand::LocalSearchChanged(query) => {
+            let generation = host.bump_search_generation();
+            let query = query.trim().to_owned();
+            let host = Arc::clone(host);
+            let debounce = Arc::clone(&host.shutdown.debounce);
+            debounce.schedule(LOCAL_SEARCH_DEBOUNCE, async move {
+                if host.is_closed() || host.search_generation.load(Ordering::Acquire) != generation
+                {
+                    return;
+                }
+                let Some(core) = host.core() else {
+                    return;
+                };
+                dispatch(
+                    &core,
+                    Some(AppModelField::LocalSearch),
+                    Action::Search(ActionSearch::Search {
+                        search_query: query,
+                        max_results: 5,
+                    }),
+                );
+            });
+        }
+        ServiceCommand::SubmitSearch(raw) => match classify_search_input(&raw) {
+            SearchInput::Empty => {}
+            SearchInput::DeepLink(link) => {
+                startup::note_deep_link_rejected(&link);
+                host.shutdown
+                    .hub
+                    .publish_notice(SnapshotTopic::Search, DEEP_LINK_NOTICE);
+            }
+            SearchInput::Query(query) => {
+                host.bump_search_generation();
+                host.shutdown.debounce.cancel();
+                reset_search_gates(&core);
+                dispatch(&core, Some(AppModelField::Search), Action::Unload);
+                dispatch(
+                    &core,
+                    Some(AppModelField::Search),
+                    Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
+                        r#type: None,
+                        extra: vec![ExtraValue {
+                            name: "search".to_owned(),
+                            value: query.clone(),
+                        }],
+                    })),
+                );
+                // Request every planned catalog; Core reuses loaded pages and
+                // only schedules the ones still missing content.
+                dispatch(
+                    &core,
+                    Some(AppModelField::Search),
+                    Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..usize::MAX)),
+                );
+                logging::info(&format!("search submitted: {query:?}"));
+            }
+        },
+        ServiceCommand::SearchNextPage { index } => {
+            let identity = core
+                .model()
+                .ok()
+                .and_then(|model| search_catalog_identity(&model, index));
+            if gate().try_begin(identity) {
+                dispatch(
+                    &core,
+                    Some(AppModelField::Search),
+                    Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadNextPage(index)),
+                );
+            } else {
+                logging::debug(&format!(
+                    "search next page skipped for catalog {index} (no next page or already pending)"
+                ));
+            }
         }
         ServiceCommand::ClearSearch => {
-            if let Some(generation) = SEARCH_GENERATION.get() {
-                generation.fetch_add(1, Ordering::AcqRel);
-            }
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Search),
-                action: Action::Unload,
-            });
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::LocalSearch),
-                action: Action::Search(ActionSearch::Search {
+            host.bump_search_generation();
+            host.shutdown.debounce.cancel();
+            reset_search_gates(&core);
+            dispatch(&core, Some(AppModelField::Search), Action::Unload);
+            dispatch(
+                &core,
+                Some(AppModelField::LocalSearch),
+                Action::Search(ActionSearch::Search {
                     search_query: String::new(),
                     max_results: 5,
                 }),
-            });
-        }
-        ServiceCommand::DiscoverNextPage => {
-            core.dispatch(RuntimeAction {
-                field: None,
-                action: Action::CatalogWithFilters(ActionCatalogWithFilters::LoadNextPage),
-            });
+            );
         }
         ServiceCommand::OpenDetails {
             id,
             media_type,
             video_id,
         } => {
-            let meta_path = ResourcePath {
-                resource: "meta".to_owned(),
-                r#type: media_type.clone(),
-                id,
-                extra: vec![],
-            };
-            let stream_path = video_id
-                .filter(|value| !value.is_empty())
-                .map(|id| ResourcePath {
-                    resource: "stream".to_owned(),
-                    r#type: media_type,
-                    id,
-                    extra: vec![],
+            let in_discover = core
+                .model()
+                .ok()
+                .is_some_and(|model| discover_has_item(&model, &id, &media_type));
+            if in_discover {
+                host.set_view(SnapshotView {
+                    selected_discover_preview: Some((id.clone(), media_type.clone())),
                 });
-            core.dispatch(RuntimeAction {
-                field: None,
-                action: Action::Load(ActionLoad::MetaDetails(
-                    stremio_core::models::meta_details::Selected {
-                        meta_path,
-                        stream_path,
-                        guess_stream: true,
-                    },
-                )),
-            });
-        }
-        ServiceCommand::CloseDetails => {
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::MetaDetails),
-                action: Action::Unload,
-            });
+            }
+            dispatch_load_meta_details(&core, &id, &media_type, video_id);
         }
         ServiceCommand::ToggleLibrary {
             id,
@@ -405,61 +1117,89 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                 {
                     Some(Decision::Remove(id.clone()))
                 } else {
-                    model
-                        .meta_details
-                        .meta_items
-                        .iter()
-                        .find_map(|resource| resource.content.as_ref().and_then(Loadable::ready))
-                        .filter(|meta| meta.preview.id == id)
-                        .map(|meta| meta.preview.clone())
-                        .or_else(|| {
-                            model
-                                .discover
-                                .catalog
-                                .iter()
-                                .find_map(|page| {
-                                    page.content
-                                        .as_ref()
-                                        .and_then(Loadable::ready)
-                                        .and_then(|items| items.iter().find(|item| item.id == id))
-                                })
-                                .cloned()
-                        })
+                    find_preview(&model, &id).map(Decision::Add).or_else(|| {
+                        // Fall back to a preview built from the card the
+                        // user clicked when no full metadata is loaded.
+                        serde_json::from_value::<MetaItemPreview>(serde_json::json!({
+                            "id": id,
+                            "type": media_type,
+                            "name": name,
+                            "poster": poster,
+                        }))
+                        .ok()
                         .map(Decision::Add)
-                        .or_else(|| {
-                            // Fall back to a preview built from the card the user
-                            // clicked when no full metadata response is loaded.
-                            serde_json::from_value::<MetaItemPreview>(serde_json::json!({
-                                "id": id,
-                                "type": media_type,
-                                "name": name,
-                                "poster": poster,
-                            }))
-                            .ok()
-                            .map(Decision::Add)
-                        })
+                    })
                 }
             };
             match decision {
-                Some(Decision::Remove(id)) => core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Ctx(ActionCtx::RemoveFromLibrary(id)),
-                }),
-                Some(Decision::Add(preview)) => core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Ctx(ActionCtx::AddToLibrary(preview)),
-                }),
+                Some(Decision::Remove(id)) => {
+                    dispatch(&core, None, Action::Ctx(ActionCtx::RemoveFromLibrary(id)));
+                }
+                Some(Decision::Add(preview)) => {
+                    dispatch(&core, None, Action::Ctx(ActionCtx::AddToLibrary(preview)));
+                }
                 None => {}
             }
         }
         ServiceCommand::ToggleWatched { id, watched } => {
-            core.dispatch(RuntimeAction {
-                field: None,
-                action: Action::Ctx(ActionCtx::LibraryItemMarkAsWatched {
-                    id,
-                    is_watched: watched,
-                }),
-            });
+            let (in_library, selected_details, preview) = {
+                let Ok(model) = core.model() else {
+                    return;
+                };
+                let in_library = model
+                    .ctx
+                    .library
+                    .items
+                    .get(&id)
+                    .is_some_and(|item| !item.removed)
+                    || model
+                        .meta_details
+                        .selected
+                        .as_ref()
+                        .is_some_and(|selected| selected.meta_path.id == id)
+                        && model.meta_details.library_item.is_some();
+                let selected_details = model
+                    .meta_details
+                    .selected
+                    .as_ref()
+                    .is_some_and(|selected| selected.meta_path.id == id);
+                let preview = find_preview(&model, &id);
+                (in_library, selected_details, preview)
+            };
+            if in_library && selected_details {
+                dispatch(
+                    &core,
+                    Some(AppModelField::MetaDetails),
+                    Action::MetaDetails(
+                        stremio_core::runtime::msg::ActionMetaDetails::MarkAsWatched(watched),
+                    ),
+                );
+            } else if in_library {
+                dispatch(
+                    &core,
+                    None,
+                    Action::Ctx(ActionCtx::LibraryItemMarkAsWatched {
+                        id,
+                        is_watched: watched,
+                    }),
+                );
+            } else if let Some(meta_item) = preview {
+                dispatch(
+                    &core,
+                    None,
+                    Action::Ctx(ActionCtx::MetaItemMarkAsWatched {
+                        meta_item,
+                        is_watched: watched,
+                    }),
+                );
+            } else {
+                logging::warn(&format!(
+                    "cannot toggle watched for {id}: no loaded metadata preview"
+                ));
+            }
+        }
+        ServiceCommand::RemoveFromLibrary { id } => {
+            dispatch(&core, None, Action::Ctx(ActionCtx::RemoveFromLibrary(id)));
         }
         ServiceCommand::SelectLibraryType(index) => {
             let request = core.model().ok().and_then(|model| {
@@ -471,12 +1211,12 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                     .map(|option| option.request.clone())
             });
             if let Some(request) = request {
-                core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
-                        request,
-                    })),
-                });
+                gate().reset(PaginationScope::Library);
+                dispatch(
+                    &core,
+                    Some(AppModelField::Library),
+                    Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected { request })),
+                );
             }
         }
         ServiceCommand::SelectLibrarySort(index) => {
@@ -489,45 +1229,1009 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                     .map(|option| option.request.clone())
             });
             if let Some(request) = request {
-                core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
-                        request,
-                    })),
-                });
+                gate().reset(PaginationScope::Library);
+                dispatch(
+                    &core,
+                    Some(AppModelField::Library),
+                    Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected { request })),
+                );
             }
         }
         ServiceCommand::LibraryNextPage => {
-            core.dispatch(RuntimeAction {
-                field: None,
-                action: Action::LibraryWithFilters(ActionLibraryWithFilters::LoadNextPage),
-            });
+            let identity = core
+                .model()
+                .ok()
+                .and_then(|model| library_next_page_identity(&model));
+            if gate().try_begin(identity) {
+                dispatch(
+                    &core,
+                    Some(AppModelField::Library),
+                    Action::LibraryWithFilters(ActionLibraryWithFilters::LoadNextPage),
+                );
+            } else {
+                logging::debug("library next page skipped (no next page or already pending)");
+            }
         }
         ServiceCommand::CalendarOpen => {
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Calendar),
-                action: Action::Load(ActionLoad::Calendar(None)),
-            });
+            dispatch(
+                &core,
+                Some(AppModelField::Calendar),
+                Action::Load(ActionLoad::Calendar(None)),
+            );
         }
         ServiceCommand::CalendarPrev => {
             let selected = core
                 .model()
                 .ok()
                 .map(|model| model.calendar.selectable.prev.clone());
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Calendar),
-                action: Action::Load(ActionLoad::Calendar(selected)),
-            });
+            dispatch(
+                &core,
+                Some(AppModelField::Calendar),
+                Action::Load(ActionLoad::Calendar(selected)),
+            );
         }
         ServiceCommand::CalendarNext => {
             let selected = core
                 .model()
                 .ok()
                 .map(|model| model.calendar.selectable.next.clone());
-            core.dispatch(RuntimeAction {
-                field: Some(AppModelField::Calendar),
-                action: Action::Load(ActionLoad::Calendar(selected)),
+            dispatch(
+                &core,
+                Some(AppModelField::Calendar),
+                Action::Load(ActionLoad::Calendar(selected)),
+            );
+        }
+        ServiceCommand::LoadRemoteAddons => {
+            gate().reset(PaginationScope::Addons);
+            dispatch(
+                &core,
+                Some(AppModelField::RemoteAddons),
+                Action::Load(ActionLoad::CatalogWithFilters(None)),
+            );
+        }
+        ServiceCommand::RemoteAddonsNextPage => {
+            let identity = core
+                .model()
+                .ok()
+                .and_then(|model| remote_addons_next_page_identity(&model));
+            if gate().try_begin(identity) {
+                dispatch(
+                    &core,
+                    Some(AppModelField::RemoteAddons),
+                    Action::CatalogWithFilters(ActionCatalogWithFilters::LoadNextPage),
+                );
+            }
+        }
+        ServiceCommand::InstallAddonFromUrl(raw) => {
+            install_addon_from_url(host, &core, raw).await;
+        }
+        ServiceCommand::InstallRemoteAddon { transport_url } => {
+            let descriptor = core.model().ok().and_then(|model| {
+                model
+                    .remote_addons
+                    .catalog
+                    .iter()
+                    .filter_map(|page| page.content.as_ref().and_then(Loadable::ready))
+                    .flatten()
+                    .find(|descriptor| descriptor.transport_url.as_str() == transport_url)
+                    .cloned()
+                    .or_else(|| {
+                        let loadable = model.addon_details.remote_addon.as_ref()?;
+                        let descriptor: &Descriptor = loadable.content.ready()?;
+                        (descriptor.transport_url.as_str() == transport_url)
+                            .then(|| descriptor.clone())
+                    })
             });
+            match descriptor {
+                Some(descriptor) => {
+                    let already = core.model().ok().is_some_and(|model| {
+                        model
+                            .ctx
+                            .profile
+                            .addons
+                            .iter()
+                            .any(|addon| addon.transport_url == descriptor.transport_url)
+                    });
+                    if already {
+                        host.notice(
+                            SnapshotTopic::Addons,
+                            format!("{} is already installed.", descriptor.manifest.name),
+                        );
+                    } else if descriptor.manifest.behavior_hints.configuration_required {
+                        host.notice(
+                            SnapshotTopic::Addons,
+                            format!(
+                                "{} requires configuration before it can be installed.",
+                                descriptor.manifest.name
+                            ),
+                        );
+                    } else {
+                        let name = descriptor.manifest.name.clone();
+                        dispatch(
+                            &core,
+                            None,
+                            Action::Ctx(ActionCtx::InstallAddon(descriptor)),
+                        );
+                        host.notice(SnapshotTopic::Addons, format!("Installed {name}."));
+                    }
+                }
+                None => host.notice(
+                    SnapshotTopic::Addons,
+                    "This add-on is not in the loaded catalog. Refresh the catalog and try again.",
+                ),
+            }
+        }
+        ServiceCommand::UninstallAddon { transport_url } => {
+            let descriptor = core.model().ok().and_then(|model| {
+                model
+                    .ctx
+                    .profile
+                    .addons
+                    .iter()
+                    .find(|addon| addon.transport_url.as_str() == transport_url)
+                    .cloned()
+            });
+            match descriptor {
+                Some(descriptor) if descriptor.flags.protected => host.notice(
+                    SnapshotTopic::Addons,
+                    format!(
+                        "{} is a protected add-on and cannot be removed.",
+                        descriptor.manifest.name
+                    ),
+                ),
+                Some(descriptor) => {
+                    let name = descriptor.manifest.name.clone();
+                    dispatch(
+                        &core,
+                        None,
+                        Action::Ctx(ActionCtx::UninstallAddon(descriptor)),
+                    );
+                    host.notice(SnapshotTopic::Addons, format!("Uninstalled {name}."));
+                }
+                None => host.notice(SnapshotTopic::Addons, "Add-on is not installed."),
+            }
+        }
+        ServiceCommand::OpenAddonDetails { transport_url } => {
+            match url::Url::parse(&transport_url) {
+                Ok(transport_url) => dispatch(
+                    &core,
+                    Some(AppModelField::AddonDetails),
+                    Action::Load(ActionLoad::AddonDetails(AddonDetailsSelected {
+                        transport_url,
+                    })),
+                ),
+                Err(error) => host.notice(
+                    SnapshotTopic::Addons,
+                    format!("Invalid add-on URL: {error}"),
+                ),
+            }
+        }
+        ServiceCommand::CloseAddonDetails => {
+            dispatch(&core, Some(AppModelField::AddonDetails), Action::Unload);
+        }
+        ServiceCommand::ApplyCoreSettings(settings) => {
+            dispatch(
+                &core,
+                None,
+                Action::Ctx(ActionCtx::UpdateSettings(settings)),
+            );
+        }
+        ServiceCommand::ClearSearchHistory => {
+            dispatch(&core, None, Action::Ctx(ActionCtx::ClearSearchHistory));
+            host.notice(SnapshotTopic::Settings, "Search history cleared.");
+        }
+        ServiceCommand::SetLivingRoomMode(enabled) => {
+            let value = if enabled { "1" } else { "0" };
+            if let Err(error) = senzo_storage::db::set_setting(SETTING_LIVING_ROOM, value).await {
+                logging::warn(&format!("could not persist living-room mode: {error}"));
+            }
+            host.update_extras(|extras| extras.app_settings.living_room_mode = enabled);
+            host.refresh();
+        }
+        ServiceCommand::SwitchProfile { profile_id } => {
+            if let Err(error) = switch_profile(host, &profile_id).await {
+                logging::warn(&format!("profile switch failed: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Settings,
+                    format!("Could not switch profile: {error:#}"),
+                );
+            }
+        }
+        ServiceCommand::CreateProfile { name, role } => match create_profile(&name, &role).await {
+            Ok(created) => {
+                refresh_profiles(host).await;
+                host.notice(
+                    SnapshotTopic::Settings,
+                    format!("Created profile {}.", created.name),
+                );
+            }
+            Err(error) => host.notice(
+                SnapshotTopic::Settings,
+                format!("Could not create profile: {error:#}"),
+            ),
+        },
+        ServiceCommand::LoadProfiles => {
+            refresh_profiles(host).await;
+        }
+        ServiceCommand::PlayStream { stream_index } => {
+            play_stream(host, &core, stream_index).await;
+        }
+        ServiceCommand::AttachPlayerSurface { hwnd } => {
+            *host
+                .player_hwnd
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(hwnd);
+            let pending = host
+                .pending_playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(pending) = pending {
+                let has_session = host
+                    .playback
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .is_some();
+                if !has_session
+                    && let Err(error) =
+                        start_playback_session(host, &core, hwnd, pending.clone()).await
+                {
+                    logging::error(&format!("player: could not start MPV: {error:#}"));
+                    host.notice(
+                        SnapshotTopic::Player,
+                        format!("Playback could not start: {error:#}"),
+                    );
+                    publish_player_snapshot(
+                        host,
+                        PlayerSnapshot {
+                            active: true,
+                            title: pending.title,
+                            subtitle: pending.subtitle,
+                            error: Some(format!("{error:#}")),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
+        ServiceCommand::DetachPlayerSurface => {
+            *host
+                .player_hwnd
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+        }
+        ServiceCommand::TogglePause => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session.controller.send(PlaybackCommand::TogglePaused);
+            }
+        }
+        ServiceCommand::SeekAbsolute { position_ms } => {
+            let seconds = position_ms as f64 / 1000.0;
+            let (duration, paused) = {
+                let session = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+                match session.as_ref() {
+                    Some(session) => {
+                        let _ = session
+                            .controller
+                            .send(PlaybackCommand::SeekAbsolute(seconds));
+                        let state = session_state(session);
+                        (state.duration.max(0.0), state.paused)
+                    }
+                    None => (0.0, true),
+                }
+            };
+            dispatch(
+                &core,
+                Some(AppModelField::Player),
+                Action::Player(ActionPlayer::Seek {
+                    time: position_ms / 1000,
+                    duration: duration.round().max(0.0) as u64,
+                    device: "senzo-gpui".to_owned(),
+                }),
+            );
+            let _ = paused;
+        }
+        ServiceCommand::SeekRelative { delta_ms } => {
+            let seconds = delta_ms as f64 / 1000.0;
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SeekRelative(seconds));
+            }
+        }
+        ServiceCommand::SetVolume { volume } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetVolume(volume.clamp(0.0, 2.0)));
+            }
+        }
+        ServiceCommand::ToggleMute => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let muted = session_state(session).muted;
+                let _ = session.controller.send(PlaybackCommand::SetMuted(!muted));
+            }
+        }
+        ServiceCommand::CycleSpeed => {
+            const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let current = session_state(session).speed;
+                let next = SPEEDS
+                    .iter()
+                    .copied()
+                    .find(|speed| *speed > current + 0.001)
+                    .unwrap_or(SPEEDS[0]);
+                let _ = session.controller.send(PlaybackCommand::SetSpeed(next));
+            }
+        }
+        ServiceCommand::CycleAudioTrack => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let state = session_state(session);
+                if state.audio_tracks.len() > 1 {
+                    let current = state
+                        .audio_tracks
+                        .iter()
+                        .position(|track| track.selected)
+                        .unwrap_or(0);
+                    let next = &state.audio_tracks[(current + 1) % state.audio_tracks.len()];
+                    let _ = session
+                        .controller
+                        .send(PlaybackCommand::SetAudioTrack(Some(next.id.clone())));
+                }
+            }
+        }
+        ServiceCommand::CycleSubtitleTrack => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let state = session_state(session);
+                let mut options: Vec<Option<String>> = vec![None];
+                options.extend(
+                    state
+                        .subtitle_tracks
+                        .iter()
+                        .map(|track| Some(track.id.clone())),
+                );
+                let current = options
+                    .iter()
+                    .position(|option| option.as_deref() == state.active_subtitle_track.as_deref())
+                    .unwrap_or(0);
+                let next = options[(current + 1) % options.len()].clone();
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitleTrack(next));
+            }
+        }
+        ServiceCommand::StopPlayback => {
+            stop_playback(host);
+        }
+        ServiceCommand::DeleteProfile { profile_id } => {
+            match delete_profile(host, &profile_id).await {
+                Ok(name) => {
+                    refresh_profiles(host).await;
+                    host.notice(SnapshotTopic::Settings, format!("Deleted profile {name}."));
+                }
+                Err(error) => host.notice(
+                    SnapshotTopic::Settings,
+                    format!("Could not delete profile: {error:#}"),
+                ),
+            }
+        }
+    }
+}
+
+fn session_state(session: &PlaybackSession) -> PlaybackState {
+    session
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Publishes a player-only snapshot update without re-projecting the whole
+/// core model. Safe to call from the MPV actor thread.
+fn publish_player_snapshot(host: &ServiceHost, player: PlayerSnapshot) {
+    host.update_extras(|extras| extras.player = player.clone());
+    let mut last = host
+        .last_snapshot
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if last.player == player {
+        return;
+    }
+    last.player = player;
+    let snapshot = last.clone();
+    drop(last);
+    host.shutdown
+        .hub
+        .publish_snapshot(Arc::new(snapshot.clone()), &[SnapshotTopic::Player]);
+    let _ = host.snapshot_tx.send(snapshot);
+}
+
+fn player_snapshot_from_state(
+    state: &PlaybackState,
+    meta: &PlayerMeta,
+    error: Option<String>,
+    ended: bool,
+) -> PlayerSnapshot {
+    let track_label = |title: &Option<String>, language: &Option<String>, id: &str| {
+        let mut label = title
+            .clone()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_default();
+        if let Some(language) = language.as_ref().filter(|value| !value.is_empty()) {
+            if !label.is_empty() {
+                label.push_str(" · ");
+            }
+            label.push_str(language);
+        }
+        if label.is_empty() {
+            label = id.to_owned();
+        }
+        label
+    };
+    let audio_tracks: Vec<PlayerTrackView> = state
+        .audio_tracks
+        .iter()
+        .map(|track| PlayerTrackView {
+            id: track.id.clone(),
+            label: track_label(&track.title, &track.language, &track.id),
+            selected: track.selected
+                || state.active_audio_track.as_deref() == Some(track.id.as_str()),
+        })
+        .collect();
+    let subtitle_tracks: Vec<PlayerTrackView> = state
+        .subtitle_tracks
+        .iter()
+        .map(|track| PlayerTrackView {
+            id: track.id.clone(),
+            label: track_label(&track.title, &track.language, &track.id),
+            selected: track.selected
+                || state.active_subtitle_track.as_deref() == Some(track.id.as_str()),
+        })
+        .collect();
+    let active_audio = audio_tracks
+        .iter()
+        .find(|track| track.selected)
+        .map(|track| track.id.clone())
+        .or_else(|| state.active_audio_track.clone());
+    let active_subtitle = subtitle_tracks
+        .iter()
+        .find(|track| track.selected)
+        .map(|track| track.id.clone())
+        .or_else(|| state.active_subtitle_track.clone());
+
+    PlayerSnapshot {
+        active: true,
+        loading: state.loading || (!state.loaded && !ended),
+        title: meta.title.clone(),
+        subtitle: meta.subtitle.clone(),
+        paused: state.paused,
+        buffering: state.buffering,
+        position_ms: (state.time.max(0.0) * 1000.0) as u64,
+        duration_ms: (state.duration.max(0.0) * 1000.0) as u64,
+        volume: state.volume,
+        muted: state.muted,
+        speed: state.speed,
+        audio_tracks,
+        audio_track: active_audio,
+        subtitle_tracks,
+        subtitle_track: active_subtitle,
+        error,
+        ended,
+        fullscreen: false,
+    }
+}
+
+/// Mirrors the Slint watch-progress contract: core stores library progress in
+/// seconds (matching the existing shared database), so `TimeChanged` and
+/// `Seek` are dispatched in seconds and at most once every few seconds.
+fn dispatch_progress(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    progress: &Arc<Mutex<ProgressTracker>>,
+    state: &PlaybackState,
+) {
+    if !state.loaded || state.duration <= 0.0 {
+        return;
+    }
+    let mut progress = progress.lock().unwrap_or_else(PoisonError::into_inner);
+    if progress.last_paused != Some(state.paused) {
+        progress.last_paused = Some(state.paused);
+        dispatch(
+            core,
+            Some(AppModelField::Player),
+            Action::Player(ActionPlayer::PausedChanged {
+                paused: state.paused,
+            }),
+        );
+    }
+    let now = Instant::now();
+    let time_secs = state.time.round().max(0.0) as u64;
+    let duration_secs = state.duration.round().max(0.0) as u64;
+    if !state.seeking
+        && time_secs >= progress.last_time
+        && progress
+            .last_time_dispatch
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(5))
+    {
+        progress.last_time = time_secs;
+        progress.last_time_dispatch = Some(now);
+        dispatch(
+            core,
+            Some(AppModelField::Player),
+            Action::Player(ActionPlayer::TimeChanged {
+                time: time_secs,
+                duration: duration_secs,
+                device: "senzo-gpui".to_owned(),
+            }),
+        );
+    }
+}
+
+fn handle_playback_event(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    meta: &Arc<Mutex<PlayerMeta>>,
+    state_slot: &Arc<Mutex<PlaybackState>>,
+    progress: &Arc<Mutex<ProgressTracker>>,
+    event: PlaybackEvent,
+) {
+    match event {
+        PlaybackEvent::State(state) => {
+            *state_slot.lock().unwrap_or_else(PoisonError::into_inner) = (*state).clone();
+            let meta_now = meta.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let snapshot = player_snapshot_from_state(&state, &meta_now, None, false);
+            publish_player_snapshot(host, snapshot);
+            dispatch_progress(core, progress, &state);
+        }
+        PlaybackEvent::FileLoaded => {
+            logging::info("player: file loaded");
+        }
+        PlaybackEvent::Ended { reason, error } => {
+            logging::info(&format!("player: playback ended ({reason:?})"));
+            if let Some(error) = &error {
+                logging::error(&format!("player: {error}"));
+            }
+            let meta_now = meta.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let mut snapshot = player_snapshot_from_state(&state, &meta_now, error.clone(), true);
+            snapshot.loading = false;
+            snapshot.paused = true;
+            snapshot.ended = true;
+            publish_player_snapshot(host, snapshot);
+            if matches!(reason, EndReason::Eof | EndReason::Redirect) {
+                dispatch(
+                    core,
+                    Some(AppModelField::Player),
+                    Action::Player(ActionPlayer::Ended),
+                );
+            }
+        }
+        PlaybackEvent::Error(message) => {
+            logging::error(&format!("player: {message}"));
+            let meta_now = meta.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let snapshot =
+                player_snapshot_from_state(&state, &meta_now, Some(message.clone()), false);
+            publish_player_snapshot(host, snapshot);
+            host.notice(SnapshotTopic::Player, format!("Playback error: {message}"));
+        }
+        PlaybackEvent::Warning(message) => {
+            logging::warn(&format!("player: {message}"));
+        }
+        PlaybackEvent::Shutdown => {}
+        _ => {}
+    }
+}
+
+async fn play_stream(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    stream_index: usize,
+) {
+    struct Resolved {
+        stream: stremio_core::types::resource::Stream,
+        stream_request: ResourceRequest,
+        meta_request: Option<ResourceRequest>,
+        title: String,
+        subtitle: String,
+        start_at: Option<f64>,
+    }
+
+    let resolved = core.model().ok().and_then(|model| {
+        let details = &model.meta_details;
+        let meta = details
+            .meta_items
+            .iter()
+            .find_map(|item| item.content.as_ref().and_then(Loadable::ready));
+        let title = meta
+            .map(|meta| meta.preview.name.clone())
+            .unwrap_or_else(|| "SENZO".to_owned());
+        let subtitle = details
+            .selected
+            .as_ref()
+            .and_then(|selected| selected.stream_path.as_ref())
+            .and_then(|path| {
+                let meta = meta?;
+                let video = meta.videos.iter().find(|video| video.id == path.id)?;
+                Some(match &video.series_info {
+                    Some(info) => format!("S{}E{} · {}", info.season, info.episode, video.title),
+                    None => video.title.clone(),
+                })
+            })
+            .unwrap_or_default();
+        let meta_request = details.meta_items.first().map(|item| item.request.clone());
+        let (item, stream) = details.streams.iter().find_map(|item| {
+            item.content
+                .as_ref()
+                .and_then(Loadable::ready)
+                .and_then(|streams| {
+                    streams
+                        .get(stream_index)
+                        .map(|stream| (item, stream.clone()))
+                })
+        })?;
+        let start_at = details
+            .library_item
+            .as_ref()
+            .filter(|item| item.state.time_offset > 0)
+            .map(|item| item.state.time_offset as f64);
+        Some(Resolved {
+            stream,
+            stream_request: item.request.clone(),
+            meta_request,
+            title,
+            subtitle,
+            start_at,
+        })
+    });
+
+    let Some(resolved) = resolved else {
+        host.notice(
+            SnapshotTopic::Player,
+            "That stream is no longer available. Reload the details page.",
+        );
+        return;
+    };
+
+    let direct_url = match &resolved.stream.source {
+        StreamSource::Url { url } => Some(url.to_string()),
+        StreamSource::YouTube { yt_id } => Some(format!("https://www.youtube.com/watch?v={yt_id}")),
+        _ => None,
+    };
+    let Some(url) = direct_url else {
+        host.notice(
+            SnapshotTopic::Player,
+            "Torrent and archive streams require the SENZO streaming server, which is not bundled in the GPUI build yet. Pick a direct stream for in-window playback.",
+        );
+        return;
+    };
+
+    // Register the selected stream with the core player model so library
+    // progress, resume positions and watched state are tracked for real.
+    dispatch(
+        core,
+        Some(AppModelField::Player),
+        Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
+            stream: resolved.stream.clone(),
+            stream_request: Some(resolved.stream_request),
+            meta_request: resolved.meta_request,
+            subtitles_path: None,
+        }))),
+    );
+
+    let pending = PendingPlayback {
+        url,
+        start_at: resolved.start_at,
+        title: resolved.title,
+        subtitle: resolved.subtitle,
+    };
+    publish_player_snapshot(
+        host,
+        PlayerSnapshot {
+            active: true,
+            loading: true,
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
+            volume: 1.0,
+            speed: 1.0,
+            ..Default::default()
+        },
+    );
+
+    let has_session = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
+    if has_session {
+        // Switching streams inside the already-open player: reuse MPV and the
+        // existing child surface.
+        let session = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(session) = session.as_ref() {
+            *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
+                title: pending.title.clone(),
+                subtitle: pending.subtitle.clone(),
+            };
+            let _ = session.controller.send(PlaybackCommand::Load {
+                url: pending.url.clone(),
+                start_at: pending.start_at,
+            });
+        }
+        return;
+    }
+
+    let hwnd = *host
+        .player_hwnd
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    match hwnd {
+        Some(hwnd) => {
+            if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
+                logging::error(&format!("player: could not start MPV: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Player,
+                    format!("Playback could not start: {error:#}"),
+                );
+                publish_player_snapshot(
+                    host,
+                    PlayerSnapshot {
+                        active: true,
+                        title: pending.title,
+                        subtitle: pending.subtitle,
+                        error: Some(format!("{error:#}")),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        None => {
+            *host
+                .pending_playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        }
+    }
+}
+
+async fn start_playback_session(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    hwnd: isize,
+    pending: PendingPlayback,
+) -> anyhow::Result<()> {
+    let (hardware_decoding, subtitles_size, subtitles_bold, audio_passthrough) = core
+        .model()
+        .map(|model| {
+            let settings = &model.ctx.profile.settings;
+            (
+                settings.hardware_decoding,
+                settings.subtitles_size,
+                settings.subtitles_bold,
+                settings.audio_passthrough,
+            )
+        })
+        .unwrap_or((true, 50, false, false));
+    let config_dir = senzo_storage::paths::get().mpv().to_path_buf();
+    let _ = std::fs::create_dir_all(&config_dir);
+
+    let meta = Arc::new(Mutex::new(PlayerMeta {
+        title: pending.title.clone(),
+        subtitle: pending.subtitle.clone(),
+    }));
+    let state_slot: Arc<Mutex<PlaybackState>> = Arc::new(Mutex::new(PlaybackState::default()));
+    let progress: Arc<Mutex<ProgressTracker>> = Arc::new(Mutex::new(ProgressTracker::default()));
+    let sink_host = Arc::clone(host);
+    let sink_core = core.clone();
+    let sink_meta = Arc::clone(&meta);
+    let sink_state = Arc::clone(&state_slot);
+    let sink_progress = Arc::clone(&progress);
+
+    let runtime = PlaybackRuntime::start(
+        PlayerConfig {
+            config_dir: Some(config_dir),
+            hardware_decoding,
+            spatial_audio_sofa_path: None,
+            omniphony_config_path: None,
+            ytdl_path: None,
+            embedded_hwnd: Some(hwnd),
+        },
+        move |event| {
+            handle_playback_event(
+                &sink_host,
+                &sink_core,
+                &sink_meta,
+                &sink_state,
+                &sink_progress,
+                event,
+            );
+        },
+    )
+    .context("could not initialize the embedded MPV player")?;
+
+    let controller = runtime.controller();
+    let _ = controller.send(PlaybackCommand::SetSubtitleScale(
+        f64::from(subtitles_size) / 100.0,
+    ));
+    let _ = subtitles_bold;
+    let _ = audio_passthrough;
+    let _ = controller.send(PlaybackCommand::SetVolume(1.0));
+    let _ = controller.send(PlaybackCommand::SetMuted(false));
+    let _ = controller.send(PlaybackCommand::Load {
+        url: pending.url.clone(),
+        start_at: pending.start_at,
+    });
+    logging::info(&format!(
+        "player: started embedded MPV for {:?} ({})",
+        pending.title, pending.url
+    ));
+    *host.playback.lock().unwrap_or_else(PoisonError::into_inner) = Some(PlaybackSession {
+        runtime,
+        controller,
+        meta,
+        state: state_slot,
+    });
+    Ok(())
+}
+
+fn stop_playback(host: &ServiceHost) {
+    *host
+        .pending_playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+    let session = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(session) = session {
+        let _ = session.controller.send(PlaybackCommand::Stop);
+        if let Err(error) = session.runtime.shutdown() {
+            logging::warn(&format!("player: MPV shutdown failed: {error}"));
+        }
+        if let Some(core) = host.core() {
+            dispatch(
+                &core,
+                Some(AppModelField::Player),
+                Action::Player(ActionPlayer::PausedChanged { paused: true }),
+            );
+        }
+        logging::info("player: playback stopped");
+    }
+    publish_player_snapshot(host, PlayerSnapshot::default());
+}
+
+fn remote_addons_next_page_identity(model: &AppModel) -> Option<PaginationIdentity> {
+    model
+        .remote_addons
+        .selectable
+        .next_page
+        .as_ref()
+        .and_then(|next_page| {
+            PaginationIdentity::new(
+                PaginationScope::Addons,
+                model
+                    .remote_addons
+                    .selected
+                    .as_ref()
+                    .map(|selected| &selected.request),
+                &next_page.request,
+            )
+        })
+}
+
+/// Normalizes user-entered manifest URLs the same way the Slint client does:
+/// bare hosts get `https://` and a `/manifest.json` path, `stremio://` is
+/// rewritten to HTTPS, and explicit manifests keep their path.
+pub fn parse_manifest_url(raw: &str) -> anyhow::Result<url::Url> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("Enter an add-on manifest URL.");
+    }
+    let normalized = if trimmed.starts_with("stremio://") {
+        trimmed.replacen("stremio://", "https://", 1)
+    } else if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let mut url = url::Url::parse(&normalized).context("invalid add-on URL")?;
+    if url.scheme() != "https" && url.scheme() != "http" {
+        anyhow::bail!("Add-on URLs must use http or https.");
+    }
+    if url.path().is_empty() || url.path() == "/" {
+        url.set_path("/manifest.json");
+    }
+    Ok(url)
+}
+
+async fn install_addon_from_url(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    raw: String,
+) {
+    let result: anyhow::Result<String> = async {
+        let url = parse_manifest_url(&raw)?;
+        let already_installed = core.model().ok().is_some_and(|model| {
+            model
+                .ctx
+                .profile
+                .addons
+                .iter()
+                .any(|addon| addon.transport_url == url)
+        });
+        if already_installed {
+            anyhow::bail!("This add-on is already installed.");
+        }
+        let request = http::Request::get(url.as_str())
+            .body(())
+            .map_err(|error| anyhow::anyhow!("could not create manifest request: {error}"))?;
+        let manifest = DesktopEnv::fetch::<(), Manifest>(request)
+            .await
+            .map_err(|error| anyhow::anyhow!("could not fetch the add-on manifest: {error}"))?;
+        if manifest.behavior_hints.configuration_required {
+            anyhow::bail!("This add-on requires configuration before it can be installed.");
+        }
+        let name = manifest.name.clone();
+        let descriptor = Descriptor {
+            manifest,
+            transport_url: url,
+            flags: Default::default(),
+        };
+        dispatch(core, None, Action::Ctx(ActionCtx::InstallAddon(descriptor)));
+        Ok(name)
+    }
+    .await;
+    match result {
+        Ok(name) => {
+            logging::info(&format!("addons: installed {name}"));
+            host.notice(SnapshotTopic::Addons, format!("Installed {name}."));
+        }
+        Err(error) => {
+            logging::warn(&format!("addons: install failed: {error:#}"));
+            host.notice(
+                SnapshotTopic::Addons,
+                format!("Add-on install failed: {error:#}"),
+            );
         }
     }
 }
@@ -550,22 +2254,76 @@ pub fn start() -> anyhow::Result<BackendHandle> {
     SERVICE_RUNTIME
         .set(runtime)
         .map_err(|_| anyhow::anyhow!("SENZO service runtime was already initialized"))?;
-    let _ = SEARCH_GENERATION.set(Arc::new(AtomicU64::new(0)));
     let service_runtime = SERVICE_RUNTIME
         .get()
         .expect("service runtime was just installed");
     core_env::install_runtime_handle(service_runtime.handle().clone());
-    let (core, snapshots) = service_runtime.block_on(initialize_services())?;
-    Ok(BackendHandle {
-        runtime: core,
-        snapshots,
-    })
+    service_runtime.block_on(initialize_services())
 }
 
-async fn initialize_services() -> anyhow::Result<(
-    CoreRuntime<DesktopEnv, AppModel>,
-    watch::Receiver<AppSnapshot>,
-)> {
+fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost) -> AppSnapshot {
+    let extras = host.extras();
+    let Ok(model) = core.model() else {
+        return AppSnapshot {
+            profile_name: host.profile_name(),
+            profile_count: host.profile_count(),
+            settings: crate::services::snapshot::SettingsSnapshot {
+                app: extras.app_settings.clone(),
+                profiles: extras.profiles.clone(),
+                active_profile_id: extras.active_profile_id.clone(),
+                version: extras.version.clone(),
+                ..Default::default()
+            },
+            player: extras.player.clone(),
+            ..Default::default()
+        };
+    };
+    observe_pagination(&model);
+    let view = host.view();
+    build_snapshot_full(
+        &model,
+        &host.profile_name(),
+        host.profile_count(),
+        &view,
+        &extras,
+    )
+}
+
+async fn snapshot_loop(
+    host: Arc<ServiceHost>,
+    core: CoreRuntime<DesktopEnv, AppModel>,
+    mut events: futures::channel::mpsc::Receiver<RuntimeEvent<DesktopEnv, AppModel>>,
+) {
+    while events.next().await.is_some() {
+        if host.is_closed() {
+            break;
+        }
+        // Coalesce bursts of core events into one projection pass.
+        while events.next().now_or_never().flatten().is_some() {
+            if host.is_closed() {
+                break;
+            }
+        }
+        if host.is_closed() {
+            break;
+        }
+        let mut snapshot = project_snapshot(&core, &host);
+        if snapshot.discover.selected_preview_id.is_none()
+            && let Some((id, media_type)) = first_discover_item(&core)
+        {
+            host.set_view(SnapshotView {
+                selected_discover_preview: Some((id.clone(), media_type.clone())),
+            });
+            // The metadata load emits a NewState event; rebuild the projection
+            // immediately so the preview selection is visible on this frame.
+            dispatch_load_meta_details(&core, &id, &media_type, None);
+            snapshot = project_snapshot(&core, &host);
+        }
+        host.publish(snapshot);
+    }
+}
+
+async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let paths = senzo_storage::paths::initialize()
         .context("could not initialize the SENZO application data directory")?;
     senzo_storage::db::init_db(paths.database())
@@ -577,8 +2335,86 @@ async fn initialize_services() -> anyhow::Result<(
     core_env::install_credential_store(credential_store);
 
     let (profile_id, profile_name, profile_count) = load_active_profile().await?;
-    core_env::set_active_profile_scope(profile_id);
+    core_env::set_active_profile_scope(profile_id.clone());
 
+    let (core, events) = build_runtime_for_profile().await?;
+    let extras = SnapshotExtras {
+        app_settings: load_app_settings().await,
+        profiles: list_profile_views(&profile_id).await,
+        active_profile_id: profile_id.clone(),
+        player: Default::default(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    let initial_snapshot = match core.model() {
+        Ok(model) => build_snapshot_full(
+            &model,
+            &profile_name,
+            profile_count,
+            &SnapshotView::default(),
+            &extras,
+        ),
+        Err(_) => AppSnapshot {
+            profile_name: profile_name.clone(),
+            profile_count,
+            ..Default::default()
+        },
+    };
+    let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot.clone());
+
+    let host = Arc::new(ServiceHost {
+        runtime: tokio::runtime::Handle::current(),
+        core: Mutex::new(Some(core.clone())),
+        shutdown: ShutdownGate {
+            hub: EventHub::new(),
+            debounce: Arc::new(DebouncedTask::new()),
+            snapshot_task: Mutex::new(None),
+            closed: AtomicBool::new(false),
+        },
+        view: Mutex::new(SnapshotView::default()),
+        search_generation: AtomicU64::new(0),
+        profile_name: Mutex::new(profile_name.clone()),
+        profile_count: Mutex::new(profile_count),
+        extras: Mutex::new(extras),
+        snapshot_tx,
+        last_snapshot: Mutex::new(initial_snapshot),
+        playback: Mutex::new(None),
+        pending_playback: Mutex::new(None),
+        player_hwnd: Mutex::new(None),
+    });
+
+    let task = tokio::spawn(snapshot_loop(Arc::clone(&host), core.clone(), events));
+    *host
+        .shutdown
+        .snapshot_task
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(task);
+
+    let (addon_count, library_count) = core
+        .model()
+        .map(|model| {
+            (
+                model.ctx.profile.addons.len(),
+                model.ctx.library.items.len(),
+            )
+        })
+        .unwrap_or((0, 0));
+    logging::info(&format!(
+        "services: core runtime ready (profile={profile_name:?}, profiles={profile_count}, addons={addon_count}, library={library_count})"
+    ));
+
+    dispatch_initial_loads(&core);
+    Ok(BackendHandle {
+        host,
+        snapshots: snapshot_rx,
+    })
+}
+
+/// Hydrates the Stremio core buckets for the active profile scope and builds
+/// the shared `AppModel` + `Runtime`. Shared by startup and profile switching.
+async fn build_runtime_for_profile() -> anyhow::Result<(
+    CoreRuntime<DesktopEnv, AppModel>,
+    futures::channel::mpsc::Receiver<RuntimeEvent<DesktopEnv, AppModel>>,
+)> {
     let StartupStorage {
         mut profile,
         library,
@@ -596,7 +2432,9 @@ async fn initialize_services() -> anyhow::Result<(
         profile.auth = None;
         profile.addons_locked = false;
         if let Err(error) = DesktopEnv::set_storage(PROFILE_STORAGE_KEY, Some(&profile)).await {
-            eprintln!("could not clear legacy Stremio session from the local profile: {error}");
+            logging::warn(&format!(
+                "could not clear legacy Stremio session from the local profile: {error}"
+            ));
         }
     }
 
@@ -651,73 +2489,270 @@ async fn initialize_services() -> anyhow::Result<(
     all_effects.extend(streaming_server_effects);
     all_effects.extend(local_search_effects);
 
-    let (core, mut events) = CoreRuntime::<DesktopEnv, AppModel>::new(model, all_effects, 1000);
-    let initial_snapshot = match core.model() {
-        Ok(model) => build_snapshot(&model, &profile_name, profile_count),
-        Err(_) => AppSnapshot {
-            profile_name: profile_name.clone(),
-            profile_count,
-            ..Default::default()
-        },
+    Ok(CoreRuntime::<DesktopEnv, AppModel>::new(
+        model,
+        all_effects,
+        1000,
+    ))
+}
+
+async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Result<()> {
+    let rows = load_profile_rows().await?;
+    let Some(profile) = rows.iter().find(|row| row.id == profile_id).cloned() else {
+        anyhow::bail!("profile no longer exists");
     };
-    let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot);
+    if host.profile_name() == profile.name && host.extras().active_profile_id == profile_id {
+        return Ok(());
+    }
 
-    let event_runtime = core.clone();
-    let event_profile_name = profile_name.clone();
-    tokio::spawn(async move {
-        while events.next().await.is_some() {
-            let snapshot = match event_runtime.model() {
-                Ok(model) => build_snapshot(&model, &event_profile_name, profile_count),
-                Err(_) => break,
-            };
-            if snapshot_tx.send(snapshot).is_err() {
-                break;
-            }
-        }
+    {
+        let connection = senzo_storage::db::get_conn()
+            .await
+            .context("could not acquire the SENZO database connection")?;
+        connection
+            .execute(
+                "INSERT INTO app_state (key, value) VALUES ('active_profile_id', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (profile.id.clone(),),
+            )
+            .await
+            .context("could not persist the active profile")?;
+    }
+    core_env::set_active_profile_scope(profile.id.clone());
+
+    let (core, events) = build_runtime_for_profile().await?;
+
+    // Stop projecting the previous profile before swapping the core handle.
+    if let Some(task) = host
+        .shutdown
+        .snapshot_task
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
+        task.abort();
+    }
+    *host.core.lock().unwrap_or_else(PoisonError::into_inner) = Some(core.clone());
+    *host
+        .profile_name
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = profile.name.clone();
+    *host
+        .profile_count
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = rows.len();
+    host.set_view(SnapshotView::default());
+    host.update_extras(|extras| {
+        extras.active_profile_id = profile.id.clone();
+        extras.profiles = profile_views(&rows, &profile.id);
+        extras.player = Default::default();
     });
-
+    for scope in [
+        PaginationScope::Discover,
+        PaginationScope::Library,
+        PaginationScope::Board,
+        PaginationScope::Search,
+        PaginationScope::Addons,
+    ] {
+        gate().reset(scope);
+    }
+    let snapshot = project_snapshot(&core, host);
+    host.publish(snapshot);
+    let task = tokio::spawn(snapshot_loop(Arc::clone(host), core.clone(), events));
+    *host
+        .shutdown
+        .snapshot_task
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(task);
     dispatch_initial_loads(&core);
-    Ok((core, snapshot_rx))
+    logging::info(&format!(
+        "services: switched to profile {:?} ({})",
+        profile.name, profile.id
+    ));
+    Ok(())
+}
+
+#[derive(Clone)]
+struct ProfileRow {
+    id: String,
+    name: String,
+    role: String,
+    has_pin: bool,
+}
+
+fn profile_views(rows: &[ProfileRow], active_id: &str) -> Vec<ProfileView> {
+    rows.iter()
+        .map(|row| ProfileView {
+            id: row.id.clone(),
+            name: row.name.clone(),
+            role: row.role.clone(),
+            has_pin: row.has_pin,
+            active: row.id == active_id,
+        })
+        .collect()
+}
+
+async fn load_profile_rows() -> anyhow::Result<Vec<ProfileRow>> {
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    let mut rows = connection
+        .query(
+            "SELECT id, name, role, pin_hash FROM local_profiles ORDER BY created_at, id",
+            (),
+        )
+        .await
+        .context("could not read local profiles")?;
+    let mut profiles = Vec::new();
+    while let Some(row) = rows.next().await? {
+        let pin_hash: Option<String> = row.get(3)?;
+        profiles.push(ProfileRow {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            role: row.get(2)?,
+            has_pin: pin_hash.is_some_and(|hash| !hash.is_empty()),
+        });
+    }
+    Ok(profiles)
+}
+
+async fn list_profile_views(active_id: &str) -> Vec<ProfileView> {
+    match load_profile_rows().await {
+        Ok(rows) => profile_views(&rows, active_id),
+        Err(error) => {
+            logging::warn(&format!("could not list local profiles: {error:#}"));
+            Vec::new()
+        }
+    }
+}
+
+async fn refresh_profiles(host: &Arc<ServiceHost>) {
+    let active_id = host.extras().active_profile_id;
+    let views = list_profile_views(&active_id).await;
+    host.update_extras(|extras| {
+        extras.profiles = views;
+    });
+    host.refresh();
+}
+
+async fn create_profile(name: &str, role: &str) -> anyhow::Result<ProfileRow> {
+    let name = name.trim();
+    if name.is_empty() {
+        anyhow::bail!("profile name cannot be empty");
+    }
+    if name.chars().count() > 40 {
+        anyhow::bail!("profile name is too long (max 40 characters)");
+    }
+    let role = match role {
+        "kids" => "kids",
+        "standard" | "owner" => "standard",
+        _ => "standard",
+    };
+    let now = chrono::Utc::now().timestamp_millis();
+    let id = format!("profile-{now:x}-{:x}", std::process::id());
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    connection
+        .execute(
+            "INSERT INTO local_profiles (id, name, avatar, role, pin_hash, created_at, updated_at)
+             VALUES (?1, ?2, NULL, ?3, NULL, ?4, ?4)",
+            (id.clone(), name.to_owned(), role.to_owned(), now),
+        )
+        .await
+        .context("could not create the local profile")?;
+    Ok(ProfileRow {
+        id,
+        name: name.to_owned(),
+        role: role.to_owned(),
+        has_pin: false,
+    })
+}
+
+async fn delete_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Result<String> {
+    let rows = load_profile_rows().await?;
+    let Some(row) = rows.iter().find(|row| row.id == profile_id) else {
+        anyhow::bail!("profile no longer exists");
+    };
+    if row.role == "owner" {
+        anyhow::bail!("the owner profile cannot be deleted");
+    }
+    if host.extras().active_profile_id == profile_id {
+        anyhow::bail!("switch to another profile before deleting this one");
+    }
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    connection
+        .execute(
+            "DELETE FROM local_profiles WHERE id = ?1",
+            (profile_id.to_owned(),),
+        )
+        .await
+        .context("could not delete the local profile")?;
+    Ok(row.name.clone())
+}
+
+async fn load_app_settings() -> AppSettingsView {
+    let living_room_mode = senzo_storage::db::get_setting(SETTING_LIVING_ROOM)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|value| value == "1" || value == "true");
+    AppSettingsView { living_room_mode }
 }
 
 fn dispatch_initial_loads(core: &CoreRuntime<DesktopEnv, AppModel>) {
-    core.dispatch(RuntimeAction {
-        field: None,
-        action: Action::Load(ActionLoad::CatalogWithFilters(None)),
-    });
-    core.dispatch(RuntimeAction {
-        field: Some(AppModelField::Board),
-        action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
+    dispatch(
+        core,
+        Some(AppModelField::Discover),
+        Action::Load(ActionLoad::CatalogWithFilters(None)),
+    );
+    dispatch(
+        core,
+        Some(AppModelField::Board),
+        Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
             r#type: None,
             extra: vec![],
         })),
-    });
-    // Load the catalogs created by the previous action. Without this range
-    // request the core leaves every Board catalog at `content: None`.
-    core.dispatch(RuntimeAction {
-        field: Some(AppModelField::Board),
-        action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..usize::MAX)),
-    });
-    core.dispatch(RuntimeAction {
-        field: Some(AppModelField::LocalSearch),
-        action: Action::Load(ActionLoad::LocalSearch),
-    });
-    core.dispatch(RuntimeAction {
-        field: None,
-        action: Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
+    );
+    // Load the catalogs created by the previous action. Only the first four
+    // shelves are requested up front; Home requests further ranges lazily.
+    dispatch(
+        core,
+        Some(AppModelField::Board),
+        Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
+            0..BOARD_PRELOAD_ROWS - 1,
+        )),
+    );
+    dispatch(
+        core,
+        Some(AppModelField::LocalSearch),
+        Action::Load(ActionLoad::LocalSearch),
+    );
+    dispatch(
+        core,
+        Some(AppModelField::Library),
+        Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
             request: LibraryRequest {
                 r#type: None,
                 sort: Sort::LastWatched,
                 page: Default::default(),
             },
         })),
-    });
-    core.dispatch(RuntimeAction {
-        field: None,
-        action: Action::Load(ActionLoad::InstalledAddonsWithFilters(InstalledSelected {
+    );
+    dispatch(
+        core,
+        Some(AppModelField::InstalledAddons),
+        Action::Load(ActionLoad::InstalledAddonsWithFilters(InstalledSelected {
             request: InstalledAddonsRequest { r#type: None },
         })),
-    });
+    );
+    dispatch(
+        core,
+        Some(AppModelField::RemoteAddons),
+        Action::Load(ActionLoad::CatalogWithFilters(None)),
+    );
 }
 
 async fn load_active_profile() -> anyhow::Result<(String, String, usize)> {
@@ -858,8 +2893,102 @@ fn storage_value<T>(
     match result {
         Ok(value) => value,
         Err(error) => {
-            eprintln!("startup storage bucket '{key}' could not be read: {error}");
+            logging::warn(&format!(
+                "startup storage bucket '{key}' could not be read: {error}"
+            ));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_input_classifies_deep_links_without_faking_search() {
+        assert_eq!(classify_search_input("   "), SearchInput::Empty);
+        assert_eq!(
+            classify_search_input("  magnet:?xt=urn:btih:abc  "),
+            SearchInput::DeepLink("magnet:?xt=urn:btih:abc".to_owned())
+        );
+        assert_eq!(
+            classify_search_input("stremio://detail/movie/tt1"),
+            SearchInput::DeepLink("stremio://detail/movie/tt1".to_owned())
+        );
+        assert_eq!(
+            classify_search_input("  the matrix "),
+            SearchInput::Query("the matrix".to_owned())
+        );
+    }
+
+    #[test]
+    fn details_selection_builds_stream_path_only_for_explicit_video() {
+        let meta_path = ResourcePath {
+            resource: "meta".to_owned(),
+            r#type: "series".to_owned(),
+            id: "tt1".to_owned(),
+            extra: vec![],
+        };
+        let metadata_only = details_selection(meta_path.clone(), None);
+        assert!(metadata_only.stream_path.is_none());
+        assert!(metadata_only.guess_stream);
+        let empty = details_selection(meta_path.clone(), Some(String::new()));
+        assert!(empty.stream_path.is_none());
+
+        let episode = details_selection(meta_path, Some("tt1:1:2".to_owned()));
+        let stream_path = episode.stream_path.expect("stream path");
+        assert_eq!(stream_path.resource, "stream");
+        assert_eq!(stream_path.id, "tt1:1:2");
+        assert_eq!(stream_path.r#type, "series");
+        assert!(episode.guess_stream);
+    }
+
+    #[tokio::test]
+    async fn shutdown_gate_is_idempotent_and_cancels_background_work() {
+        let hub = EventHub::new();
+        let mut subscription = hub.subscribe(TopicFilter::all());
+        let debounce = Arc::new(DebouncedTask::new());
+        debounce.schedule(Duration::from_secs(60), async {});
+        let task = tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let gate = ShutdownGate {
+            hub: Arc::clone(&hub),
+            debounce: Arc::clone(&debounce),
+            snapshot_task: Mutex::new(Some(task)),
+            closed: AtomicBool::new(false),
+        };
+
+        assert!(!gate.is_closed());
+        assert!(gate.begin());
+        assert!(!gate.begin(), "second shutdown request is ignored");
+        assert!(gate.is_closed());
+        gate.cancel_local();
+
+        assert!(hub.is_closed());
+        assert!(!debounce.is_scheduled());
+        assert!(subscription.recv().await.is_none());
+        assert!(gate.snapshot_task.lock().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn shutdown_aborts_snapshot_task() {
+        let hub = EventHub::new();
+        let debounce = Arc::new(DebouncedTask::new());
+        let task = tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let handle = task.abort_handle();
+        let gate = ShutdownGate {
+            hub,
+            debounce,
+            snapshot_task: Mutex::new(Some(task)),
+            closed: AtomicBool::new(false),
+        };
+        gate.cancel_local();
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(handle.is_finished());
     }
 }

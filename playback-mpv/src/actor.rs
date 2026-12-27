@@ -417,6 +417,11 @@ pub struct PlayerConfig {
     /// Explicit `yt-dlp` location for MPV's `ytdl_hook`. [`None`] leaves the
     /// hook to find the binary on `PATH` itself.
     pub ytdl_path: Option<PathBuf>,
+    /// Native child window handle for embedded rendering (`vo=gpu` + `wid`).
+    /// [`None`] keeps the OpenGL `vo=libmpv` render-context mode used by the
+    /// Slint client. GPUI embeds MPV in a child HWND docked inside its own
+    /// window instead of borrowing an OpenGL texture.
+    pub embedded_hwnd: Option<isize>,
 }
 
 /// Sites whose streams MPV can only play by way of `ytdl_hook`.
@@ -504,7 +509,9 @@ impl PlaybackRuntime {
             spatial_audio_sofa_path,
             omniphony_config_path,
             ytdl_path,
+            embedded_hwnd,
         } = config;
+        let embedded = embedded_hwnd.is_some();
         let api = MpvApi::playback_runtime()?;
         let client = MpvClient::create(api)?;
 
@@ -527,7 +534,18 @@ impl PlaybackRuntime {
         client.set_option("input-default-bindings", "no")?;
         client.set_option("input-vo-keyboard", "no")?;
         client.set_option("osc", "no")?;
-        client.set_option("vo", "libmpv")?;
+        if let Some(hwnd) = embedded_hwnd {
+            // Embedded child-HWND rendering: MPV owns its own D3D11 swapchain
+            // inside the child window, so hardware decoding, HDR, shaders and
+            // subtitle rendering all stay inside MPV.
+            client.set_option("vo", "gpu")?;
+            client.set_option("wid", &hwnd.to_string())?;
+            client.set_option("border", "no")?;
+            client.set_option("force-window", "yes")?;
+            client.set_option("background-color", "#000000")?;
+        } else {
+            client.set_option("vo", "libmpv")?;
+        }
         client.set_option("idle", "yes")?;
         client.set_option("keep-open", "no")?;
         client.set_option("cache", "no")?;
@@ -544,8 +562,15 @@ impl PlaybackRuntime {
         // Slint supplies a desktop WGL/OpenGL context on Windows. Direct
         // D3D11 hardware surfaces require ANGLE in libmpv, so use copy-safe
         // decoding and keep decoder-to-texture direct rendering disabled.
-        client.set_option("vd-lavc-dr", "no")?;
-        client.set_option("hwdec", hardware_decoding_option(hardware_decoding))?;
+        // The embedded child-HWND path renders through MPV's own GPU output,
+        // where direct rendering is supported.
+        if embedded {
+            client.set_option("vd-lavc-dr", "yes")?;
+            client.set_option("hwdec", if hardware_decoding { "auto-safe" } else { "no" })?;
+        } else {
+            client.set_option("vd-lavc-dr", "no")?;
+            client.set_option("hwdec", hardware_decoding_option(hardware_decoding))?;
+        }
         client.initialize()?;
         let (_, _, hdr_result) = apply_hdr_mode(&client, HdrMode::Auto);
         hdr_result?;
@@ -1895,6 +1920,7 @@ mod tests {
                 spatial_audio_sofa_path: None,
                 omniphony_config_path: None,
                 ytdl_path: None,
+                embedded_hwnd: None,
             },
             |_| {},
         )

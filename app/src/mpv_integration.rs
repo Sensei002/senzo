@@ -1083,6 +1083,7 @@ impl NativePlayback {
                 spatial_audio_sofa_path,
                 omniphony_config_path: Some(omniphony_config_path),
                 ytdl_path: resolve_ytdl_path(),
+                embedded_hwnd: None,
             },
             move |event| {
                 runtime_event_inbox.push(event);

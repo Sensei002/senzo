@@ -1,94 +1,309 @@
 //! Reusable GPUI presentation primitives using the official SENZO theme tokens.
+#![allow(dead_code)]
 
-use gpui::{Div, FontWeight, ObjectFit, SharedString, Stateful, div, img, prelude::*, px, rgb};
+use gpui::{
+    Div, FocusHandle, FontWeight, ObjectFit, SharedString, Stateful, div, img, prelude::*, px,
+    relative, rgb, rgba,
+};
 
 use crate::{services::snapshot::MediaCard, theme};
 
 pub fn panel() -> Div {
     div()
         .w_full()
-        .rounded_lg()
+        .rounded(px(theme::RADIUS_CARD))
         .bg(rgb(theme::CARD_BACKGROUND))
         .border_1()
         .border_color(rgb(theme::CARD_BORDER))
 }
 
-pub fn action_button(
+pub fn elevated_panel() -> Div {
+    div()
+        .w_full()
+        .rounded(px(theme::RADIUS_CARD))
+        .bg(rgb(theme::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(theme::CARD_BORDER))
+}
+
+fn button(
+    id: SharedString,
+    label: SharedString,
+    background: u32,
+    hover: u32,
+    foreground: u32,
+    border: u32,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px(px(16.0))
+        .py(px(9.0))
+        .rounded(px(theme::RADIUS_CONTROL))
+        .bg(rgb(background))
+        .border_1()
+        .border_color(rgb(border))
+        .cursor_pointer()
+        .hover(move |style| style.bg(rgb(hover)))
+        .text_size(px(13.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(foreground))
+        .child(label)
+}
+
+pub fn primary_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    button(
+        id.into(),
+        label.into(),
+        theme::ACCENT,
+        theme::ACCENT_HOVER,
+        theme::ACCENT_CONTRAST,
+        theme::ACCENT,
+    )
+}
+
+pub fn secondary_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    button(
+        id.into(),
+        label.into(),
+        theme::SURFACE_RAISED,
+        theme::CARD_BACKGROUND,
+        theme::TEXT_PRIMARY,
+        theme::CARD_BORDER,
+    )
+}
+
+pub fn outline_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    button(
+        id.into(),
+        label.into(),
+        theme::CARD_BACKGROUND,
+        theme::SURFACE_RAISED,
+        theme::TEXT_PRIMARY,
+        theme::ACCENT,
+    )
+}
+
+pub fn danger_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Stateful<Div> {
+    button(
+        id.into(),
+        label.into(),
+        theme::CARD_BACKGROUND,
+        theme::SURFACE_RAISED,
+        theme::DANGER,
+        theme::DANGER,
+    )
+}
+
+pub fn ghost_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Stateful<Div> {
+    button(
+        id.into(),
+        label.into(),
+        theme::CARD_BACKGROUND,
+        theme::SURFACE_RAISED,
+        theme::TEXT_SECONDARY,
+        theme::CARD_BORDER,
+    )
+}
+
+/// Pill-shaped action button used in hero panels and modal footers.
+pub fn pill_button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     primary: bool,
 ) -> Stateful<Div> {
+    let (background, hover, foreground, border) = if primary {
+        (
+            theme::ACCENT,
+            theme::ACCENT_HOVER,
+            theme::ACCENT_CONTRAST,
+            theme::ACCENT,
+        )
+    } else {
+        (
+            theme::CARD_BACKGROUND,
+            theme::SURFACE_RAISED,
+            theme::TEXT_PRIMARY,
+            theme::TEXT_SECONDARY,
+        )
+    };
     div()
         .id(id.into())
-        .self_start()
-        .px_4()
-        .py_2()
-        .rounded_md()
-        .bg(if primary {
-            rgb(theme::ACCENT)
-        } else {
-            rgb(theme::SURFACE_RAISED)
-        })
+        .px(px(24.0))
+        .py(px(10.0))
+        .rounded_full()
+        .bg(rgb(background))
         .border_1()
-        .border_color(if primary {
-            rgb(theme::ACCENT)
-        } else {
-            rgb(theme::CARD_BORDER)
-        })
+        .border_color(rgb(border))
         .cursor_pointer()
-        .hover(|style| {
-            style.bg(if primary {
-                rgb(theme::ACCENT_HOVER)
-            } else {
-                rgb(theme::CARD_BACKGROUND)
-            })
-        })
-        .text_sm()
+        .hover(move |style| style.bg(rgb(hover)))
+        .text_size(px(14.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if primary {
-            rgb(theme::ACCENT_CONTRAST)
-        } else {
-            rgb(theme::TEXT_PRIMARY)
-        })
+        .text_color(rgb(foreground))
         .child(label.into())
 }
 
-pub fn filter_chip(
+/// Small rounded filter/option chip.
+pub fn chip(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
     div()
         .id(id.into())
-        .self_start()
-        .px_3()
-        .py_1()
-        .rounded_md()
-        .bg(if selected {
-            rgb(theme::ACCENT)
+        .px(px(14.0))
+        .py(px(6.0))
+        .rounded_full()
+        .bg(rgb(if selected {
+            theme::ACCENT
         } else {
-            rgb(theme::SURFACE_RAISED)
-        })
+            theme::SURFACE_RAISED
+        }))
         .border_1()
-        .border_color(if selected {
-            rgb(theme::ACCENT)
+        .border_color(rgb(if selected {
+            theme::ACCENT
         } else {
-            rgb(theme::CARD_BORDER)
-        })
+            theme::CARD_BORDER
+        }))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(theme::CARD_BACKGROUND)))
-        .text_xs()
+        .hover(|style| {
+            if selected {
+                style.bg(rgb(theme::ACCENT_HOVER))
+            } else {
+                style.bg(rgb(theme::CARD_BACKGROUND))
+            }
+        })
+        .text_size(px(12.0))
         .font_weight(if selected {
             FontWeight::SEMIBOLD
         } else {
             FontWeight::NORMAL
         })
-        .text_color(if selected {
-            rgb(theme::ACCENT_CONTRAST)
+        .text_color(rgb(if selected {
+            theme::ACCENT_CONTRAST
         } else {
-            rgb(theme::TEXT_SECONDARY)
-        })
+            theme::TEXT_SECONDARY
+        }))
         .child(label.into())
+}
+
+/// Primary navigation pill in the top tab rail.
+pub fn tab_pill(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(theme::TAB_HEIGHT))
+        .rounded_full()
+        .bg(rgb(if selected {
+            theme::ACCENT
+        } else {
+            theme::SURFACE_RAISED
+        }))
+        .border_1()
+        .border_color(rgb(if selected {
+            theme::ACCENT
+        } else {
+            theme::CARD_BORDER
+        }))
+        .cursor_pointer()
+        .hover(|style| {
+            if selected {
+                style.bg(rgb(theme::ACCENT_HOVER))
+            } else {
+                style.bg(rgb(theme::CARD_BACKGROUND))
+            }
+        })
+        .text_size(px(13.0))
+        .font_weight(if selected {
+            FontWeight::BOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(rgb(if selected {
+            theme::ACCENT_CONTRAST
+        } else {
+            theme::TEXT_SECONDARY
+        }))
+        .child(label.into())
+}
+
+/// Styled text input shell. Callers attach focus/key handling.
+pub fn text_input_shell(
+    id: impl Into<SharedString>,
+    value: &str,
+    placeholder: &str,
+    focused: bool,
+    focus: &FocusHandle,
+) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .track_focus(focus)
+        .flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .min_w(px(0.0))
+        .px(px(12.0))
+        .py(px(9.0))
+        .rounded(px(theme::RADIUS_CONTROL))
+        .bg(rgb(theme::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(if focused {
+            theme::ACCENT
+        } else {
+            theme::CARD_BORDER
+        }))
+        .cursor_text()
+        .text_size(px(13.0))
+        .text_color(rgb(if value.is_empty() {
+            theme::TEXT_MUTED
+        } else {
+            theme::TEXT_PRIMARY
+        }))
+        .child(if value.is_empty() {
+            placeholder.to_owned()
+        } else {
+            value.to_owned()
+        })
+}
+
+pub fn toggle_switch(on: bool) -> Div {
+    div()
+        .w(px(40.0))
+        .h(px(22.0))
+        .flex_none()
+        .rounded_full()
+        .bg(rgb(if on {
+            theme::SUCCESS
+        } else {
+            theme::CARD_BORDER
+        }))
+        .p(px(2.0))
+        .flex()
+        .items_center()
+        .when(on, |row| row.justify_end())
+        .child(
+            div()
+                .size(px(18.0))
+                .rounded_full()
+                .bg(rgb(theme::TEXT_PRIMARY)),
+        )
 }
 
 pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedString>) -> Div {
@@ -99,75 +314,122 @@ pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedS
         .justify_between()
         .child(
             div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(18.0))
+                .font_weight(FontWeight::BOLD)
                 .text_color(rgb(theme::TEXT_PRIMARY))
                 .child(title.into()),
         )
         .child(
             div()
-                .text_xs()
+                .text_size(px(11.0))
                 .text_color(rgb(theme::TEXT_MUTED))
                 .child(status.into()),
         )
 }
 
-pub fn poster_card(id: impl Into<SharedString>, card: &MediaCard) -> Stateful<Div> {
-    let poster_body: Div = if let Some(url) = card.poster.clone() {
-        div()
-            .size_full()
-            .child(img(url).size_full().object_fit(ObjectFit::Cover))
-    } else {
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_xs()
-            .text_color(rgb(theme::TEXT_MUTED))
-            .child("No poster")
-    };
-
-    let mut result = div()
-        .id(id.into())
-        .w(px(theme::POSTER_WIDTH))
+/// Poster/landscape media card with progress, watched and new-video badges.
+pub fn poster_card(
+    id: impl Into<SharedString>,
+    card: &MediaCard,
+    width: f32,
+    height: f32,
+) -> Stateful<Div> {
+    let art_url = card.poster.clone().or_else(|| card.background.clone());
+    let mut artwork = div()
+        .relative()
+        .w(px(width))
+        .h(px(height))
         .flex_none()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .cursor_pointer()
-        .hover(|style| style.opacity(0.92))
-        .child(
+        .rounded(px(theme::RADIUS_CARD))
+        .overflow_hidden()
+        .bg(rgb(theme::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(theme::CARD_BORDER));
+    artwork = if let Some(url) = art_url {
+        artwork.child(img(url).size_full().object_fit(ObjectFit::Cover))
+    } else {
+        artwork.child(
             div()
-                .w(px(theme::POSTER_WIDTH))
-                .h(px(theme::POSTER_HEIGHT))
-                .rounded_md()
-                .overflow_hidden()
-                .bg(rgb(theme::SURFACE_RAISED))
-                .border_1()
-                .border_color(rgb(theme::CARD_BORDER))
-                .child(poster_body),
-        );
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .text_color(rgb(theme::TEXT_MUTED))
+                .child("No artwork"),
+        )
+    };
     if let Some(progress) = card.progress {
-        result = result.child(
+        artwork = artwork.child(
             div()
-                .w_full()
+                .absolute()
+                .bottom(px(0.0))
+                .left(px(0.0))
+                .right(px(0.0))
                 .h(px(4.0))
-                .rounded_md()
                 .bg(rgb(theme::CARD_BACKGROUND))
                 .child(
                     div()
-                        .w(gpui::relative(progress.clamp(0.0, 1.0)))
+                        .w(relative(progress.clamp(0.0, 1.0)))
                         .h_full()
-                        .rounded_md()
                         .bg(rgb(theme::ACCENT)),
                 ),
         );
     }
-    result
+    if card.is_watched {
+        artwork = artwork.child(
+            div()
+                .absolute()
+                .top(px(8.0))
+                .left(px(8.0))
+                .px(px(6.0))
+                .py(px(2.0))
+                .rounded_full()
+                .bg(rgb(theme::SUCCESS))
+                .text_size(px(10.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(theme::ACCENT_CONTRAST))
+                .child("WATCHED"),
+        );
+    }
+    if card.new_videos > 0 {
+        artwork = artwork.child(
+            div()
+                .absolute()
+                .top(px(8.0))
+                .right(px(8.0))
+                .px(px(6.0))
+                .py(px(2.0))
+                .rounded_full()
+                .bg(rgb(theme::ACCENT))
+                .text_size(px(10.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(theme::ACCENT_CONTRAST))
+                .child(format!("+{}", card.new_videos)),
+        );
+    }
+
+    let meta_line = match (&card.release_info, &card.imdb_rating) {
+        (Some(release), Some(rating)) => format!("{release} · IMDb {rating}"),
+        (Some(release), None) => release.clone(),
+        (None, Some(rating)) => format!("IMDb {rating}"),
+        (None, None) => card.media_type.clone(),
+    };
+
+    div()
+        .id(id.into())
+        .w(px(width))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .cursor_pointer()
+        .hover(|style| style.opacity(0.9))
+        .child(artwork)
         .child(
             div()
-                .text_sm()
+                .w_full()
+                .text_size(px(13.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(theme::TEXT_PRIMARY))
                 .truncate()
@@ -175,46 +437,44 @@ pub fn poster_card(id: impl Into<SharedString>, card: &MediaCard) -> Stateful<Di
         )
         .child(
             div()
-                .text_xs()
+                .w_full()
+                .text_size(px(11.0))
                 .text_color(rgb(theme::TEXT_MUTED))
                 .truncate()
-                .child(match (&card.release_info, &card.imdb_rating) {
-                    (Some(release), Some(rating)) => format!("{release} · {rating}"),
-                    (Some(release), None) => release.clone(),
-                    (None, Some(rating)) => format!("IMDb {rating}"),
-                    (None, None) => card.media_type.clone(),
-                }),
+                .child(meta_line),
         )
 }
 
-pub fn skeleton_row(prefix: &str, count: usize) -> Div {
-    let mut row = div().w_full().flex().gap_3();
-    for index in 0..count {
-        row = row.child(
+pub fn skeleton_block(prefix: &str, index: usize, width: f32, height: f32) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("{prefix}-{index}")))
+        .w(px(width))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(
             div()
-                .id(SharedString::from(format!("{prefix}-{index}")))
-                .w(px(theme::POSTER_WIDTH))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .w(px(theme::POSTER_WIDTH))
-                        .h(px(theme::POSTER_HEIGHT))
-                        .rounded_md()
-                        .bg(rgb(theme::CARD_BACKGROUND))
-                        .border_1()
-                        .border_color(rgb(theme::CARD_BORDER)),
-                )
-                .child(
-                    div()
-                        .w(px(110.0))
-                        .h(px(12.0))
-                        .rounded_md()
-                        .bg(rgb(theme::CARD_BACKGROUND)),
-                ),
-        );
+                .w(px(width))
+                .h(px(height))
+                .rounded(px(theme::RADIUS_CARD))
+                .bg(rgb(theme::CARD_BACKGROUND))
+                .border_1()
+                .border_color(rgb(theme::CARD_BORDER)),
+        )
+        .child(
+            div()
+                .w(px(width * 0.7))
+                .h(px(11.0))
+                .rounded(px(4.0))
+                .bg(rgb(theme::CARD_BACKGROUND)),
+        )
+}
+
+pub fn skeleton_row(prefix: &str, count: usize, width: f32, height: f32) -> Div {
+    let mut row = div().w_full().flex().gap(px(14.0));
+    for index in 0..count {
+        row = row.child(skeleton_block(prefix, index, width, height));
     }
     row
 }
@@ -224,18 +484,34 @@ pub fn state_panel(title: &str, message: &str, tone: u32) -> Div {
         .p(px(20.0))
         .flex()
         .flex_col()
-        .gap_2()
+        .gap(px(6.0))
         .child(
             div()
-                .text_sm()
+                .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(tone))
                 .child(title.to_owned()),
         )
         .child(
             div()
-                .text_xs()
+                .text_size(px(12.0))
                 .text_color(rgb(theme::TEXT_SECONDARY))
                 .child(message.to_owned()),
         )
+}
+
+pub fn badge(label: impl Into<SharedString>, tone: u32) -> Div {
+    div()
+        .px(px(8.0))
+        .py(px(3.0))
+        .rounded(px(6.0))
+        .bg(rgba(theme::OVERLAY))
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(tone))
+        .child(label.into())
+}
+
+pub fn divider() -> Div {
+    div().w_full().h(px(1.0)).bg(rgba(theme::DIVIDER))
 }

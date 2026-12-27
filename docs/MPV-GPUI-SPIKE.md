@@ -1,9 +1,9 @@
 # SENZO GPUI — Native MPV Rendering Feasibility (M3 Spike Findings)
 
-> **Status:** Investigation complete; prototype not yet built or validated on Windows
+> **Status:** Option B implemented and validated on a real Windows desktop session (M3 implementation complete; M10 advanced playback features remain)
 > **Scope:** determine how `playback-mpv` / `app/src/mpv_integration.rs` can render video inside a GPUI window on Windows without a floating external player.
 
-This document records the technical findings and the recommended path for M3. It does not claim that in-window playback works yet; the prototype and device tests in `docs/WINDOWS-GPUI-MIGRATION.md` remain open.
+This document records the technical findings, the chosen native child-HWND path, and the validation results. Advanced player features (shaders, thumbnails, stream/server diagnostics, audio/spatial settings) are tracked under M10 in `docs/WINDOWS-GPUI-MIGRATION.md`.
 
 ## 1. Existing Slint playback pipeline
 
@@ -65,17 +65,25 @@ The pinned libmpv build/headers expose only the OpenGL and software render APIs 
    - Decide the controls-over-video approach (dock vs overlay surface vs GPUI platform patch) and record constraints.
    - Only then implement M10 player UX on top.
 
-## 5. Validation checklist (to complete before marking M3 done)
+## 5. Validation checklist
 
-- [ ] Local video renders inside the GPUI window (not a separate floating window).
-- [ ] Correct aspect ratio and clipping on resize; DPI 100/125/150%.
-- [ ] Fullscreen entry/exit restores bounds and z-order.
-- [ ] Audio initializes and stops cleanly; no background playback after closing.
-- [ ] Repeated player create/destroy does not leak HWNDs, threads, or GPU resources.
-- [ ] Device-loss/render-failure path is handled or explicitly reported.
-- [ ] Chosen approach and constraints documented in this file and the migration roadmap.
+- [x] Local video renders inside the GPUI window (not a separate floating window). Verified both in the manual `app-gpui/tests/embedded_surface.rs` integration test and end-to-end through the GPUI Details → Play flow with a local HTTP test add-on (`vo=gpu`, `wid=<child hwnd>`, H.264/AAC MP4, hardware decoding via `d3d11va`).
+- [x] Correct aspect ratio and clipping on resize; fullscreen entry/exit restores bounds and z-order. Verified at 1360×860 windowed and 1920×1080 fullscreen; bounds are recomputed from `Window::viewport_size()` × `scale_factor()` with `CONTROLS_HEIGHT = 140.0` reserved for the docked GPUI controls strip.
+- [ ] DPI 100/125/150% matrix on mixed-DPI monitors — scale factor is applied in `docked_surface_bounds`, but the full DPI matrix has not been exercised on physical displays.
+- [x] Audio initializes and stops cleanly; no background playback after closing. Verified `Audio: eng` during playback and `player: playback stopped` plus destruction of both the `STATIC` host HWND and MPV's `mpv` child HWND after **Close player**.
+- [x] Repeated player create/destroy does not leak HWNDs, threads, or GPU resources. `embedded_mpv_renders_plays_seeks_and_restarts_cleanly` exercises 3 full create → load → play → pause → seek → stop cycles with no errors and no events after shutdown.
+- [ ] Device-loss/render-failure path: MPV end-file errors are propagated to `PlaybackEvent::Ended { reason: Error, error }`, logged, and shown in the player status line. Explicit D3D11 device-loss simulation remains untested.
+- [x] Chosen approach and constraints documented below and in the migration roadmap.
 
-## 6. Current status
+## 6. Implementation outcome and constraints
 
-- Findings and option analysis: **done** (this document).
-- Prototype code, HWND surface, embedded MPV mode, and runtime validation: **not done** — requires a Windows GUI test environment with MSVC and the pinned libmpv runtime. CI remains headless/compile-only and cannot prove video rendering.
+- **HWND access:** `app-gpui/src/platform/win32.rs::extract_window_handle` uses `raw_window_handle::HasWindowHandle` on the `gpui::Window` to obtain the real native HWND; no upstream GPUI patch is needed.
+- **Embedded mode:** `playback-mpv::PlayerConfig::embedded_hwnd` switches `PlaybackRuntime::start` to `vo=gpu` + `wid` + `vd-lavc-dr=yes` + `hwdec=auto-safe`, while sharing the actor loop, events, state, track handling and shutdown with Slint's `vo=libmpv` path.
+- **Controls docking (chosen constraint):** option B.1 from §3 — the GPUI controls strip is docked **below** the child HWND rather than overlaid on the video. Child HWNDs paint above the parent's GPUI scene, so an in-video GPUI overlay would be obscured. This trades floating overlay controls for reliable z-order and unobstructed MPV GPU rendering; a native layered controls overlay remains a future polish option.
+- **Keyboard input:** `input-default-bindings=no` and `input-vo-keyboard=no` keep GPUI shortcuts (Space, arrows, `m`, `f`, `s`) authoritative; focus is held by the root GPUI focus handle.
+
+## 7. Current status
+
+- Findings, option analysis, and chosen architecture: **done**.
+- Embedded MPV mode, Win32 child HWND docking, playback host, and manual desktop validation: **done** (`app-gpui/src/platform/win32.rs`, `app-gpui/src/pages/player.rs`, `app-gpui/src/backend.rs`, `playback-mpv/src/actor.rs`, `app-gpui/tests/embedded_surface.rs`).
+- Remaining: DPI matrix and explicit device-loss simulation; advanced M10 playback features (video shaders, thumbnail previews, statistics, spatial audio UI, torrent/server playback). CI remains headless/compile-only and cannot prove video rendering; the manual desktop test is `#[ignore]`d and requires `SENZO_MPV_SAMPLE_VIDEO`.

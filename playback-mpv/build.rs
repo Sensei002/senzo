@@ -11,6 +11,9 @@ use sha2::{Digest, Sha256};
 
 const WINDOWS_ARTIFACT: &str = "windows-x86_64-v3-dynamic";
 const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
+/// The pinned Windows runtime is ABI-compatible with the GNU toolchain; local
+/// GNU builds reuse the same `libmpv.dll.a` import library and runtime DLL.
+const WINDOWS_GNU_TARGET: &str = "x86_64-pc-windows-gnu";
 const WINDOWS_CPU_BASELINE: &str = "x86-64-v3";
 const CLIENT_API_MAJOR: u32 = 2;
 const CLIENT_API_MINOR: u32 = 5;
@@ -76,9 +79,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn configure_windows_runtime() -> Result<(), Box<dyn std::error::Error>> {
     let target = env::var("TARGET")?;
-    if target != WINDOWS_TARGET {
+    if target != WINDOWS_TARGET && target != WINDOWS_GNU_TARGET {
         return Err(io::Error::other(format!(
-            "the pinned optimized MPV runtime supports {WINDOWS_TARGET}; target was {target}"
+            "the pinned optimized MPV runtime supports {WINDOWS_TARGET} and {WINDOWS_GNU_TARGET}; target was {target}"
         ))
         .into());
     }

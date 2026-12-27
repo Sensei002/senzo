@@ -1,6 +1,6 @@
 # SENZO Windows GPUI Migration — M1 Feature & UX Audit
 
-> **Status:** In progress — code-level audit complete; reference screenshots still open
+> **Status:** Complete — code-level audit and reference screenshots in `docs/reference-gpui/`; implementation status updated in §9 and in `docs/WINDOWS-GPUI-MIGRATION.md` §6
 > **Baseline inspected:** `dev-gpui` at `a3b4d28` (code snapshot equivalent to the green CI baseline `4066f6997b6bfabe52c918160634210be0315fa5`, run `52079040405`)
 > **Reference implementation:** the existing Slint desktop app (`app/`) remains the behavioral and visual source of truth until the GPUI cutover is approved.
 
@@ -14,7 +14,7 @@ Inspected directly:
 - `app/src/main.rs`, `navigation.rs`, `callbacks.rs`, `event_loop.rs`, `app_model.rs`, `models/*`, `playback.rs`, `mpv_integration.rs`, `downloads.rs`, `profiles.rs`, `shortcuts.rs`, `direct_sources/*`, `plugin_runtime/*`, `nuvio_plugins`/`plugins.rs`, `tray/*`, `single_instance.rs`, `deep_link.rs`, `updater.rs`, `backup.rs`, `secure_settings.rs`, `media_session.rs`, `taskbar_media.rs`, `discord.rs`, `integrations.rs`, `runtime_host.rs`.
 - `core-env/`, `playback-mpv/`, `senzo-storage/`, and the GPUI package `app-gpui/`.
 
-**Open item:** reference screenshots at 1280×720, 1366×768 and 1920×1080 could not be captured in this headless build environment. The capture procedure is recorded in §11 so the owner or a Windows QA session can complete it without re-deriving anything. Until then the visual parity part of M1 stays unchecked.
+**Reference screenshots:** `docs/reference-gpui/` contains Board (1280×720, 1366×768, 1920×1080), Discover, Library, Calendar, Add-ons, and Settings captures at 1366×768. The general capture procedure is recorded in §11 for additional states.
 
 ## 2. Navigation and route map
 
@@ -45,9 +45,10 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 ### GPUI navigation status
 
-- Sidebar exists with 7 sections: Home, Discover, Library, Add-ons, Plugins, Downloads, Settings.
-- Missing sidebar entries: Calendar, Movies, Shows, Anime, Kids, Search route, Direct Sources, Theme Studio.
-- No route stack/back-forward history, no Details route, no Player route, no overlays yet.
+- Horizontal tab rail with 8 destinations: Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, Settings.
+- Discover category chips cover All, Movies, Shows, Anime, Kids; Search, Details, Player, and Add-on Details are real routes.
+- Route history with Back/Forward, toasts, modals, and fullscreen/close player shortcuts are implemented.
+- Direct Sources and Theme Studio remain unported (M8/M11); Plugins and Downloads are honest placeholders.
 
 ## 3. Page inventory
 
@@ -227,19 +228,21 @@ GPUI currently implements the Board/Home loading, empty, per-catalog failure and
 | Capability | Slint source | GPUI status | Milestone |
 |---|---|---|---|
 | Real DB + active profile read | `senzo-storage`, `profiles.rs` | Done | M0/M2 |
-| Real core runtime + Board catalogs | `app_model.rs`, `main.rs`, `models/board.rs` | Done (vertical slice) | M2/M5 |
-| Real Continue Watching data | `models/board.rs` | Done (display) | M5 |
-| Poster image loading/caching | `image_cache.rs` | Basic (GPUI image cache + rustls client) | M4/M12 |
-| Details metadata | `models/details.rs`, `pages/details.slint` | Partial (catalog metadata only) | M7 |
-| Discover/categories | `models/discover.rs` | Not started | M6 |
-| Global/local search | `models/search.rs` | Not started | M6 |
-| Library/calendar | `models/library.rs`, `models/calendar.rs` | Not started | M7 |
-| Add-ons/plugins/direct sources | `models/addons.rs`, `plugins.rs`, `direct_sources/*` | Not started | M8 |
-| Downloads/local media | `downloads.rs`, `local_library.rs` | Not started | M9 |
-| MPV in-window playback | `mpv_integration.rs`, `playback-mpv` | Investigation only | M3/M10 |
-| Settings/theme/profiles | `pages/settings.slint`, `pages/theme.slint` | Not started | M11 |
-| Windows integrations | `tray/*`, `media_session.rs`, `discord.rs`, etc. | Not started | M11 |
-| Motion/performance polish | `theme.slint` motion tokens | Minimal hover states only | M12 |
+| Real core runtime + typed service facade | `app_model.rs`, `main.rs`, `backend.rs` | Done (39 unit tests) | M2 |
+| Real Board catalogs + hero carousel | `models/board.rs`, `pages/board.slint` | Done | M5 |
+| Real Continue Watching data | `models/board.rs` | Done (display + remove) | M5 |
+| Poster image loading/caching | `image_cache.rs` | GPUI image cache + rustls client | M4/M12 |
+| Details metadata + streams + episodes | `models/details.rs`, `pages/details.slint` | Done (core features) | M7 |
+| Discover/categories | `models/discover.rs` | Done (filters + preview + pagination) | M6 |
+| Global/local search | `models/search.rs` | Done (debounced suggestions + catalog results) | M6 |
+| Library/calendar | `models/library.rs`, `models/calendar.rs` | Done | M7 |
+| Add-ons | `models/addons.rs` | Done (install/uninstall/details/provider browsing) | M8 |
+| Plugins/direct sources | `plugins.rs`, `direct_sources/*` | Not started (honest placeholder) | M8 |
+| Downloads/local media | `downloads.rs`, `local_library.rs` | Not started (honest placeholder) | M9 |
+| MPV in-window playback (direct streams) | `mpv_integration.rs`, `playback-mpv` | Done (child HWND + `vo=gpu`, desktop verified); advanced features pending | M3/M10 |
+| Settings/profiles/shortcuts list | `pages/settings.slint`, `profiles.rs` | Done (core settings + profile CRUD); Theme Studio / secure settings pending | M11 |
+| Windows integrations | `tray/*`, `media_session.rs`, `discord.rs`, etc. | Partial (single-instance, logging, deep-link notice); rest pending | M11 |
+| Motion/performance polish | `theme.slint` motion tokens | Lazy loading + debounce + caching; motion system/profiling pending | M12 |
 | Packaging/cutover | `setup/`, workflows | Not started | M13 |
 
 ## 10. Verification plan
@@ -251,7 +254,7 @@ GPUI currently implements the Board/Home loading, empty, per-catalog failure and
 - **Upgrade:** existing Slint data directory opened unchanged by GPUI; profiles/settings/library/history/credentials/downloads preserved.
 - **Cross-platform:** Linux/macOS Slint and Android Compose builds unaffected.
 
-## 11. Reference screenshot capture procedure (open M1 item)
+## 11. Reference screenshot capture procedure (remaining states)
 
 On a Windows machine with the Slint build and a populated SENZO data directory:
 

@@ -1,5 +1,6 @@
 # Rust and generated build output
 /target/
+/app-gpui/target/
 # Vendored crates are excluded from the workspace, so building one directly
 # drops its own target dir next to the sources.
 /vendor/*/target/
@@ -18,6 +19,8 @@
 
 # Local agent, editor, and automation metadata
 /.agents/
+/.kilo/
+/.workbuddy-ai/
 /docs/
 /skills-lock.json
 /.idea/
