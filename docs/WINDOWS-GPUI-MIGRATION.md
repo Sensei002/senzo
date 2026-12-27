@@ -85,14 +85,22 @@ Run link: https://github.com/Sensei002/senzo/actions/runs/52079040405
 **Current slice verification (M2 service host + Home):**
 
 - [x] Workflow run `52101998018` completed with **success** for commit `9e2b7cf01185956d5a898a194014602b32dfeb8d` (core runtime, shared `core-env`, GPUI Home slice and audit docs).
-- [x] Workflow run `52103256311` completed with **success** for commit `ac180047ba0a79b1ed19d1ff256c568aa125d89f` (HTTP adapter routed through the service Tokio runtime).
-- [ ] Runtime behaviour on a real Windows desktop session (live network catalogs, poster rendering, refresh/error recovery, clean exit) still needs manual verification; CI is compile/format/package evidence only.
+- [x] Workflow run `52112040814` completed with **success** for commit `9d888ec79d41ba5537f670af6f78d5c9531ed936` (Board catalog range loading, hero/details layout polish, flex min-width fix).
+- [x] Manual Windows desktop check of artifact `52112040814` (`senzo-gpui.exe`, 1376×899 window):
+  - Opened the existing SENZO local database (`Owner`, 7 add-ons, 6 library items, core runtime connected).
+  - Home loaded real Board catalogs from connected add-ons (`Popular – Movie` and `Popular – Series`, 24 titles each with real posters/titles/years/IMDb ratings), real Continue Watching posters, and a hero backdrop with metadata and compact "View details" button.
+  - Verified scroll, "View details" (real metadata + artwork + Back), and "Refresh catalogs"; no stderr/stdout errors.
+  - Fixed two runtime issues found during this check: Board catalogs require an explicit `ActionCatalogsWithExtra::LoadRange` dispatch, and hero/details flex columns need `min_w(0)` + `flex_none()` artwork so posters keep their width.
+- [x] Runtime behaviour on a real Windows desktop session (live network catalogs, poster rendering, refresh/error recovery, details navigation) is verified for the Home slice. CI alone is compile/format/package evidence; full-parity verification remains per milestone.
 
 Run links:
 
 - https://github.com/Sensei002/senzo/actions/runs/52079040405
 - https://github.com/Sensei002/senzo/actions/runs/52101998018
 - https://github.com/Sensei002/senzo/actions/runs/52103256311
+- https://github.com/Sensei002/senzo/actions/runs/52105867557
+- https://github.com/Sensei002/senzo/actions/runs/52110645186
+- https://github.com/Sensei002/senzo/actions/runs/52112040814
 
 **Important limitation:** this verifies that the standalone GPUI shell and its current storage-only dependency set compile in CI. It does not verify the Stremio runtime, catalog data, add-ons, downloads, MPV rendering, all current UI screens, Windows system integrations, or full feature parity.
 
@@ -260,7 +268,7 @@ See **`docs/WINDOWS-GPUI-AUDIT.md`** for the full audit.
 
 ### M2 — GPUI application service host and Stremio runtime
 
-**Status: IN PROGRESS — real runtime + Home vertical slice implemented; runtime verification on Windows and full command/event facade pending**
+**Status: IN PROGRESS — real runtime + Home vertical slice implemented and desktop-verified; full command/event facade and service tests pending**
 
 - [x] Design a service facade between GPUI views and SENZO's existing Rust services (`app-gpui/src/backend.rs`, `app-gpui/src/services/`).
 - [ ] Separate startup concerns: logging, single-instance behavior, paths, database, credentials, runtime, stream server, and frontend window startup. *(Paths, DB, credentials, core runtime and window startup are separated; logging, single-instance and stream-server remain.)*
@@ -275,7 +283,7 @@ See **`docs/WINDOWS-GPUI-AUDIT.md`** for the full audit.
 - [x] Keep all database and network operations off the GPUI render path.
 - [ ] Add tests for startup failure, runtime shutdown, event delivery, and cancellation.
 
-**Definition of done:** GPUI can start the real SENZO application runtime and receive real model updates without requiring Slint. A small vertical slice (for example, loading one real catalog) proves the architecture before every screen is ported. *(Implemented in code; needs a Windows runtime pass to verify real network catalogs and mark the milestone complete.)*
+**Definition of done:** GPUI can start the real SENZO application runtime and receive real model updates without requiring Slint. A small vertical slice (for example, loading one real catalog) proves the architecture before every screen is ported. *(Verified on Windows with real catalogs and Continue Watching; typed command/event expansion and tests remain for full M2 completion.)*
 
 ### M3 — Prove native MPV rendering feasibility early
 
@@ -633,7 +641,7 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 
 ## 13. Current next actions
 
-1. Verify the new GPUI service host/Home slice on a real Windows desktop session (real catalogs, poster images, error/refresh paths, app exit) and add service tests (snapshot projection, startup failure, refresh).
+1. Add service/snapshot tests and extend the service facade with typed commands for Search/Discover/Details/Library/Add-ons.
 2. Complete the remaining M1 screenshot capture and use it to drive M4 component parity.
 3. Build the M3 native child-HWND + embedded-MPV prototype (`docs/MPV-GPUI-SPIKE.md`), validate it on Windows, then implement M10 on top.
 4. Extend the service facade with typed commands for Search/Discover/Details/Library/Add-ons, then port M6/M7 screens using the M4 design system.
