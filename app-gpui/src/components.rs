@@ -19,7 +19,7 @@ pub fn action_button(
     primary: bool,
 ) -> Stateful<Div> {
     div()
-        .id(id)
+        .id(id.into())
         .self_start()
         .px_4()
         .py_2()
@@ -50,7 +50,7 @@ pub fn action_button(
         } else {
             rgb(theme::TEXT_PRIMARY)
         })
-        .child(label)
+        .child(label.into())
 }
 
 pub fn filter_chip(
@@ -59,7 +59,7 @@ pub fn filter_chip(
     selected: bool,
 ) -> Stateful<Div> {
     div()
-        .id(id)
+        .id(id.into())
         .self_start()
         .px_3()
         .py_1()
@@ -88,7 +88,7 @@ pub fn filter_chip(
         } else {
             rgb(theme::TEXT_SECONDARY)
         })
-        .child(label)
+        .child(label.into())
 }
 
 pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedString>) -> Div {
@@ -129,7 +129,7 @@ pub fn poster_card(id: impl Into<SharedString>, card: &MediaCard) -> Stateful<Di
     };
 
     let mut result = div()
-        .id(id)
+        .id(id.into())
         .w(px(theme::POSTER_WIDTH))
         .flex_none()
         .flex()

@@ -64,8 +64,9 @@ pub struct CatalogSnapshot {
     pub state: CatalogState,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub enum CatalogState {
+    #[default]
     Loading,
     Ready(Vec<MediaCard>),
     Empty,
@@ -128,7 +129,9 @@ impl MediaCard {
             background: None,
             description: None,
             release_info: item.release_info.clone(),
-            imdb_rating: item.imdb_rating.as_ref().map(|rating| rating.to_string()),
+            imdb_rating: item
+                .imdb_rating
+                .map(|rating| format!("{:.1}", rating.to_f64())),
             progress: None,
         }
     }
@@ -468,7 +471,7 @@ fn project_library<F: LibraryFilter>(library: &LibraryWithFilters<F>) -> Library
 }
 
 fn project_calendar(calendar: &Calendar) -> CalendarSnapshot {
-    let month_label = match calendar.selected {
+    let month_label = match &calendar.selected {
         Some(selected) => format!("{:04}-{:02}", selected.year, selected.month),
         None => chrono::Utc::now().format("%Y-%m").to_string(),
     };

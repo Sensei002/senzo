@@ -212,7 +212,7 @@ impl SenzoApp {
             CatalogState::Empty => "Empty".to_owned(),
             CatalogState::Failed(_) => "Unavailable".to_owned(),
         };
-        let mut section = div()
+        let section = div()
             .w_full()
             .flex()
             .flex_col()
@@ -423,7 +423,7 @@ impl SenzoApp {
                 window.focus(&this.focus_handle, cx);
                 cx.notify();
             }))
-            .on_key_down(cx.listener(|this, event, _, cx| {
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 let key = event.keystroke.key.as_str();
                 if key == "enter" {
                     let query = this.search_query.trim().to_owned();
@@ -886,7 +886,7 @@ impl SenzoApp {
                         self.active_season == *season,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active_season = season;
+                        this.active_season = *season;
                         cx.notify();
                     })),
                 );

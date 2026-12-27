@@ -136,6 +136,49 @@ impl BackendHandle {
     }
 }
 
+fn select_discover_type(core: &CoreRuntime<DesktopEnv, AppModel>, index: usize) {
+    let request = core.model().ok().and_then(|model| {
+        model
+            .discover
+            .selectable
+            .types
+            .get(index)
+            .map(|option| option.request.clone())
+    });
+    if let Some(request) = request {
+        core.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Load(ActionLoad::CatalogWithFilters(Some(
+                stremio_core::models::catalog_with_filters::Selected { request },
+            ))),
+        });
+    }
+}
+
+fn select_discover_extra(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    extra_index: usize,
+    option_index: usize,
+) {
+    let request = core.model().ok().and_then(|model| {
+        model
+            .discover
+            .selectable
+            .extra
+            .get(extra_index)
+            .and_then(|extra| extra.options.get(option_index))
+            .map(|option| option.request.clone())
+    });
+    if let Some(request) = request {
+        core.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Load(ActionLoad::CatalogWithFilters(Some(
+                stremio_core::models::catalog_with_filters::Selected { request },
+            ))),
+        });
+    }
+}
+
 async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: ServiceCommand) {
     match command {
         ServiceCommand::ReloadBoard => {
@@ -215,24 +258,7 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                 });
             }
         }
-        ServiceCommand::SelectDiscoverType(index) => {
-            let request = core.model().ok().and_then(|model| {
-                model
-                    .discover
-                    .selectable
-                    .types
-                    .get(index)
-                    .map(|option| option.request.clone())
-            });
-            if let Some(request) = request {
-                core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Load(ActionLoad::CatalogWithFilters(Some(
-                        stremio_core::models::catalog_with_filters::Selected { request },
-                    ))),
-                });
-            }
-        }
+        ServiceCommand::SelectDiscoverType(index) => select_discover_type(core, index),
         ServiceCommand::SelectDiscoverTypeByValue(value) => {
             let index = core.model().ok().and_then(|model| {
                 model
@@ -243,7 +269,7 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                     .position(|option| option.r#type == value)
             });
             if let Some(index) = index {
-                dispatch_command(core, ServiceCommand::SelectDiscoverType(index)).await;
+                select_discover_type(core, index);
             }
         }
         ServiceCommand::SelectDiscoverGenre(value) => {
@@ -263,14 +289,7 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
                     })
             });
             if let Some((extra_index, option_index)) = indices {
-                dispatch_command(
-                    core,
-                    ServiceCommand::SelectDiscoverExtra {
-                        extra_index,
-                        option_index,
-                    },
-                )
-                .await;
+                select_discover_extra(core, extra_index, option_index);
             }
         }
         ServiceCommand::SelectDiscoverCatalog(index) => {
@@ -294,25 +313,7 @@ async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: Ser
         ServiceCommand::SelectDiscoverExtra {
             extra_index,
             option_index,
-        } => {
-            let request = core.model().ok().and_then(|model| {
-                model
-                    .discover
-                    .selectable
-                    .extra
-                    .get(extra_index)
-                    .and_then(|extra| extra.options.get(option_index))
-                    .map(|option| option.request.clone())
-            });
-            if let Some(request) = request {
-                core.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Load(ActionLoad::CatalogWithFilters(Some(
-                        stremio_core::models::catalog_with_filters::Selected { request },
-                    ))),
-                });
-            }
-        }
+        } => select_discover_extra(core, extra_index, option_index),
         ServiceCommand::ReloadDiscover => {
             core.dispatch(RuntimeAction {
                 field: Some(AppModelField::Discover),
