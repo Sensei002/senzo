@@ -1,9 +1,6 @@
 //! Reusable GPUI presentation primitives using the official SENZO theme tokens.
 
-use gpui::{
-    Div, FontWeight, ObjectFit, SharedString, Stateful, StatefulInteractiveElement, div, img,
-    prelude::*, px, rgb,
-};
+use gpui::{Div, FontWeight, ObjectFit, SharedString, Stateful, div, img, prelude::*, px, rgb};
 
 use crate::{services::snapshot::MediaCard, theme};
 

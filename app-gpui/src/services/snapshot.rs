@@ -5,12 +5,12 @@ use stremio_core::{
         calendar::Calendar,
         catalogs_with_extra::CatalogsWithExtra,
         common::{Loadable, ResourceError},
-        library_with_filters::LibraryWithFilters,
+        library_with_filters::{LibraryFilter, LibraryWithFilters},
+        local_search::Searchable,
     },
     types::{
         addon::Descriptor,
-        library::{LibraryFilter, LibraryItem},
-        local_search::Searchable,
+        library::LibraryItem,
         resource::{MetaItem, MetaItemPreview},
     },
 };

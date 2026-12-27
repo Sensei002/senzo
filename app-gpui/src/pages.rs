@@ -12,7 +12,7 @@ use crate::{
     components::{
         action_button, filter_chip, panel, poster_card, section_heading, skeleton_row, state_panel,
     },
-    services::snapshot::{AppSnapshot, CatalogSnapshot, CatalogState, DetailsSnapshot, MediaCard},
+    services::snapshot::{CatalogSnapshot, CatalogState, DetailsSnapshot, MediaCard},
     theme,
 };
 
