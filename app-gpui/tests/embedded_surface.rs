@@ -4,7 +4,10 @@
 //! because CI is headless; run locally with:
 //!
 //! ```text
-//! SENZO_MPV_SAMPLE_VIDEO=C:\path\to\sample.mp4 cargo test -p playback-mpv \
+//! Set-Location $env:TEMP # Run outside the repository root.
+//! $env:SENZO_MPV_SAMPLE_VIDEO = "C:\path\to\sample.mp4"
+//! cargo +1.100.0 test --manifest-path "C:\path\to\senzo\app-gpui\Cargo.toml" `
+//!     --test embedded_surface -- --ignored --nocapture
 //!     --test embedded_surface -- --ignored --nocapture
 //! ```
 
