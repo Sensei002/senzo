@@ -38,8 +38,6 @@ pub fn summary() -> Option<&'static LocalProfileSummary> {
 }
 
 async fn initialize_local_storage() -> anyhow::Result<LocalProfileSummary> {
-    core_env::install_runtime_handle(tokio::runtime::Handle::current());
-
     let paths = senzo_storage::paths::initialize()
         .context("could not initialize the SENZO application data directory")?;
     senzo_storage::db::init_db(paths.database())

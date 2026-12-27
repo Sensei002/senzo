@@ -9,12 +9,16 @@ description = "Shared local database and application paths for SENZO desktop cli
 [dependencies]
 anyhow = "1.0.104"
 chrono = "0.4.45"
-core-env = { path = "../core-env" }
+core-env = { path = "../core-env", optional = true }
 dirs = "6.0.0"
 serde_json = "1.0.151"
 tokio = { version = "1.53.1", features = ["full"] }
 tracing = "0.1.44"
 turso = "0.7.2"
 uuid = { version = "1.24.0", features = ["v4"] }
+
+[features]
+default = ["core-env-bridge"]
+core-env-bridge = ["dep:core-env"]
 
 [workspace]

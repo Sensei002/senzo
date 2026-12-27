@@ -103,6 +103,7 @@ pub async fn init_db(database_path: &Path) -> anyhow::Result<()> {
     DB_CONNECTION
         .set(AsyncMutex::new(Some(conn)))
         .map_err(|_| anyhow::anyhow!("DB connection already initialized"))?;
+    #[cfg(feature = "core-env-bridge")]
     if let Err(error) = core_env::install_database(core_database) {
         tracing::debug!(%error, "core storage database was initialized before app storage");
     }
@@ -357,6 +358,7 @@ async fn run_startup_maintenance() -> anyhow::Result<()> {
     conn.execute("DROP TABLE IF EXISTS image_cache", ()).await?;
     prune_logs(&conn).await?;
     drop(conn);
+    #[cfg(feature = "core-env-bridge")]
     core_env::maintain_http_cache()
         .await
         .map_err(|error| anyhow::anyhow!(error.to_string()))?;
@@ -576,6 +578,7 @@ pub async fn close_and_checkpoint_db() {
         drop(conn);
     }
 
+    #[cfg(feature = "core-env-bridge")]
     core_env::shutdown_database().await;
     if let Some(database) = DB.get().and_then(|slot| lock_slot(slot).take()) {
         drop(database);
