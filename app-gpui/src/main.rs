@@ -497,7 +497,7 @@ impl SenzoApp {
             CatalogState::Empty => "Empty".to_owned(),
             CatalogState::Failed(_) => "Unavailable".to_owned(),
         };
-        let mut section = div().w_full().flex().flex_col().gap_3().child(
+        let section = div().w_full().flex().flex_col().gap_3().child(
             div()
                 .flex()
                 .items_center()
@@ -899,11 +899,11 @@ impl SenzoApp {
                                 section.milestone()
                             )),
                     )
-                    .ch                            .child(
-                                div()
-                                    .id("placeholder-back-home")
-                                    .self_start()
-                                    .mt_2()
+                    .child(
+                        div()
+                            .id("placeholder-back-home")
+                            .self_start()
+                            .mt_2()
                             .px_4()
                             .py_2()
                             .rounded_md()
