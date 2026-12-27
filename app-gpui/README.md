@@ -57,6 +57,6 @@ The executable is named senzo-gpui.exe.
 
 ## Verification
 
-- Unit tests: 39 passing (`cargo test --manifest-path <repo>\app-gpui\Cargo.toml`).
-- Manual embedded MPV surface test: `SENZO_MPV_SAMPLE_VIDEO=<path-to-mp4> cargo test --manifest-path <repo>\app-gpui\Cargo.toml --test embedded_surface -- --ignored --nocapture` (requires a Windows desktop session; 3 create/play/pause/seek/stop cycles).
+- Binary unit tests: 39 passing (`cargo +1.100.0 test --bin senzo-gpui --manifest-path <repo>\app-gpui\Cargo.toml`). Select the binary target explicitly so headless CI does not launch the desktop-only integration-test harness.
+- Manual embedded MPV surface test: from a working directory outside the repository root, set `SENZO_MPV_SAMPLE_VIDEO` to a local MP4 path and run `cargo +1.100.0 test --manifest-path <repo>\app-gpui\Cargo.toml --test embedded_surface -- --ignored --nocapture` (requires an interactive Windows desktop session; exercises 3 create/play/pause/seek/stop cycles).
 - End-to-end desktop check: Details → Play on a direct HTTP MP4 stream renders inside the GPUI window, advances the seek bar, plays audio, enters/exits fullscreen, and destroys both child HWNDs on close.
