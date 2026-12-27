@@ -307,6 +307,7 @@ impl SenzoApp {
 
         let mut info = div()
             .flex_1()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap_3()
@@ -731,6 +732,7 @@ impl SenzoApp {
 
         let mut info = div()
             .flex_1()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap_3()
