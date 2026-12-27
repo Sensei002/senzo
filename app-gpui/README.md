@@ -23,7 +23,7 @@ The app pins the standalone upstream zed-industries/gpui repository at commit 66
 
 ## Build on Windows
 
-Install the stable Rust MSVC toolchain and the Visual Studio C++ Build Tools.
+Install Rust 1.100.0 with the MSVC target and the Visual Studio C++ Build Tools. GPUI's pinned upstream revision specifies Rust 1.100.0; older stable toolchains fail because GPUI uses `std::mem::DropGuard`.
 
 From the repository root:
 
