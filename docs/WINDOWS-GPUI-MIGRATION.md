@@ -2,7 +2,7 @@
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
-> **Last reconciled against:** `dev-gpui` working tree after M2–M7 + M3/M10 embedded playback implementation and desktop verification
+> **Implementation snapshot reviewed:** `dev-gpui` code commit `41405f6a6770a95439744821049b57608d43b065` (2026-12-27 21:00 UTC); audit reconciliation commit `c8b2174`
 > **Scope:** Replace the Windows Slint presentation layer with a complete native GPUI frontend. Linux and macOS stay on Slint; Android stays on Kotlin/Jetpack Compose.
 
 Companion documents:
@@ -76,7 +76,7 @@ This checklist reflects the repository at the commit named in the document heade
 
 ### Baseline build verification
 
-- [x] The latest recorded Windows GPUI workflow run for the current code snapshot is run 52079040405.
+- [x] Historical foundation baseline run `52079040405` completed successfully for commit `4066f6997b6bfabe52c918160634210be0315fa5`. This is not the CI result for the current branch head.
 - [x] That run completed with **success** for commit 4066f6997b6bfabe52c918160634210be0315fa5.
 - [x] The workflow includes Rust formatting checks for the GPUI package and shared storage crate, followed by a Windows x64 release build.
 
@@ -102,7 +102,9 @@ Run links:
 - https://github.com/Sensei002/senzo/actions/runs/52110645186
 - https://github.com/Sensei002/senzo/actions/runs/52112040814
 
-**Important limitation:** this verifies that the standalone GPUI shell and its current storage-only dependency set compile in CI. It does not verify the Stremio runtime, catalog data, add-ons, downloads, MPV rendering, all current UI screens, Windows system integrations, or full feature parity.
+**Historical baseline limitation:** the green runs above validated the foundation and the Home/runtime slice at their respective commits. They do not validate the complete implementation now present at `41405f6`. CI compiles/tests code but cannot prove interactive desktop rendering or playback; those still require the documented manual Windows checks.
+
+**Latest branch-head CI (`41405f6`):** run `52170854828` failed in the `Test GPUI service projection` step after all 39 binary unit tests passed. Cargo then launched the ignored `embedded_surface` integration-test harness, whose process exited with Windows `STATUS_DLL_NOT_FOUND` (`0xC0000135`). Formatting passed; the native release build and artifact upload were skipped. The workflow must select the `senzo-gpui` binary test target explicitly so this headless run does not start the manual desktop harness.
 
 ### Implemented in the current slice (M2–M7 + M3/M10 embedded playback)
 
@@ -126,7 +128,7 @@ Run links:
 - [ ] M10 advanced playback features: video shaders/presets, thumbnail previews, playback statistics, spatial audio UI, torrent/embedded-server playback, DPI 100/125/150% matrix, and explicit device-loss simulation.
 - [ ] M11 Windows integrations: tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting/diagnostics, deep links, custom window style, PIN-protected profiles, Theme Studio, and full shortcut editor.
 - [ ] M12 motion/performance polish and M13 visual parity comparison, packaging/cutover, and owner approval.
-- [ ] MSVC CI validation of the current working tree (local desktop verification used the Windows GNU toolchain workaround because the Visual Studio linker/SDK are absent on this machine).
+- [ ] Restore a green MSVC CI run for current HEAD using the binary-only unit-test selection described in §11; local desktop verification used the Windows GNU toolchain workaround because the Visual Studio linker/SDK were absent on that machine.
 
 ## 4. Where to look in the existing implementation
 
@@ -617,10 +619,11 @@ The workflow currently:
 2. Installs Rust 1.100.0, the Windows MSVC target, and rustfmt.
 3. Runs GPUI formatting verification.
 4. Runs shared storage formatting verification.
-5. Builds the standalone GPUI executable for x86_64-pc-windows-msvc (including the shared `senzo-storage` / `core-env` / `credential-store` crates; the native stream-server stack stays excluded because `core-env/in-process` is not enabled).
-6. Uploads the executable as a workflow artifact.
+5. Runs only the GPUI binary's unit tests (`cargo test --bin senzo-gpui`); desktop-only integration tests are deliberately run manually on an interactive Windows desktop because their native runtime DLLs and video/window requirements are not suitable for a headless runner.
+6. Builds the standalone GPUI executable for x86_64-pc-windows-msvc (including the shared `senzo-storage` / `core-env` / `credential-store` crates; the native stream-server stack stays excluded because `core-env/in-process` is not enabled).
+7. Uploads the executable and its MPV runtime/license sidecars as a workflow artifact.
 
-Because the existing root rust-toolchain.toml and .cargo/config.toml are tailored to the Slint workspace, run GPUI commands from a working directory outside the repository and pass the absolute GPUI manifest path. The exact commands are documented in app-gpui/README.md; keep that guidance synchronized if the toolchain strategy changes.
+Because the existing root rust-toolchain.toml and .cargo/config.toml are tailored to the Slint workspace, run GPUI commands from a working directory outside the repository and pass the absolute GPUI manifest path. In CI, `cargo test --bin senzo-gpui --manifest-path <repo>/app-gpui/Cargo.toml` selects the unit tests in `src/main.rs` and does not launch `app-gpui/tests/embedded_surface.rs`. That integration test remains an opt-in manual desktop check; run it with `--test embedded_surface -- --ignored --nocapture` and `SENZO_MPV_SAMPLE_VIDEO` set. Keep the commands in `app-gpui/README.md` and the test's module comment synchronized.
 
 The GPUI workflow is path-filtered. It runs on pushes to dev-gpui only when one of the listed application, storage, core-env, credential-store, manifest, lockfile, or workflow paths changes. A documentation-only change under docs/ does not match those paths. The standard Linux/macOS/Windows and Android workflows also exclude documentation-only changes or do not target dev-gpui.
 
@@ -648,10 +651,11 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 
 ## 13. Current next actions
 
-1. Validate the current `dev-gpui` working tree in MSVC CI (local desktop verification used the Windows GNU toolchain workaround because the Visual Studio linker/SDK are absent on this machine), then commit the M2–M7 + M3/M10 implementation slice.
-2. Complete M8 Plugins runtime and Direct Sources, and M9 Downloads manager and local media library.
-3. Complete M10 advanced playback features (video shaders, thumbnail previews, playback statistics, spatial audio UI, torrent/server playback, DPI matrix, explicit device-loss simulation).
-4. Complete M11 Windows integrations (tray, taskbar/SMTC media controls, Discord RPC, updater, deep links, crash reporting, PIN-protected profiles, Theme Studio, shortcut editor).
-5. Run M12 motion/performance polish and M13 full feature-parity, packaging, and cutover gates; keep the Windows Slint implementation until owner approval.
+1. Fix the headless Windows GPUI workflow so it runs the binary's unit tests without launching the desktop-only `embedded_surface` integration harness; then get a green MSVC release build and artifact upload.
+2. Complete M8 Plugins runtime and Direct Sources, including Nuvio-compatible workflows and security boundaries.
+3. Complete M9 Downloads manager and local media library.
+4. Complete M10 advanced playback features (video shaders, thumbnail previews, playback statistics, spatial audio UI, torrent/server playback, DPI matrix, explicit device-loss simulation).
+5. Complete M11 Windows integrations (tray, taskbar/SMTC media controls, Discord RPC, updater, deep links, crash reporting, PIN-protected profiles, Theme Studio, shortcut editor).
+6. Run M12 motion/performance polish and M13 full feature-parity, packaging, and cutover gates; keep the Windows Slint implementation until owner approval.
 
 **The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.
