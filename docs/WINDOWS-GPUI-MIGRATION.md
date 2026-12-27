@@ -82,6 +82,18 @@ This checklist reflects the repository at the commit named in the document heade
 
 Run link: https://github.com/Sensei002/senzo/actions/runs/52079040405
 
+**Current slice verification (M2 service host + Home):**
+
+- [x] Workflow run `52101998018` completed with **success** for commit `9e2b7cf01185956d5a898a194014602b32dfeb8d` (core runtime, shared `core-env`, GPUI Home slice and audit docs).
+- [x] Workflow run `52103256311` completed with **success** for commit `ac180047ba0a79b1ed19d1ff256c568aa125d89f` (HTTP adapter routed through the service Tokio runtime).
+- [ ] Runtime behaviour on a real Windows desktop session (live network catalogs, poster rendering, refresh/error recovery, clean exit) still needs manual verification; CI is compile/format/package evidence only.
+
+Run links:
+
+- https://github.com/Sensei002/senzo/actions/runs/52079040405
+- https://github.com/Sensei002/senzo/actions/runs/52101998018
+- https://github.com/Sensei002/senzo/actions/runs/52103256311
+
 **Important limitation:** this verifies that the standalone GPUI shell and its current storage-only dependency set compile in CI. It does not verify the Stremio runtime, catalog data, add-ons, downloads, MPV rendering, all current UI screens, Windows system integrations, or full feature parity.
 
 ### Not done yet
