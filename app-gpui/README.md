@@ -19,7 +19,7 @@ The GPUI executable does not yet connect to SENZO's catalog, add-on, local datab
 
 ## GPUI pin
 
-The app pins the upstream Zed Industries repository at commit 66c3bc717f3930b216031296cecaadd5b5f78767. Keep gpui and gpui_platform on the same revision. GPUI is pre-1.0, so upgrades should be deliberate and validated by the Windows workflow.
+The app pins the standalone upstream zed-industries/gpui repository at commit 66c3bc717f3930b216031296cecaadd5b5f78767. Keep gpui and gpui_platform on the same revision. GPUI is pre-1.0, so upgrades should be deliberate and validated by the Windows workflow.
 
 ## Build on Windows
 

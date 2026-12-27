@@ -7,8 +7,8 @@ publish = false
 description = "Windows-only GPUI frontend migration for SENZO"
 
 [dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", default-features = false }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", default-features = false }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", default-features = false }
 
 # Keep this package independent from the existing Slint desktop workspace.
 [workspace]
