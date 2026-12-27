@@ -61,6 +61,10 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/senzo-storage/Cargo.toml" -- --check
 
+      - name: Test GPUI service projection
+        working-directory: ${{ runner.temp }}
+        run: cargo +1.100.0 test --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml"
+
       # GPUI uses senzo-storage's core-env bridge for the shared database and
       # pure-Rust Stremio core environment. The native stream-server/libtorrent
       # stack is only enabled by core-env's `in-process` feature, which the

@@ -4,7 +4,13 @@
 //! real Stremio core buckets, constructs the same `AppModel` used by the Slint
 //! frontend, and projects immutable snapshots to the GPUI entity.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use anyhow::Context as _;
 use core_env::DesktopEnv;
@@ -19,6 +25,7 @@ use stremio_core::{
         calendar::Calendar,
         catalog_with_filters::CatalogWithFilters,
         catalogs_with_extra::{CatalogsWithExtra, Selected as CatalogsWithExtraSelected},
+        common::Loadable,
         continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
         installed_addons_with_filters::{
@@ -34,12 +41,21 @@ use stremio_core::{
     },
     runtime::{
         Env as _, Runtime as CoreRuntime, RuntimeAction,
-        msg::{Action, ActionCatalogsWithExtra, ActionLoad},
+        msg::{
+            Action, ActionCatalogWithFilters, ActionCatalogsWithExtra, ActionCtx,
+            ActionLibraryWithFilters, ActionLoad, ActionSearch,
+        },
     },
     types::{
-        addon::Descriptor, events::DismissedEventsBucket, library::LibraryBucket,
-        notifications::NotificationsBucket, profile::Profile, resource::MetaItemPreview,
-        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, streams::StreamsBucket,
+        addon::{Descriptor, ExtraValue, ResourcePath},
+        events::DismissedEventsBucket,
+        library::LibraryBucket,
+        notifications::NotificationsBucket,
+        profile::Profile,
+        resource::MetaItemPreview,
+        search_history::SearchHistoryBucket,
+        server_urls::ServerUrlsBucket,
+        streams::StreamsBucket,
     },
 };
 use tokio::{
@@ -53,6 +69,49 @@ use crate::services::{
 };
 
 static SERVICE_RUNTIME: OnceLock<TokioRuntime> = OnceLock::new();
+static SEARCH_GENERATION: OnceLock<Arc<AtomicU64>> = OnceLock::new();
+
+/// Typed user intents dispatched from GPUI views to the real core runtime.
+#[derive(Clone, Debug)]
+pub enum ServiceCommand {
+    ReloadBoard,
+    LocalSearchChanged(String),
+    SubmitSearch(String),
+    SearchNextPage,
+    SelectDiscoverType(usize),
+    SelectDiscoverTypeByValue(String),
+    SelectDiscoverGenre(String),
+    SelectDiscoverCatalog(usize),
+    SelectDiscoverExtra {
+        extra_index: usize,
+        option_index: usize,
+    },
+    ReloadDiscover,
+    DiscoverNextPage,
+    ClearSearch,
+    OpenDetails {
+        id: String,
+        media_type: String,
+        video_id: Option<String>,
+    },
+    CloseDetails,
+    ToggleLibrary {
+        id: String,
+        media_type: String,
+        name: String,
+        poster: Option<String>,
+    },
+    ToggleWatched {
+        id: String,
+        watched: bool,
+    },
+    SelectLibraryType(usize),
+    SelectLibrarySort(usize),
+    LibraryNextPage,
+    CalendarOpen,
+    CalendarPrev,
+    CalendarNext,
+}
 
 pub struct BackendHandle {
     runtime: CoreRuntime<DesktopEnv, AppModel>,
@@ -60,19 +119,31 @@ pub struct BackendHandle {
 }
 
 impl BackendHandle {
-    /// Re-requests the Board catalogs from the live core runtime. Used by the
-    /// Home refresh affordance and as a real retry path after network errors.
-    pub fn reload_board(&self) {
+    /// Dispatches a typed UI intent on the service runtime so the GPUI render
+    /// thread never performs model updates or core I/O.
+    pub fn send(&self, command: ServiceCommand) {
         let runtime = self.runtime.clone();
         let Some(service_runtime) = SERVICE_RUNTIME.get() else {
             return;
         };
-        service_runtime.spawn(async move {
-            runtime.dispatch(RuntimeAction {
+        service_runtime.spawn(async move { dispatch_command(&runtime, command).await });
+    }
+
+    /// Re-requests the Board catalogs from the live core runtime. Used by the
+    /// Home refresh affordance and as a real retry path after network errors.
+    pub fn reload_board(&self) {
+        self.send(ServiceCommand::ReloadBoard);
+    }
+}
+
+async fn dispatch_command(core: &CoreRuntime<DesktopEnv, AppModel>, command: ServiceCommand) {
+    match command {
+        ServiceCommand::ReloadBoard => {
+            core.dispatch(RuntimeAction {
                 field: Some(AppModelField::Board),
                 action: Action::Unload,
             });
-            runtime.dispatch(RuntimeAction {
+            core.dispatch(RuntimeAction {
                 field: Some(AppModelField::Board),
                 action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
                     r#type: None,
@@ -82,13 +153,381 @@ impl BackendHandle {
             // Catalogs start as content: None and only fetch once a range is
             // requested (the Slint frontend does this from its visibility
             // loader). Request the full board range for the Home slice.
-            runtime.dispatch(RuntimeAction {
+            core.dispatch(RuntimeAction {
                 field: Some(AppModelField::Board),
                 action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
                     0..usize::MAX,
                 )),
             });
-        });
+        }
+        ServiceCommand::LocalSearchChanged(query) => {
+            let Some(generation) = SEARCH_GENERATION.get() else {
+                return;
+            };
+            let current = generation.fetch_add(1, Ordering::AcqRel) + 1;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if generation.load(Ordering::Acquire) != current {
+                return;
+            }
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::LocalSearch),
+                action: Action::Search(ActionSearch::Search {
+                    search_query: query,
+                    max_results: 5,
+                }),
+            });
+        }
+        ServiceCommand::SubmitSearch(query) => {
+            if let Some(generation) = SEARCH_GENERATION.get() {
+                generation.fetch_add(1, Ordering::AcqRel);
+            }
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Search),
+                action: Action::Unload,
+            });
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Search),
+                action: Action::Load(ActionLoad::CatalogsWithExtra(CatalogsWithExtraSelected {
+                    r#type: None,
+                    extra: vec![ExtraValue {
+                        name: "search".to_owned(),
+                        value: query,
+                    }],
+                })),
+            });
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Search),
+                action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(
+                    0..usize::MAX,
+                )),
+            });
+        }
+        ServiceCommand::SearchNextPage => {
+            let count = core
+                .model()
+                .ok()
+                .map(|model| model.search.catalogs.len())
+                .unwrap_or_default();
+            if count > 0 {
+                core.dispatch(RuntimeAction {
+                    field: Some(AppModelField::Search),
+                    action: Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..count)),
+                });
+            }
+        }
+        ServiceCommand::SelectDiscoverType(index) => {
+            let request = core.model().ok().and_then(|model| {
+                model
+                    .discover
+                    .selectable
+                    .types
+                    .get(index)
+                    .map(|option| option.request.clone())
+            });
+            if let Some(request) = request {
+                core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Load(ActionLoad::CatalogWithFilters(Some(
+                        stremio_core::models::catalog_with_filters::Selected { request },
+                    ))),
+                });
+            }
+        }
+        ServiceCommand::SelectDiscoverTypeByValue(value) => {
+            let index = core.model().ok().and_then(|model| {
+                model
+                    .discover
+                    .selectable
+                    .types
+                    .iter()
+                    .position(|option| option.r#type == value)
+            });
+            if let Some(index) = index {
+                dispatch_command(core, ServiceCommand::SelectDiscoverType(index)).await;
+            }
+        }
+        ServiceCommand::SelectDiscoverGenre(value) => {
+            let indices = core.model().ok().and_then(|model| {
+                model
+                    .discover
+                    .selectable
+                    .extra
+                    .iter()
+                    .position(|extra| extra.name == "genre")
+                    .and_then(|extra_index| {
+                        model.discover.selectable.extra[extra_index]
+                            .options
+                            .iter()
+                            .position(|option| option.value.as_deref() == Some(value.as_str()))
+                            .map(|option_index| (extra_index, option_index))
+                    })
+            });
+            if let Some((extra_index, option_index)) = indices {
+                dispatch_command(
+                    core,
+                    ServiceCommand::SelectDiscoverExtra {
+                        extra_index,
+                        option_index,
+                    },
+                )
+                .await;
+            }
+        }
+        ServiceCommand::SelectDiscoverCatalog(index) => {
+            let request = core.model().ok().and_then(|model| {
+                model
+                    .discover
+                    .selectable
+                    .catalogs
+                    .get(index)
+                    .map(|option| option.request.clone())
+            });
+            if let Some(request) = request {
+                core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Load(ActionLoad::CatalogWithFilters(Some(
+                        stremio_core::models::catalog_with_filters::Selected { request },
+                    ))),
+                });
+            }
+        }
+        ServiceCommand::SelectDiscoverExtra {
+            extra_index,
+            option_index,
+        } => {
+            let request = core.model().ok().and_then(|model| {
+                model
+                    .discover
+                    .selectable
+                    .extra
+                    .get(extra_index)
+                    .and_then(|extra| extra.options.get(option_index))
+                    .map(|option| option.request.clone())
+            });
+            if let Some(request) = request {
+                core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Load(ActionLoad::CatalogWithFilters(Some(
+                        stremio_core::models::catalog_with_filters::Selected { request },
+                    ))),
+                });
+            }
+        }
+        ServiceCommand::ReloadDiscover => {
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Discover),
+                action: Action::Unload,
+            });
+            core.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Load(ActionLoad::CatalogWithFilters(None)),
+            });
+        }
+        ServiceCommand::ClearSearch => {
+            if let Some(generation) = SEARCH_GENERATION.get() {
+                generation.fetch_add(1, Ordering::AcqRel);
+            }
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Search),
+                action: Action::Unload,
+            });
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::LocalSearch),
+                action: Action::Search(ActionSearch::Search {
+                    search_query: String::new(),
+                    max_results: 5,
+                }),
+            });
+        }
+        ServiceCommand::DiscoverNextPage => {
+            core.dispatch(RuntimeAction {
+                field: None,
+                action: Action::CatalogWithFilters(ActionCatalogWithFilters::LoadNextPage),
+            });
+        }
+        ServiceCommand::OpenDetails {
+            id,
+            media_type,
+            video_id,
+        } => {
+            let meta_path = ResourcePath {
+                resource: "meta".to_owned(),
+                r#type: media_type.clone(),
+                id,
+                extra: vec![],
+            };
+            let stream_path = video_id
+                .filter(|value| !value.is_empty())
+                .map(|id| ResourcePath {
+                    resource: "stream".to_owned(),
+                    r#type: media_type,
+                    id,
+                    extra: vec![],
+                });
+            core.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Load(ActionLoad::MetaDetails(
+                    stremio_core::models::meta_details::Selected {
+                        meta_path,
+                        stream_path,
+                        guess_stream: true,
+                    },
+                )),
+            });
+        }
+        ServiceCommand::CloseDetails => {
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::MetaDetails),
+                action: Action::Unload,
+            });
+        }
+        ServiceCommand::ToggleLibrary {
+            id,
+            media_type,
+            name,
+            poster,
+        } => {
+            enum Decision {
+                Remove(String),
+                Add(MetaItemPreview),
+            }
+            let decision = {
+                let Ok(model) = core.model() else {
+                    return;
+                };
+                if model
+                    .ctx
+                    .library
+                    .items
+                    .get(&id)
+                    .is_some_and(|item| !item.removed)
+                {
+                    Some(Decision::Remove(id.clone()))
+                } else {
+                    model
+                        .meta_details
+                        .meta_items
+                        .iter()
+                        .find_map(|resource| resource.content.as_ref().and_then(Loadable::ready))
+                        .filter(|meta| meta.preview.id == id)
+                        .map(|meta| meta.preview.clone())
+                        .or_else(|| {
+                            model
+                                .discover
+                                .catalog
+                                .iter()
+                                .find_map(|page| {
+                                    page.content
+                                        .as_ref()
+                                        .and_then(Loadable::ready)
+                                        .and_then(|items| items.iter().find(|item| item.id == id))
+                                })
+                                .cloned()
+                        })
+                        .map(Decision::Add)
+                        .or_else(|| {
+                            // Fall back to a preview built from the card the user
+                            // clicked when no full metadata response is loaded.
+                            serde_json::from_value::<MetaItemPreview>(serde_json::json!({
+                                "id": id,
+                                "type": media_type,
+                                "name": name,
+                                "poster": poster,
+                            }))
+                            .ok()
+                            .map(Decision::Add)
+                        })
+                }
+            };
+            match decision {
+                Some(Decision::Remove(id)) => core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(ActionCtx::RemoveFromLibrary(id)),
+                }),
+                Some(Decision::Add(preview)) => core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(ActionCtx::AddToLibrary(preview)),
+                }),
+                None => {}
+            }
+        }
+        ServiceCommand::ToggleWatched { id, watched } => {
+            core.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::LibraryItemMarkAsWatched {
+                    id,
+                    is_watched: watched,
+                }),
+            });
+        }
+        ServiceCommand::SelectLibraryType(index) => {
+            let request = core.model().ok().and_then(|model| {
+                model
+                    .library
+                    .selectable
+                    .types
+                    .get(index)
+                    .map(|option| option.request.clone())
+            });
+            if let Some(request) = request {
+                core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
+                        request,
+                    })),
+                });
+            }
+        }
+        ServiceCommand::SelectLibrarySort(index) => {
+            let request = core.model().ok().and_then(|model| {
+                model
+                    .library
+                    .selectable
+                    .sorts
+                    .get(index)
+                    .map(|option| option.request.clone())
+            });
+            if let Some(request) = request {
+                core.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Load(ActionLoad::LibraryWithFilters(LibrarySelected {
+                        request,
+                    })),
+                });
+            }
+        }
+        ServiceCommand::LibraryNextPage => {
+            core.dispatch(RuntimeAction {
+                field: None,
+                action: Action::LibraryWithFilters(ActionLibraryWithFilters::LoadNextPage),
+            });
+        }
+        ServiceCommand::CalendarOpen => {
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Calendar),
+                action: Action::Load(ActionLoad::Calendar(None)),
+            });
+        }
+        ServiceCommand::CalendarPrev => {
+            let selected = core
+                .model()
+                .ok()
+                .map(|model| model.calendar.selectable.prev.clone());
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Calendar),
+                action: Action::Load(ActionLoad::Calendar(selected)),
+            });
+        }
+        ServiceCommand::CalendarNext => {
+            let selected = core
+                .model()
+                .ok()
+                .map(|model| model.calendar.selectable.next.clone());
+            core.dispatch(RuntimeAction {
+                field: Some(AppModelField::Calendar),
+                action: Action::Load(ActionLoad::Calendar(selected)),
+            });
+        }
     }
 }
 
@@ -110,6 +549,7 @@ pub fn start() -> anyhow::Result<BackendHandle> {
     SERVICE_RUNTIME
         .set(runtime)
         .map_err(|_| anyhow::anyhow!("SENZO service runtime was already initialized"))?;
+    let _ = SEARCH_GENERATION.set(Arc::new(AtomicU64::new(0)));
     let service_runtime = SERVICE_RUNTIME
         .get()
         .expect("service runtime was just installed");
