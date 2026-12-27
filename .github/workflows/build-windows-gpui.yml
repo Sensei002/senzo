@@ -1,0 +1,49 @@
+name: Windows GPUI development build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["dev-gpui"]
+    paths:
+      - "app-gpui/**"
+      - ".github/workflows/build-windows-gpui.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: senzo-windows-gpui
+  cancel-in-progress: true
+
+jobs:
+  windows-gpui:
+    name: Windows x64 · GPUI
+    runs-on: windows-2025
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install stable Rust for MSVC
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            app-gpui -> app-gpui/target
+
+      - name: Verify formatting
+        run: cargo fmt --manifest-path app-gpui/Cargo.toml --check
+
+      - name: Build native GPUI executable
+        run: cargo build --release --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-msvc
+
+      - name: Upload GPUI development executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: senzo-windows-gpui
+          path: app-gpui/target/x86_64-pc-windows-msvc/release/senzo-gpui.exe
+          if-no-files-found: error
+          compression-level: 1
