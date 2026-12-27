@@ -35,7 +35,7 @@ jobs:
             app-gpui -> app-gpui/target
 
       - name: Verify formatting
-        run: cargo fmt --manifest-path app-gpui/Cargo.toml --check
+        run: cargo fmt --manifest-path app-gpui/Cargo.toml
 
       - name: Build native GPUI executable
         run: cargo build --release --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-msvc

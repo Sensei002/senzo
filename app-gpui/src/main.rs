@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use gpui::{
-    App, Bounds, Context, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
+    App, Bounds, Context, Div, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
     size,
 };
 use gpui_platform::application;
@@ -71,7 +71,7 @@ impl Default for SenzoApp {
 }
 
 impl SenzoApp {
-    fn navigation_item(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement {
+    fn navigation_item(&self, section: Section, cx: &mut Context<Self>) -> Div {
         let active = self.section == section;
         div()
             .id(section.label())
@@ -109,7 +109,7 @@ impl SenzoApp {
             }))
     }
 
-    fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_home(&self, cx: &mut Context<Self>) -> Div {
         let discover_action = div()
             .id("home-discover-action")
             .px_4()
@@ -231,7 +231,7 @@ impl SenzoApp {
             )
     }
 
-    fn render_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_section(&self, cx: &mut Context<Self>) -> Div {
         if self.section == Section::Home {
             return self.render_home(cx);
         }
