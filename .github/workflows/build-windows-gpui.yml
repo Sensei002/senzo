@@ -19,6 +19,11 @@ jobs:
   windows-gpui:
     name: Windows x64 · GPUI
     runs-on: windows-2025
+    # The repository root .cargo/config.toml enables nightly-only
+    # profile-scoped rustflags for the existing Slint workspace. Cargo reads
+    # config from the working directory upward, so run the standalone GPUI
+    # commands from runner.temp with an absolute manifest path to keep the
+    # Rust 1.100.0 build isolated from that nightly configuration.
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -37,13 +42,16 @@ jobs:
             app-gpui -> app-gpui/target
 
       - name: Format GPUI source
-        run: cargo +1.100.0 fmt --manifest-path app-gpui/Cargo.toml
+        working-directory: ${{ runner.temp }}
+        run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml"
 
       - name: Verify GPUI formatting
-        run: cargo +1.100.0 fmt --manifest-path app-gpui/Cargo.toml -- --check
+        working-directory: ${{ runner.temp }}
+        run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" -- --check
 
       - name: Build native GPUI executable
-        run: cargo +1.100.0 build --release --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-msvc
+        working-directory: ${{ runner.temp }}
+        run: cargo +1.100.0 build --release --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc
 
       - name: Upload GPUI development executable
         uses: actions/upload-artifact@v7

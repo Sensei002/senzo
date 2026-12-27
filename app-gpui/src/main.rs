@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use gpui::{
-    App, Bounds, Context, Div, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
-    size,
+    App, Bounds, Context, Div, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px,
+    rgb, size,
 };
 use gpui_platform::application;
 
@@ -19,8 +19,13 @@ enum Section {
 
 impl Section {
     const ALL: [Self; 7] = [
-        Self::Home, Self::Discover, Self::Library, Self::Addons,
-        Self::Plugins, Self::Downloads, Self::Settings,
+        Self::Home,
+        Self::Discover,
+        Self::Library,
+        Self::Addons,
+        Self::Plugins,
+        Self::Downloads,
+        Self::Settings,
     ];
 
     const fn label(self) -> &'static str {
@@ -66,7 +71,9 @@ struct SenzoApp {
 
 impl Default for SenzoApp {
     fn default() -> Self {
-        Self { section: Section::Home }
+        Self {
+            section: Section::Home,
+        }
     }
 }
 
@@ -297,27 +304,35 @@ impl Render for SenzoApp {
                     .gap_1()
                     .p(px(8.0))
                     .child(div().text_xl().text_color(rgb(0xf3f3ff)).child("SENZO"))
-                    .child(div().text_sm().text_color(rgb(0x8390a7)).child("NATIVE MEDIA CENTER")),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x8390a7))
+                            .child("NATIVE MEDIA CENTER"),
+                    ),
             )
             .child(navigation)
             .child(
-                div()
-                    .flex_1()
-                    .child(
-                        div()
-                            .w_full()
-                            .p(px(14.0))
-                            .rounded_lg()
-                            .bg(rgb(0x141e2d))
-                            .border_1()
-                            .border_color(rgb(0x263650))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(div().text_sm().text_color(rgb(0x9c8df2)).child("RENDERER"))
-                            .child(div().text_color(rgb(0xe7eaf4)).child("GPUI · Windows"))
-                            .child(div().text_sm().text_color(rgb(0x78869d)).child("Migration build")),
-                    ),
+                div().flex_1().child(
+                    div()
+                        .w_full()
+                        .p(px(14.0))
+                        .rounded_lg()
+                        .bg(rgb(0x141e2d))
+                        .border_1()
+                        .border_color(rgb(0x263650))
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(div().text_sm().text_color(rgb(0x9c8df2)).child("RENDERER"))
+                        .child(div().text_color(rgb(0xe7eaf4)).child("GPUI · Windows"))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(0x78869d))
+                                .child("Migration build"),
+                        ),
+                ),
             );
 
         let header = div()
@@ -330,8 +345,18 @@ impl Render for SenzoApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_sm().text_color(rgb(0x8f9bb0)).child("YOUR ENTERTAINMENT SPACE"))
-                    .child(div().text_xl().text_color(rgb(0xf4f5fb)).child(self.section.label())),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x8f9bb0))
+                            .child("YOUR ENTERTAINMENT SPACE"),
+                    )
+                    .child(
+                        div()
+                            .text_xl()
+                            .text_color(rgb(0xf4f5fb))
+                            .child(self.section.label()),
+                    ),
             )
             .child(
                 div()

@@ -23,15 +23,15 @@ The app pins the standalone upstream zed-industries/gpui repository at commit 66
 
 ## Build on Windows
 
-Install Rust 1.100.0 with the MSVC target and rustfmt, plus the Visual Studio C++ Build Tools. The repository root pins an older nightly for the existing desktop workspace, so use the explicit `+1.100.0` override for every GPUI command. This ensures the GPUI package uses the upstream-compatible standard library.
+Install Rust 1.100.0 with the MSVC target and rustfmt, plus the Visual Studio C++ Build Tools. The repository root pins an older nightly for the existing desktop workspace, and its `.cargo/config.toml` contains nightly-only profile rustflags. Cargo loads configuration from the working directory upward, so run the explicit `+1.100.0` commands from a directory outside this repository and pass an absolute `--manifest-path`:
 
-From the repository root:
-
-    cargo +1.100.0 run --release --manifest-path app-gpui/Cargo.toml
+    cargo +1.100.0 run --release --manifest-path <repo>\app-gpui\Cargo.toml
 
 To build the Windows executable:
 
-    cargo +1.100.0 build --release --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-msvc
+    cargo +1.100.0 build --release --manifest-path <repo>\app-gpui\Cargo.toml --target x86_64-pc-windows-msvc
+
+Replace `<repo>` with the checkout path. This ensures the GPUI package uses the upstream-compatible standard library without inheriting the root workspace's nightly-only Cargo configuration.
 
 The executable is named senzo-gpui.exe.
 
