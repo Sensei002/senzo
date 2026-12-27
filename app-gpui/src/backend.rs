@@ -83,6 +83,14 @@ impl BackendHandle {
     }
 }
 
+/// Handle to the SENZO service runtime for adapters that must execute async
+/// I/O inside Tokio (for example the GPUI image HTTP client).
+pub fn runtime_handle() -> Option<tokio::runtime::Handle> {
+    SERVICE_RUNTIME
+        .get()
+        .map(|runtime| runtime.handle().clone())
+}
+
 /// Initializes the SENZO service runtime and core model once for this process.
 pub fn start() -> anyhow::Result<BackendHandle> {
     let runtime = Builder::new_multi_thread()
