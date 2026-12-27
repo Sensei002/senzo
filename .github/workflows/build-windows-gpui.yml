@@ -59,6 +59,8 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/senzo-storage/Cargo.toml" -- --check
 
+      # GPUI intentionally disables senzo-storage's core-env bridge here;
+      # the Slint app retains that bridge and its libtorrent/stream-server stack.
       - name: Build native GPUI executable
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 build --release --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc
