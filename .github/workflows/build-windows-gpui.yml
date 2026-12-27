@@ -28,6 +28,7 @@ jobs:
         with:
           toolchain: 1.100.0
           targets: x86_64-pc-windows-msvc
+          components: rustfmt
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -36,13 +37,13 @@ jobs:
             app-gpui -> app-gpui/target
 
       - name: Format GPUI source
-        run: cargo fmt --manifest-path app-gpui/Cargo.toml
+        run: cargo +1.100.0 fmt --manifest-path app-gpui/Cargo.toml
 
       - name: Verify GPUI formatting
         run: cargo fmt --manifest-path app-gpui/Cargo.toml -- --check
 
       - name: Build native GPUI executable
-        run: cargo build --release --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-msvc
+        run: cargo +1.100.0 build --release --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-msvc
 
       - name: Upload GPUI development executable
         uses: actions/upload-artifact@v7
