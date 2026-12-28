@@ -1317,7 +1317,7 @@ impl SenzoApp {
                         .child(div().h_full().w(relative(progress)).rounded_full().bg(rgb(status_color))))
                     .child(div().w_full().flex().items_center().justify_between()
                         .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(bytes))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{:.0}%", progress * 100.0))))
+                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{:.0}% · {}/s", progress * 100.0, crate::downloads::format_bytes(job.bytes_per_second)))))
                     .child(actions)
             );
         }
