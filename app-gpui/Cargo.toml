@@ -41,6 +41,7 @@ scraper = { version = "0.24", default-features = false }
 sha1 = "0.11"
 sha2 = "0.11"
 thiserror = "2.0.20"
+turso = "0.7.2"
 tracing = "0.1.44"
 
 # Keep this package independent from the existing Slint desktop workspace.

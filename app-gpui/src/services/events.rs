@@ -29,13 +29,15 @@ pub enum SnapshotTopic {
     Addons,
     Plugins,
     DirectSources,
+    Downloads,
+    LocalLibrary,
     Settings,
     Player,
     Services,
 }
 
 impl SnapshotTopic {
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 14;
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -334,6 +336,12 @@ pub fn changed_topics(previous: &AppSnapshot, next: &AppSnapshot) -> Vec<Snapsho
     }
     if previous.direct_sources != next.direct_sources {
         topics.push(SnapshotTopic::DirectSources);
+    }
+    if previous.downloads != next.downloads {
+        topics.push(SnapshotTopic::Downloads);
+    }
+    if previous.local_library != next.local_library {
+        topics.push(SnapshotTopic::LocalLibrary);
     }
     if previous.settings != next.settings {
         topics.push(SnapshotTopic::Settings);

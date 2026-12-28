@@ -86,6 +86,8 @@ pub struct AppSnapshot {
     pub addons: AddonsSnapshot,
     pub plugins: PluginsSnapshot,
     pub direct_sources: DirectSourcesSnapshot,
+    pub downloads: DownloadsSnapshot,
+    pub local_library: LocalLibrarySnapshot,
     pub settings: SettingsSnapshot,
     pub player: PlayerSnapshot,
 }
@@ -395,6 +397,71 @@ pub struct StreamView {
     pub file_idx: Option<u16>,
     pub is_torrent: bool,
     pub not_web_ready: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DownloadJobView {
+    pub id: String,
+    pub title: String,
+    pub filename: String,
+    pub destination: String,
+    pub status: String,
+    pub bytes_downloaded: u64,
+    pub bytes_total: Option<u64>,
+    pub progress: f32,
+    pub can_pause: bool,
+    pub can_resume: bool,
+    pub can_cancel: bool,
+    pub can_delete: bool,
+    pub can_play: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DownloadsSnapshot {
+    pub loading: bool,
+    pub error: Option<String>,
+    pub jobs: Vec<DownloadJobView>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalRootView {
+    pub id: String,
+    pub path: String,
+    pub enabled: bool,
+    pub recursive: bool,
+    pub last_scan_at: Option<i64>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalMediaView {
+    pub id: String,
+    pub root_id: String,
+    pub title: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub media_type: String,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub subtitles: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalScanView {
+    pub root_id: String,
+    pub visited: u64,
+    pub matched: u64,
+    pub complete: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalLibrarySnapshot {
+    pub loading: bool,
+    pub error: Option<String>,
+    pub roots: Vec<LocalRootView>,
+    pub items: Vec<LocalMediaView>,
+    pub scan: LocalScanView,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

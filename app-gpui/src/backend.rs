@@ -9,6 +9,7 @@
 //! the [`EventHub`], and updates a `watch` channel consumed by the GPUI app.
 
 use std::{
+    path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -76,6 +77,8 @@ use tokio::{
 };
 
 use crate::{
+    downloads::{self, DownloadManager, DownloadSource, DownloadSourceKind, DownloadState},
+    local_library::{self, LocalLibraryManager, LocalMediaType, ScanProgress},
     direct_sources::{DirectSourcesService, types::CustomSourceKind},
     plugins::PluginsService,
     logging,
@@ -85,7 +88,8 @@ use crate::{
         model::{AppModel, AppModelField},
         pagination::{PaginationIdentity, PaginationScope, gate},
         snapshot::{
-            AppSettingsView, AppSnapshot, PlayerSnapshot, PlayerTrackView, ProfileView,
+            AppSettingsView, AppSnapshot, DownloadsSnapshot, DownloadJobView, LocalLibrarySnapshot,
+            LocalMediaView, LocalRootView, LocalScanView, PlayerSnapshot, PlayerTrackView, ProfileView,
             SnapshotExtras, SnapshotView, build_snapshot_full,
         },
     },
@@ -214,6 +218,20 @@ pub enum ServiceCommand {
     DirectValidate(String),
     DirectDiscover(String),
     DirectAddDiscovery(String),
+
+    // Persistent downloads and local media
+    DownloadsReload,
+    DownloadPause(String),
+    DownloadResume(String),
+    DownloadCancel(String),
+    DownloadDelete(String),
+    DownloadEnqueue { url: String, title: String, headers: Vec<(String, String)> },
+    DownloadPlay(String),
+    LocalAddRoot(String),
+    LocalScanRoot(String),
+    LocalSetRootEnabled { id: String, enabled: bool },
+    LocalRemoveRoot(String),
+    LocalPlay(String),
 
     // Settings, profiles and search history
     ApplyCoreSettings(ProfileSettings),
@@ -345,6 +363,10 @@ struct ServiceHost {
     extras: Mutex<SnapshotExtras>,
     plugins: Mutex<PluginsService>,
     direct_sources: Mutex<DirectSourcesService>,
+    downloads: DownloadManager,
+    local_library: LocalLibraryManager,
+    download_snapshot: Mutex<DownloadsSnapshot>,
+    local_library_snapshot: Mutex<LocalLibrarySnapshot>,
     snapshot_tx: watch::Sender<AppSnapshot>,
     last_snapshot: Mutex<AppSnapshot>,
     playback: Mutex<Option<PlaybackSession>>,
@@ -422,6 +444,22 @@ impl ServiceHost {
         self.direct_sources.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    fn download_snapshot(&self) -> DownloadsSnapshot {
+        self.download_snapshot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn local_library_snapshot(&self) -> LocalLibrarySnapshot {
+        self.local_library_snapshot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set_download_snapshot(&self, snapshot: DownloadsSnapshot) {
+        *self.download_snapshot.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+    }
+
+    fn set_local_library_snapshot(&self, snapshot: LocalLibrarySnapshot) {
+        *self.local_library_snapshot.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+    }
+
     fn update_extras(&self, update: impl FnOnce(&mut SnapshotExtras)) {
         update(&mut self.extras.lock().unwrap_or_else(PoisonError::into_inner));
     }
@@ -481,6 +519,10 @@ impl ServiceHost {
             return;
         }
         logging::info("services: shutdown requested");
+        let active_profile = self.extras().active_profile_id;
+        if let Err(error) = self.downloads.pause_profile(&active_profile).await {
+            logging::warn(&format!("downloads: could not pause active profile during shutdown: {error}"));
+        }
         self.shutdown.cancel_local();
         // Drop the core runtime handle so no further effects are scheduled.
         drop(
@@ -1562,6 +1604,109 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             }
             host.refresh();
         }
+        ServiceCommand::DownloadsReload => {
+            refresh_download_snapshot(host).await;
+        }
+        ServiceCommand::DownloadPause(id) => {
+            if let Err(error) = host.downloads.pause(&id).await {
+                host.notice(SnapshotTopic::Downloads, format!("Could not pause download: {error}"));
+            }
+            refresh_download_snapshot(host).await;
+        }
+        ServiceCommand::DownloadResume(id) => {
+            if let Err(error) = host.downloads.resume(&id).await {
+                host.notice(SnapshotTopic::Downloads, format!("Could not resume download: {error}"));
+            }
+            refresh_download_snapshot(host).await;
+        }
+        ServiceCommand::DownloadCancel(id) => {
+            if let Err(error) = host.downloads.cancel(&id).await {
+                host.notice(SnapshotTopic::Downloads, format!("Could not cancel download: {error}"));
+            }
+            refresh_download_snapshot(host).await;
+        }
+        ServiceCommand::DownloadDelete(id) => {
+            if let Err(error) = host.downloads.delete(&id).await {
+                host.notice(SnapshotTopic::Downloads, format!("Could not delete download: {error}"));
+            }
+            refresh_download_snapshot(host).await;
+        }
+        ServiceCommand::DownloadEnqueue { url, title, headers } => {
+            let filename = url::Url::parse(&url).ok()
+                .and_then(|parsed| parsed.path_segments().and_then(|mut segments| segments.rfind(|segment| !segment.is_empty()).map(str::to_owned)))
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| format!("{}.mp4", title.chars().take(80).collect::<String>()));
+            let profile_id = host.extras().active_profile_id;
+            let source = DownloadSource { url, headers, kind: DownloadSourceKind::DirectHttp };
+            match host.downloads.enqueue(
+                &profile_id,
+                &title,
+                &filename,
+                senzo_storage::paths::get().downloads(),
+                source,
+            ).await {
+                Ok(job) => host.notice(SnapshotTopic::Downloads, format!("Queued {} for download.", job.title)),
+                Err(error) => host.notice(SnapshotTopic::Downloads, format!("Could not queue download: {error}")),
+            }
+            refresh_download_snapshot(host).await;
+        }
+        ServiceCommand::DownloadPlay(id) => {
+            match downloads::job(&id).await {
+                Ok(job) if job.state == DownloadState::Completed && job.destination.is_file() => {
+                    play_local_path(host, &core, job.destination, job.title).await;
+                }
+                Ok(_) => host.notice(SnapshotTopic::Downloads, "This download is not complete yet."),
+                Err(error) => host.notice(SnapshotTopic::Downloads, format!("Could not open downloaded file: {error}")),
+            }
+        }
+        ServiceCommand::LocalAddRoot(path) => {
+            let manager = host.local_library.clone();
+            let path = PathBuf::from(path);
+            match manager.add_root(&path).await {
+                Ok(root) => {
+                    host.notice(SnapshotTopic::LocalLibrary, format!("Added media folder {}. Scanning…", root.path.display()));
+                    if let Err(error) = manager.scan(root).await {
+                        host.notice(SnapshotTopic::LocalLibrary, format!("Folder scan failed: {error}"));
+                    } else {
+                        host.notice(SnapshotTopic::LocalLibrary, "Local media scan completed.");
+                    }
+                    refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+                }
+                Err(error) => host.notice(SnapshotTopic::LocalLibrary, format!("Could not add media folder: {error}")),
+            }
+        }
+        ServiceCommand::LocalScanRoot(id) => {
+            let manager = host.local_library.clone();
+            if let Err(error) = manager.scan_by_id(&id).await {
+                host.notice(SnapshotTopic::LocalLibrary, format!("Folder scan failed: {error}"));
+            } else {
+                host.notice(SnapshotTopic::LocalLibrary, "Folder scan completed.");
+            }
+            refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+        }
+        ServiceCommand::LocalSetRootEnabled { id, enabled } => {
+            let manager = host.local_library.clone();
+            if let Err(error) = manager.set_root_enabled(&id, enabled).await {
+                host.notice(SnapshotTopic::LocalLibrary, format!("Could not update folder: {error}"));
+            }
+            refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+        }
+        ServiceCommand::LocalRemoveRoot(id) => {
+            let manager = host.local_library.clone();
+            if let Err(error) = manager.remove_root(&id).await {
+                host.notice(SnapshotTopic::LocalLibrary, format!("Could not remove folder: {error}"));
+            } else {
+                host.notice(SnapshotTopic::LocalLibrary, "Media folder removed.");
+            }
+            refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+        }
+        ServiceCommand::LocalPlay(id) => {
+            match local_library::item_by_id(&id).await {
+                Ok(Some(item)) => play_local_path(host, &core, item.path, item.title).await,
+                Ok(None) => host.notice(SnapshotTopic::LocalLibrary, "This local media item is no longer indexed."),
+                Err(error) => host.notice(SnapshotTopic::LocalLibrary, format!("Could not open local media: {error}")),
+            }
+        }
         ServiceCommand::ApplyCoreSettings(settings) => {
             dispatch(
                 &core,
@@ -2016,6 +2161,59 @@ fn handle_playback_event(
     }
 }
 
+async fn play_local_path(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    path: PathBuf,
+    title: String,
+) {
+    if !path.is_file() {
+        host.notice(SnapshotTopic::LocalLibrary, "The media file no longer exists on disk.");
+        return;
+    }
+    let pending = PendingPlayback {
+        url: path.to_string_lossy().into_owned(),
+        start_at: None,
+        title,
+        subtitle: "Local media".to_owned(),
+    };
+    publish_player_snapshot(host, PlayerSnapshot {
+        active: true,
+        loading: true,
+        title: pending.title.clone(),
+        subtitle: pending.subtitle.clone(),
+        volume: 1.0,
+        speed: 1.0,
+        ..Default::default()
+    });
+    if let Some(session) = host.playback.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
+        };
+        let _ = session.controller.send(PlaybackCommand::Load {
+            url: pending.url.clone(),
+            start_at: None,
+        });
+        return;
+    }
+    let hwnd = *host.player_hwnd.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(hwnd) = hwnd {
+        if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
+            host.notice(SnapshotTopic::Player, format!("Could not play local media: {error:#}"));
+            publish_player_snapshot(host, PlayerSnapshot {
+                active: true,
+                title: pending.title,
+                subtitle: pending.subtitle,
+                error: Some(format!("{error:#}")),
+                ..Default::default()
+            });
+        }
+    } else {
+        *host.pending_playback.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+    }
+}
+
 async fn play_stream(
     host: &Arc<ServiceHost>,
     core: &CoreRuntime<DesktopEnv, AppModel>,
@@ -2414,6 +2612,123 @@ pub fn start() -> anyhow::Result<BackendHandle> {
     service_runtime.block_on(initialize_services())
 }
 
+fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
+    let status = match job.state {
+        DownloadState::Queued => "Queued",
+        DownloadState::Resolving => "Resolving",
+        DownloadState::Downloading => "Downloading",
+        DownloadState::Paused => "Paused",
+        DownloadState::Completed => "Completed",
+        DownloadState::Failed => "Failed",
+        DownloadState::Cancelled => "Cancelled",
+    };
+    let progress = job.bytes_total
+        .filter(|total| *total > 0)
+        .map(|total| (job.bytes_downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32)
+        .unwrap_or(0.0);
+    let active = matches!(job.state, DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading);
+    let retryable = matches!(job.state, DownloadState::Paused | DownloadState::Failed | DownloadState::Cancelled);
+    DownloadJobView {
+        id: job.id,
+        title: job.title,
+        filename: job.filename,
+        destination: job.destination.to_string_lossy().into_owned(),
+        status: if let Some(error) = job.error_code { format!("{status} · {error}") } else { status.to_owned() },
+        bytes_downloaded: job.bytes_downloaded,
+        bytes_total: job.bytes_total,
+        progress,
+        can_pause: active,
+        can_resume: retryable,
+        can_cancel: active || job.state == DownloadState::Paused,
+        can_delete: true,
+        can_play: job.state == DownloadState::Completed,
+    }
+}
+
+async fn load_download_snapshot(profile_id: &str) -> DownloadsSnapshot {
+    match downloads::list_jobs(profile_id).await {
+        Ok(jobs) => DownloadsSnapshot {
+            loading: false,
+            error: None,
+            jobs: jobs.into_iter().map(download_job_view).collect(),
+        },
+        Err(error) => DownloadsSnapshot {
+            loading: false,
+            error: Some(format!("Could not load downloads: {error}")),
+            jobs: Vec::new(),
+        },
+    }
+}
+
+async fn load_local_library_snapshot(scan: ScanProgress) -> LocalLibrarySnapshot {
+    let roots = match local_library::list_roots().await {
+        Ok(roots) => roots.into_iter().map(|root| LocalRootView {
+            id: root.id,
+            path: root.path.to_string_lossy().into_owned(),
+            enabled: root.enabled,
+            recursive: root.recursive,
+            last_scan_at: root.last_scan_at,
+            last_error: root.last_error,
+        }).collect(),
+        Err(error) => return LocalLibrarySnapshot {
+            error: Some(format!("Could not load media folders: {error}")),
+            ..Default::default()
+        },
+    };
+    let items = match local_library::list_items().await {
+        Ok(items) => items.into_iter().map(|item| LocalMediaView {
+            id: item.id,
+            root_id: item.root_id,
+            title: item.title,
+            path: item.path.to_string_lossy().into_owned(),
+            size_bytes: item.size_bytes,
+            media_type: match item.media_type {
+                LocalMediaType::Movie => "Movie",
+                LocalMediaType::Episode => "Episode",
+                LocalMediaType::Unknown => "Media",
+            }.to_owned(),
+            season: item.season,
+            episode: item.episode,
+            subtitles: item.subtitles.into_iter().map(|path| path.to_string_lossy().into_owned()).collect(),
+        }).collect(),
+        Err(error) => return LocalLibrarySnapshot {
+            error: Some(format!("Could not load local media: {error}")),
+            roots,
+            ..Default::default()
+        },
+    };
+    LocalLibrarySnapshot {
+        loading: !scan.complete && !scan.root_id.is_empty(),
+        error: scan.error.clone(),
+        roots,
+        items,
+        scan: LocalScanView {
+            root_id: scan.root_id,
+            visited: scan.visited,
+            matched: scan.matched,
+            complete: scan.complete,
+            error: scan.error,
+        },
+    }
+}
+
+async fn refresh_download_snapshot(host: &Arc<ServiceHost>) {
+    if host.is_closed() { return; }
+    let profile_id = host.extras().active_profile_id;
+    let snapshot = load_download_snapshot(&profile_id).await;
+    if host.is_closed() { return; }
+    host.set_download_snapshot(snapshot);
+    host.refresh();
+}
+
+async fn refresh_local_library_snapshot(host: &Arc<ServiceHost>, scan: ScanProgress) {
+    if host.is_closed() { return; }
+    let snapshot = load_local_library_snapshot(scan).await;
+    if host.is_closed() { return; }
+    host.set_local_library_snapshot(snapshot);
+    host.refresh();
+}
+
 fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost) -> AppSnapshot {
     let extras = host.extras();
     let mut snapshot = if let Ok(model) = core.model() {
@@ -2443,6 +2758,8 @@ fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost
     };
     snapshot.plugins = host.plugins().snapshot();
     snapshot.direct_sources = host.direct_sources().snapshot();
+    snapshot.downloads = host.download_snapshot();
+    snapshot.local_library = host.local_library_snapshot();
     snapshot
 }
 
@@ -2489,7 +2806,9 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
 
     let credential_store: Arc<dyn credential_store::CredentialStore> =
         Arc::new(credential_store::PlatformCredentialStore::default());
-    core_env::install_credential_store(credential_store);
+    core_env::install_credential_store(credential_store.clone());
+    let downloads = DownloadManager::new(credential_store, 3);
+    let local_library = LocalLibraryManager::default();
 
     let (profile_id, profile_name, profile_count) = load_active_profile().await?;
     core_env::set_active_profile_scope(profile_id.clone());
@@ -2522,6 +2841,17 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     };
     initial_snapshot.plugins = plugins.snapshot();
     initial_snapshot.direct_sources = direct_sources.snapshot();
+    let download_snapshot = load_download_snapshot(&profile_id).await;
+    let scan_progress = local_library.subscribe().borrow().clone();
+    let local_snapshot = load_local_library_snapshot(scan_progress).await;
+    initial_snapshot.downloads = download_snapshot.clone();
+    initial_snapshot.local_library = local_snapshot.clone();
+    if let Err(error) = downloads.resume_profile(&profile_id).await {
+        logging::warn(&format!("downloads: could not restore queued transfers: {error}"));
+    }
+    if let Err(error) = local_library.watch_enabled_roots().await {
+        logging::warn(&format!("local library: could not restore folder watchers: {error}"));
+    }
     let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot.clone());
 
     let host = Arc::new(ServiceHost {
@@ -2540,6 +2870,10 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         extras: Mutex::new(extras),
         plugins: Mutex::new(plugins.clone()),
         direct_sources: Mutex::new(direct_sources.clone()),
+        downloads: downloads.clone(),
+        local_library: local_library.clone(),
+        download_snapshot: Mutex::new(download_snapshot),
+        local_library_snapshot: Mutex::new(local_snapshot),
         snapshot_tx,
         last_snapshot: Mutex::new(initial_snapshot),
         playback: Mutex::new(None),
@@ -2553,6 +2887,21 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         .snapshot_task
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(task);
+
+    let mut download_progress = downloads.subscribe();
+    let download_host = Arc::clone(&host);
+    tokio::spawn(async move {
+        while download_progress.changed().await.is_ok() {
+            refresh_download_snapshot(&download_host).await;
+        }
+    });
+    let mut scan_progress = local_library.subscribe();
+    let local_host = Arc::clone(&host);
+    tokio::spawn(async move {
+        while scan_progress.changed().await.is_ok() {
+            refresh_local_library_snapshot(&local_host, scan_progress.borrow().clone()).await;
+        }
+    });
 
     let (addon_count, library_count) = core
         .model()
@@ -2685,6 +3034,10 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     }
     core_env::set_active_profile_scope(profile.id.clone());
 
+    let previous_profile = host.extras().active_profile_id;
+    if let Err(error) = host.downloads.pause_profile(&previous_profile).await {
+        logging::warn(&format!("downloads: could not pause previous profile: {error}"));
+    }
     let (core, events) = build_runtime_for_profile().await?;
     let plugins = PluginsService::load(profile.id.clone()).await
         .context("could not load the selected profile's plugin configuration")?;
@@ -2704,6 +3057,11 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     *host.core.lock().unwrap_or_else(PoisonError::into_inner) = Some(core.clone());
     *host.plugins.lock().unwrap_or_else(PoisonError::into_inner) = plugins.clone();
     *host.direct_sources.lock().unwrap_or_else(PoisonError::into_inner) = direct_sources.clone();
+    if let Err(error) = host.downloads.resume_profile(&profile.id).await {
+        logging::warn(&format!("downloads: could not resume selected profile: {error}"));
+    }
+    refresh_download_snapshot(host).await;
+    refresh_local_library_snapshot(host, host.local_library.subscribe().borrow().clone()).await;
     *host
         .profile_name
         .lock()

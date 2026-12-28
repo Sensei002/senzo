@@ -307,6 +307,9 @@ pub struct SenzoApp {
     pub(crate) direct_discover_input: String,
     pub(crate) direct_discover_focused: bool,
     pub(crate) direct_discover_focus: FocusHandle,
+    pub(crate) local_root_input: String,
+    pub(crate) local_root_focused: bool,
+    pub(crate) local_root_focus: FocusHandle,
     pub(crate) direct_source_kind: crate::direct_sources::types::CustomSourceKind,
     // Settings
     pub(crate) settings_section: SettingsSection,
@@ -387,6 +390,9 @@ impl SenzoApp {
             direct_discover_input: String::new(),
             direct_discover_focused: false,
             direct_discover_focus: cx.focus_handle(),
+            local_root_input: String::new(),
+            local_root_focused: false,
+            local_root_focus: cx.focus_handle(),
             direct_source_kind: crate::direct_sources::types::CustomSourceKind::M3u,
             settings_section: SettingsSection::General,
             profile_name_input: String::new(),
@@ -565,6 +571,7 @@ impl SenzoApp {
         self.direct_source_name_focused = false;
         self.direct_source_url_focused = false;
         self.direct_discover_focused = false;
+        self.local_root_focused = false;
     }
 
     pub(crate) fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
