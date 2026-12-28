@@ -260,6 +260,7 @@ pub fn tab_pill(
 }
 
 /// Styled text input shell. Callers attach focus/key handling.
+/// Styled text input shell. Callers attach focus/key handling.
 pub fn text_input_shell(
     id: impl Into<SharedString>,
     value: &str,
@@ -267,6 +268,25 @@ pub fn text_input_shell(
     focused: bool,
     focus: &FocusHandle,
 ) -> Stateful<Div> {
+    text_input_shell_with_state(id, value, placeholder, focused, false, focus)
+}
+
+/// Text input shell with a semantic invalid state for form validation.
+pub fn text_input_shell_with_state(
+    id: impl Into<SharedString>,
+    value: &str,
+    placeholder: &str,
+    focused: bool,
+    invalid: bool,
+    focus: &FocusHandle,
+) -> Stateful<Div> {
+    let border = if invalid {
+        theme::DANGER
+    } else if focused {
+        theme::ACCENT
+    } else {
+        theme::CARD_BORDER
+    };
     div()
         .id(id.into())
         .track_focus(focus)
@@ -282,11 +302,7 @@ pub fn text_input_shell(
         .rounded(px(theme::RADIUS_CONTROL))
         .bg(rgb(theme::SURFACE_RAISED))
         .border_1()
-        .border_color(rgb(if focused {
-            theme::ACCENT
-        } else {
-            theme::CARD_BORDER
-        }))
+        .border_color(rgb(border))
         .cursor_text()
         .text_size(px(13.0))
         .text_color(rgb(if value.is_empty() {
