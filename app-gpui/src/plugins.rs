@@ -8,7 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use credential_store::{CredentialError, CredentialRef, CredentialStore, SecretKind, SecretValue};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::{
@@ -82,6 +84,8 @@ pub struct PluginProvider {
     pub manifest_enabled: bool,
     pub has_settings: bool,
     pub settings: String,
+    #[serde(default)]
+    pub settings_ref: Option<String>,
     pub logo: String,
     pub languages: Vec<String>,
     pub formats: Vec<String>,
@@ -102,6 +106,7 @@ impl Default for PluginProvider {
             manifest_enabled: true,
             has_settings: false,
             settings: "{}".to_owned(),
+            settings_ref: None,
             logo: String::new(),
             languages: Vec::new(),
             formats: Vec::new(),
@@ -188,6 +193,7 @@ pub struct PluginsSnapshot {
 #[derive(Clone)]
 pub struct PluginsService {
     profile_id: Arc<String>,
+    credentials: Arc<dyn CredentialStore>,
     http: SafeHttp,
     config: Arc<Mutex<PluginsConfig>>,
     status: Arc<Mutex<HashMap<String, ProviderStatus>>>,
@@ -198,7 +204,10 @@ pub struct PluginsService {
 }
 
 impl PluginsService {
-    pub async fn load(profile_id: impl Into<String>) -> anyhow::Result<Self> {
+    pub async fn load(
+        profile_id: impl Into<String>,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> anyhow::Result<Self> {
         let profile_id = profile_id.into();
         let key = format!("{SETTING_PREFIX}{profile_id}");
         let raw = senzo_storage::db::get_setting(&key).await?;
@@ -206,8 +215,46 @@ impl PluginsService {
             .and_then(|value| serde_json::from_str::<PluginsConfig>(value).ok())
             .unwrap_or_default();
         repair_config(&mut config);
-        Ok(Self {
+        let mut migrated = false;
+        for provider in &mut config.providers {
+            let legacy_settings = valid_settings(&provider.settings);
+            let reference = match provider.settings_ref.as_deref() {
+                Some(value) => Some(CredentialRef::new(value)?),
+                None if legacy_settings != "{}" => {
+                    let reference = provider_settings_ref(&profile_id, &provider.key)?;
+                    credentials.put(
+                        &reference,
+                        SecretKind::ProviderApiKey,
+                        SecretValue::new(legacy_settings.as_bytes().to_vec()),
+                    ).await?;
+                    provider.settings_ref = Some(reference.expose_id().to_owned());
+                    migrated = true;
+                    None
+                }
+                None => None,
+            };
+            if let Some(reference) = reference {
+                match credentials.get(&reference).await {
+                    Ok(secret) => {
+                        let restored = std::str::from_utf8(secret.expose()).unwrap_or("{}");
+                        provider.settings = valid_settings(restored);
+                    }
+                    Err(CredentialError::Missing) if legacy_settings != "{}" => {
+                        credentials.put(
+                            &reference,
+                            SecretKind::ProviderApiKey,
+                            SecretValue::new(legacy_settings.as_bytes().to_vec()),
+                        ).await?;
+                        provider.settings = legacy_settings;
+                        migrated = true;
+                    }
+                    Err(error) => return Err(anyhow::anyhow!("could not unlock provider settings: {error}")),
+                }
+            }
+        }
+        let service = Self {
             profile_id: Arc::new(profile_id),
+            credentials,
             http: SafeHttp::new(),
             config: Arc::new(Mutex::new(config)),
             status: Arc::new(Mutex::new(HashMap::new())),
@@ -215,7 +262,11 @@ impl PluginsService {
             results: Arc::new(Mutex::new(HashMap::new())),
             message: Arc::new(Mutex::new(("Plugins ready".to_owned(), None))),
             busy: Arc::new(Mutex::new(HashSet::new())),
-        })
+        };
+        if migrated {
+            service.persist().await?;
+        }
+        Ok(service)
     }
 
     pub fn snapshot(&self) -> PluginsSnapshot {
@@ -262,7 +313,14 @@ impl PluginsService {
         if active { busy.insert(key.to_owned()); } else { busy.remove(key); }
     }
     async fn persist(&self) -> anyhow::Result<()> {
-        let value = serde_json::to_string(&self.config())?;
+        // Provider settings can contain API keys and account tokens. The
+        // actual JSON lives in the OS credential vault; only stable references
+        // and non-secret provider metadata are written to the SENZO database.
+        let mut persisted = self.config();
+        for provider in &mut persisted.providers {
+            provider.settings = "{}".to_owned();
+        }
+        let value = serde_json::to_string(&persisted)?;
         let key = format!("{SETTING_PREFIX}{}", self.profile_id);
         senzo_storage::db::set_setting(&key, &value).await?;
         Ok(())
@@ -316,10 +374,24 @@ impl PluginsService {
     pub async fn update_provider_settings(&self, key: &str, json: &str) -> anyhow::Result<()> {
         let value: serde_json::Value = serde_json::from_str(json)?;
         if !value.is_object() { anyhow::bail!("Provider settings must be a JSON object."); }
+        let settings = serde_json::to_string(&value)?;
+        let existing_ref = self.config().providers.iter().find(|provider| provider.key == key)
+            .map(|provider| provider.settings_ref.clone())
+            .ok_or_else(|| anyhow::anyhow!("Provider is no longer installed."))?;
+        let reference = match existing_ref {
+            Some(reference) => CredentialRef::new(reference)?,
+            None => provider_settings_ref(&self.profile_id, key)?,
+        };
+        self.credentials.put(
+            &reference,
+            SecretKind::ProviderApiKey,
+            SecretValue::new(settings.as_bytes().to_vec()),
+        ).await?;
         let mut config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
         let provider = config.providers.iter_mut().find(|provider| provider.key == key)
-            .ok_or_else(|| anyhow::anyhow!("Provider is no longer installed."))?;
-        provider.settings = serde_json::to_string(&value)?;
+            .ok_or_else(|| anyhow::anyhow!("Provider was removed while its settings were being saved."))?;
+        provider.settings = settings;
+        provider.settings_ref = Some(reference.expose_id().to_owned());
         drop(config);
         self.invalidate_results();
         self.persist().await
@@ -531,6 +603,11 @@ fn display_url(url: &str) -> String {
 fn now_seconds() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_secs()).unwrap_or_default()
 }
+fn provider_settings_ref(profile_id: &str, provider_key: &str) -> anyhow::Result<CredentialRef> {
+    let digest = Sha256::digest(format!("{profile_id}:{provider_key}").as_bytes());
+    CredentialRef::new(format!("plugin-settings/{}", hex::encode(digest)))
+}
+
 fn valid_settings(value: &str) -> String {
     serde_json::from_str::<serde_json::Value>(value).ok().filter(|v| v.is_object())
         .and_then(|v| serde_json::to_string(&v).ok()).unwrap_or_else(|| "{}".to_owned())
@@ -573,6 +650,7 @@ fn merge_repository(config: &mut PluginsConfig, url: &str, content: RepositoryCo
             supported_types: scraper.types, enabled: previous.map(|p| p.enabled).unwrap_or(scraper.enabled),
             manifest_enabled: scraper.enabled, has_settings: scraper.has_settings,
             settings: previous.map(|p| p.settings.clone()).unwrap_or_else(|| "{}".to_owned()),
+            settings_ref: previous.and_then(|p| p.settings_ref.clone()),
             logo: scraper.logo, languages: scraper.languages, formats: scraper.formats,
         });
     }
