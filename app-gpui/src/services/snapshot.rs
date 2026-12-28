@@ -400,6 +400,7 @@ pub struct StreamView {
     pub info_hash: Option<String>,
     pub file_idx: Option<u16>,
     pub is_torrent: bool,
+    pub is_youtube: bool,
     pub not_web_ready: bool,
 }
 
