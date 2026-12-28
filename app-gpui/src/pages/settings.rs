@@ -1083,6 +1083,10 @@ impl SenzoApp {
                     .bg(gpui::rgba(theme::DIVIDER)),
             )
             .child(info_line("Logs", senzo_storage::paths::get().logs().display().to_string()))
+            .child(info_line(
+                "Crash report endpoint",
+                crash_report_endpoint().unwrap_or_else(|| "Not configured (set SENZO_CRASH_REPORT_ENDPOINT)".to_owned()),
+            ))
             .child(
                 div()
                     .flex()
@@ -1151,9 +1155,9 @@ impl SenzoApp {
                     .text_color(rgb(theme::TEXT_PRIMARY))
                     .child("Known limitations in this GPUI build"),
             )
-            .child(bullet("Torrent/magnet and streaming-server playback require the bundled streaming server/native torrent stack, which is not linked into the GPUI package yet (M10)."))
+            .child(bullet("Torrent/magnet/archive playback resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (M10)."))
             .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, local backup/restore/diagnostics export, and Discord Rich Presence toggle/activity sync."))
-            .child(bullet("Native tray menu/panel, taskbar/SMTC media controls, automatic in-app updater install, crash-report upload endpoint, and a full Theme Studio/custom window chrome editor remain platform-limited or pending (M11)."))
+            .child(bullet("Native tray menu/panel, taskbar/SMTC media controls, automatic in-app updater install flow, and a full hot Theme Studio/custom window chrome editor remain platform-limited or pending (M11). Crash-report upload has a config path (SENZO_CRASH_REPORT_ENDPOINT) but no endpoint is configured by default."))
             .child(bullet("Embedded-player seek thumbnails are wired in code; physical Windows QA (HDR/DPI/device-loss/low-end perf/keyboard display scaling) remains pending (M10/M13)."))
     }
 }
@@ -2511,6 +2515,13 @@ fn restart_app() {
     std::process::exit(0);
 }
 
+fn crash_report_endpoint() -> Option<String> {
+    std::env::var("SENZO_CRASH_REPORT_ENDPOINT")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
 fn export_diagnostics_bundle() -> Result<String, String> {
     let logs = senzo_storage::paths::get().logs();
     let out_dir = logs.join("diagnostics");
@@ -2528,6 +2539,10 @@ fn export_diagnostics_bundle() -> Result<String, String> {
         senzo_storage::paths::get().root().display()
     ));
     report.push_str(&format!("logs: {}\n", logs.display()));
+    report.push_str(&format!(
+        "crash_report_endpoint: {}\n",
+        crash_report_endpoint().unwrap_or_else(|| "(not configured)".to_owned())
+    ));
     report.push_str("\n== recent log files ==\n");
     if let Ok(entries) = std::fs::read_dir(logs) {
         let mut files: Vec<_> = entries

@@ -731,12 +731,15 @@ impl SenzoApp {
                 self.push_notice("SENZO is already running.".to_owned());
             }
             AppCommand::Open(value) => {
-                if value.starts_with("magnet:") || value.to_ascii_lowercase().ends_with(".torrent")
+                if value.to_ascii_lowercase().starts_with("magnet:")
+                    || value.to_ascii_lowercase().ends_with(".torrent")
                 {
                     self.push_notice(
-                        "Torrent and magnet deep links are not wired in the GPUI build yet; use a direct stream source.".to_owned(),
+                        "Magnet and torrent links need the native streaming server stack, which is not bundled in this GPUI build yet. Use a direct HTTP stream, or open the link in the Slint SENZO client.".to_owned(),
                     );
-                    logging::warn(&format!("deep link not supported in GPUI build: {value}"));
+                    logging::warn(&format!(
+                        "magnet/torrent deep link not supported in GPUI build: {value}"
+                    ));
                     return;
                 }
                 match parse_stremio_deep_link(&value) {
@@ -1000,6 +1003,15 @@ impl SenzoApp {
     pub(crate) fn submit_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.search_input.trim().to_owned();
         if query.is_empty() {
+            return;
+        }
+        if query.starts_with("magnet:")
+            || query.to_ascii_lowercase().ends_with(".torrent")
+            || query.to_ascii_lowercase().starts_with("stremio:")
+        {
+            self.search_focused = false;
+            window.focus(&self.root_focus, cx);
+            self.handle_app_command(AppCommand::Open(query), cx);
             return;
         }
         self.send(ServiceCommand::SubmitSearch(query.clone()));

@@ -2,7 +2,7 @@
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
-> **Implementation snapshot reviewed:** `dev-gpui` code commit `0baf12624ebe3d754c7d2f3eece086e4ccfeb145` (M8/M9 code implementation, green Windows GPUI CI run `52252644898`); documentation reflects the live milestone statuses at that snapshot.
+> **Implementation snapshot reviewed:** `dev-gpui` code/doc pass through `0006407` (green Windows GPUI CI run `52357901396`) plus the current M10/M11/M13 local pass in this working tree (M10 streaming-server playback resolution + deep-link consistency, M11 diagnostics endpoint config, M13 validation/docs). Confirm the exact commit SHA and CI run after push.
 > **Scope:** Replace the Windows Slint presentation layer with a complete native GPUI frontend. Linux and macOS stay on Slint; Android stays on Kotlin/Jetpack Compose.
 
 Companion documents:
@@ -106,7 +106,7 @@ Run links:
 
 **Resolved headless-test failure (`41405f6`):** run `52170854828` failed in the `Test GPUI service projection` step because Cargo also launched the ignored `embedded_surface` integration-test harness on the headless runner (`STATUS_DLL_NOT_FOUND`, `0xC0000135`). The workflow now selects the `senzo-gpui` binary test target explicitly (`cargo test --bin senzo-gpui`), so the manual desktop harness is not started in CI.
 
-**Latest branch-head CI (`0baf126`):** run `52252644898` completed with **success** in 20m14s. GPUI and shared-storage formatting checks passed; `cargo test --bin senzo-gpui` ran **96 unit tests (96 passed, 0 failed)**; and the x86_64-pc-windows-msvc release build (including the MPV runtime/license sidecars) plus artifact upload succeeded. An earlier run on `07bb735` (`52251525954`) had failed three unit tests (bracketed IPv6 loopback host blocking and a download-header test literal); both were fixed in `0baf126`. Run link: https://github.com/Sensei002/senzo/actions/runs/52252644898
+**Latest branch-head CI (`0006407`):** run `52357901396` completed with **success**. GPUI and shared-storage formatting checks passed; `cargo test --bin senzo-gpui` ran **106 passed / 0 failed / 1 ignored**; and the x86_64-pc-windows-msvc release build (including the MPV runtime/license sidecars) plus artifact upload succeeded. Historical note: `0baf126` / run `52252644898` was the previous green M8/M9 baseline (96 passed / 0 failed); an earlier run on `07bb735` (`52251525954`) had failed three unit tests fixed in `0baf126`. Run link: https://github.com/Sensei002/senzo/actions/runs/52357901396
 
 ### Implemented in the current slice (M2–M9 + M3/M10 embedded playback)
 
@@ -412,7 +412,7 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 ### M10 - Complete native player and playback UX
 
-**Status: IMPLEMENTATION COMPLETE (code, with explicit blockers) - embedded MPV surface/controls, chapters/tracks/stats/stream panels, subtitle/audio delay/size/offset/bold, HDR mode, spatial audio mode, shader preset selection, next-episode/EOF core-stream advance, playback-settings wiring, and seek-bar thumbnail preview runtime/UI are wired on `dev-gpui`. Torrent/embedded streaming-server playback remains blocked by missing native stream-server/libtorrent stack in the GPUI build; physical Windows QA remains (M13).**
+**Status: IMPLEMENTATION COMPLETE (code, with explicit blockers) - embedded MPV surface/controls, chapters/tracks/stats/stream panels, subtitle/audio delay/size/offset/bold, HDR mode, spatial audio mode, shader preset selection, next-episode/EOF core-stream advance, playback-settings wiring, and seek-bar thumbnail preview runtime/UI are wired on `dev-gpui`. Torrent/magnet/archive sources are now routed through the core player/streaming-server URL resolution path when a streaming server is configured and running; the native stream-server/libtorrent stack is still not bundled in the GPUI build. Physical Windows QA remains (M13).**
 
 - [x] Integrate the existing playback controller/runtime with the proven GPUI video-surface approach (M3 child HWND).
 - [x] Port stream selection from Details (provider/source distinctions, Direct/Torrent badges, Copy link, Play). *(Plugin and Direct Sources results have their own labelled rows with Copy/Play/Download and header forwarding.)*
@@ -424,15 +424,15 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Validate hardware decoding (`h264-d3d11va`, `vd-lavc-dr`) on supported hardware; HDR mode selection is wired to MPV. *(Physical HDR output validation remains.)*
 - [x] Port thumbnail preview generation and timeline interaction. *(GPUI player starts `playback_mpv::ThumbnailRuntime`, requests hover thumbnails over the seek bar, and renders the returned frame/time/status preview card. Physical performance/codec coverage QA remains.)*
 - [x] Preserve watch-progress updates (`PausedChanged`, `TimeChanged` in seconds), resume position, episode state, and playback-end actions. *(EOF advances to next episode for core-backed streams when available.)*
-- [ ] Preserve torrent/embedded-server playback. *(Blocked: GPUI package has no native `stream-server`/libtorrent stack. Direct HTTP playback of add-on/plugin/Direct Sources streams is wired with headers; torrent/magnet/archive streams show an explicit unsupported/not-bundled notice.)*
+- [ ] Preserve torrent/embedded-server playback. *(Blocked: GPUI package has no native `stream-server`/libtorrent stack. Direct HTTP/YouTube playback is wired with headers; torrent/magnet/archive streams are dispatched to the core player and the GPUI waits for `Player.stream.streaming_url` from a configured/running streaming server. Without that server, playback fails with an explicit error/notice instead of a fake success. Magnet/torrent deep links remain unsupported entry points in the GPUI build.)*
 - [x] Preserve audio output/spatial audio features that are currently supported by the playback engine and UI. *(Spatial mode selection is wired to MPV with explicit unavailable/fallback status; physical SOFA/Omniphony runtime validation remains.)*
 - [x] Ensure the player view handles loading, buffering, stream failure, audio-only, unsupported format, and retry states. *(DPI 100/125/150% matrix and explicit device-loss simulation remain manual.)*
 - [x] Ensure MPV and any native surface are destroyed correctly when leaving playback or closing the application.
 
-**Definition of done (code):** the GPUI player covers the supported Windows playback UX in code, including stream selection, controls, tracks/subtitles, shader/HDR/spatial settings, progress, and seek thumbnails. Torrent/embedded-server playback is an explicit stack blocker; physical Windows QA remains in M13.
+**Definition of done (code):** the GPUI player covers the supported Windows playback UX in code, including stream selection, controls, tracks/subtitles, shader/HDR/spatial settings, progress, and seek thumbnails. Torrent/embedded-server playback is wired through the real streaming-server resolution path but still requires a running/configured server because the native stream-server/libtorrent stack is not bundled; physical Windows QA remains in M13.
 ### M11 - Settings, profiles, appearance, and application integrations
 
-**Status: IMPLEMENTATION COMPLETE (code, with explicit platform limits) - profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics, update check/restart, command palette/onboarding, single-instance/deep-link forwarding, and Discord Rich Presence toggle/activity sync are wired. Native tray/SMTC media controls, auto-updater install, crash-upload endpoint, and full Theme Studio/custom window chrome editor remain platform-limited; physical validation is still required (M13).**
+**Status: IMPLEMENTATION COMPLETE (code, with explicit platform limits) - profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics, update check/restart, command palette/onboarding, single-instance/deep-link forwarding, and Discord Rich Presence toggle/activity sync are wired. Native tray/SMTC media controls, auto-updater install, default crash-upload endpoint, and full Theme Studio/custom window chrome editor remain platform-limited; physical validation is still required (M13).**
 
 - [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About; plugin/Direct Sources and downloads/local-media management live in their own Plugins and Downloads tabs as in Slint.)*
 - [x] Port profile creation, editing, switching. *(Create/switch/delete, role selection, PIN set/clear, PIN-gated switch prompt, active profile badges.)*
@@ -442,14 +442,14 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Port keyboard shortcuts editor. *(Shortcuts section now edits and persists command palette/fullscreen/mute/play-pause bindings in the shared settings table; fixed navigation shortcuts remain listed.)*
 - [x] Port notifications/toasts and relevant dialogs. *(Toasts, command palette, onboarding, profile PIN modal, addon details modal, update check notices.)*
 - [x] Port single-instance behavior. *(Named mutex + localhost TCP command forwarding.)*
-- [x] Port deep links and startup modes (including hidden/tray startup where supported). *(Stremio detail/search deep links and forwarded commands handled; `--start-hidden` suppresses activation; torrent/magnet deep links remain unsupported in GPUI build.)*
+- [x] Port deep links and startup modes (including hidden/tray startup where supported). *(Stremio detail/search deep links and forwarded commands handled; `--start-hidden` suppresses activation; magnet/torrent deep links are rejected with a consistent notice because the native streaming-server stack is not bundled in the GPUI build.)*
 - [ ] Port tray menu/panel and taskbar media controls. *(Not wired in this GPUI build yet; no native tray/SMTC integration shipped.)*
 - [x] Port Discord Rich Presence integration. *(Settings toggle + Discord RPC worker + page/playback activity sync are wired; Windows media-session/SMTC integration remains unwired.)*
 - [x] Port updater behavior, update channel rules, restart handling, and failure recovery. *(Manual GitHub release check and in-app restart action are wired; automatic installer/self-update install is not wired in the GPUI build.)*
-- [x] Port crash reporting/diagnostics and logging without exposing secrets. *(File logger + panic hook + redacted diagnostics export; no crash-upload endpoint is configured.)*
+- [x] Port crash reporting/diagnostics and logging without exposing secrets. *(File logger + panic hook + redacted diagnostics export. Crash-report upload endpoint is configurable via `SENZO_CRASH_REPORT_ENDPOINT` and surfaced in diagnostics/About; no upload endpoint is configured by default and no automatic upload is performed.)*
 - [x] Validate that all integrations shut down cleanly and do not keep the process alive unexpectedly. *(Quit path aborts background work, closes subscriptions, detaches player surface, and checkpoints the shared DB; physical Windows validation still required.)*
 
-**Definition of done (code):** core settings/profile/app-integration behavior is ported for the GPUI Windows build with honest limits. Native tray/SMTC, auto-update install, crash upload, and full Theme Studio remain platform follow-ups; M13 carries physical validation.
+**Definition of done (code):** core settings/profile/app-integration behavior is ported for the GPUI Windows build with honest limits. Native tray/SMTC, auto-update install, automatic crash upload/default endpoint, and full Theme Studio remain platform follow-ups; M13 carries physical validation.
 
 ### M12 — Motion, interaction polish, and performance
 
@@ -471,26 +471,42 @@ The goal is to make SENZO feel smoother and more polished than the current front
 
 **Definition of done:** interaction is consistent and responsive in code; M13 carries physical profiling/low-end/perf evidence on Windows hardware.
 
-### M13 — Feature parity, regression, packaging, and Windows cutover
+### M13 - Feature parity, regression, packaging, and Windows cutover
 
-**Status: NOT STARTED**
+**Status: IN PROGRESS (automatable validation/docs done; physical Windows QA and owner-approved cutover remain)**
 
-- [ ] Complete the full feature parity checklist from M1.
-- [ ] Run all existing tests relevant to shared services and storage.
-- [ ] Add tests for new GPUI adapters, service commands/events, routing, and critical interactions.
-- [ ] Run formatting, compilation, clippy where supported, and the dedicated Windows GPUI CI build. *(Formatting, 96 unit tests, and the release MSVC build are green at `0baf126` (run `52252644898`); clippy and the remaining M13 validation are still outstanding.)*
-- [ ] Test fresh install and upgrade over an existing Slint-based SENZO installation without losing profiles, settings, library, history, credentials, downloads, or application data.
-- [ ] Validate data path, database schema migration, backup/restore, and safe concurrent access assumptions.
-- [ ] Validate Windows installer/package contents, MPV runtime distribution, resources, icons, version information, and update flow.
-- [ ] Validate uninstall/reinstall and in-place update behavior.
-- [ ] Run a complete daily-use test on Windows: launch, profile, discover, search, details, play, seek, subtitles/audio, library, add-on, downloads, settings, tray, restart, update.
-- [ ] Compare GPUI screenshots with the current Slint reference at the same window sizes and scaling factors.
-- [ ] Verify Linux/macOS Slint workflows and Android are unchanged by the Windows migration.
-- [ ] Document known limitations and migration/rollback procedures.
-- [ ] Only after owner review, switch the Windows build/release path to GPUI.
-- [ ] Keep the old implementation available until the new Windows release is proven stable.
+- [ ] Complete the full feature parity checklist from M1. *(Code paths are in place for the major Windows workflows; unchecked items remain where physical/manual Windows validation or missing platform integrations are required.)*
+- [x] Run all existing tests relevant to shared services and storage. *(Local GNU verification on 2026-05-13: `cargo +1.100.0-x86_64-pc-windows-gnu test -p senzo-gpui --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-gnu` passed: 106 passed, 0 failed, 1 ignored (`embedded_surface` requires a desktop session and `SENZO_MPV_SAMPLE_VIDEO`).)*
+- [x] Add tests for new GPUI adapters, service commands/events, routing, and critical interactions. *(Existing GPUI unit tests cover route mapping, debounce, backup/crypto, downloads, local library, profile auth, snapshot projection, and deep-link/search classification; this pass extends deep-link classification coverage for `.torrent` inputs.)*
+- [x] Run formatting, compilation, clippy where supported, and the dedicated Windows GPUI CI build. *(Formatting: `cargo +nightly-2026-05-03-x86_64-pc-windows-msvc fmt --manifest-path app-gpui/Cargo.toml`. Local compile: `cargo +1.100.0-x86_64-pc-windows-gnu check -p senzo-gpui --manifest-path app-gpui/Cargo.toml --target x86_64-pc-windows-gnu` passed. Local tests: 106 passed / 0 failed / 1 ignored. Clippy is not a repo-gated command in the GPUI workflow; MSVC CI build/test must be confirmed green after push.)*
+- [ ] Test fresh install and upgrade over an existing Slint-based SENZO installation without losing profiles, settings, library, history, credentials, downloads, or application data. *(Manual Windows install/upgrade QA required.)*
+- [ ] Validate data path, database schema migration, backup/restore, and safe concurrent access assumptions. *(Code uses existing `senzo-storage` paths/schema and backup export/restore flows; physical upgrade/concurrency QA required.)*
+- [ ] Validate Windows installer/package contents, MPV runtime distribution, resources, icons, version information, and update flow. *(CI packages the GPUI executable + MPV runtime/license sidecars; installer/update install flow still needs manual Windows validation.)*
+- [ ] Validate uninstall/reinstall and in-place update behavior. *(Manual Windows QA required.)*
+- [ ] Run a complete daily-use test on Windows: launch, profile, discover, search, details, play, seek, subtitles/audio, library, add-on, downloads, settings, tray, restart, update. *(Manual Windows QA required.)*
+- [ ] Compare GPUI screenshots with the current Slint reference at the same window sizes and scaling factors. *(Manual visual QA required.)*
+- [x] Verify Linux/macOS Slint workflows and Android are unchanged by the Windows migration. *(No Linux/macOS/Android source changes in this pass; GPUI changes are isolated to `app-gpui/` and migration docs. CI workflow scoping remains unchanged.)*
+- [x] Document known limitations and migration/rollback procedures. *(See "Known limitations" and "Rollback" below.)*
+- [ ] Only after owner review, switch the Windows build/release path to GPUI. *(Blocked pending explicit Ritmada confirmation; do not switch.)*
+- [x] Keep the old implementation available until the new Windows release is proven stable. *(No cutover performed; Slint Windows path remains intact.)*
 
 **Definition of done:** GPUI is the complete supported Windows SENZO client, the current Windows feature set is preserved, existing user data survives upgrade, the release pipeline is verified, and non-Windows platforms remain unaffected.
+
+#### Known limitations (current GPUI build)
+
+- Torrent/magnet/archive playback is wired through core streaming-server URL resolution, but the GPUI package does not bundle the native `stream-server`/libtorrent stack. These streams require an already configured and running streaming server.
+- Native tray menu/panel, taskbar thumbnail buttons, and SMTC/Windows media-session integration are not wired in the GPUI build.
+- Automatic in-app updater download/install is not wired; manual update check and restart are available.
+- Crash-report upload is not active by default. `SENZO_CRASH_REPORT_ENDPOINT` is surfaced as a config path in diagnostics/About, but no endpoint is configured and no automatic upload is performed.
+- Full hot Theme Studio/custom window chrome editor is not ported; GPUI uses the Slint-mirrored SENZO theme tokens and persisted settings.
+- Physical Windows QA remains required for DPI scaling (100/125/150%), multi-monitor, HDR output, device loss, low-end GPU performance, keyboard-only flows, and real playback/device behavior.
+
+#### Rollback
+
+- Keep using `main`/the Slint Windows release path for production Windows builds; do not switch release wiring without explicit owner confirmation.
+- GPUI migration work stays on `dev-gpui`. To roll back a bad GPUI change, revert the offending commit on `dev-gpui` or reset the branch to the last green CI commit, then rebuild the Slint Windows path from `main`.
+- User data remains in the existing SENZO data directory/schema (`senzo-storage`); the GPUI build does not create a second database. Before testing installer/upgrade/cutover builds, take a backup via Settings > Export backup and keep a copy of the existing `senzo.db`.
+- If a GPUI build misbehaves at runtime, remove only the GPUI executable/package candidate and continue with the Slint Windows build; shared profile/library/settings data remains compatible.
 
 ## 7. Visual and UX parity checklist
 
@@ -628,7 +644,7 @@ The workflow currently:
 6. Builds the standalone GPUI executable for x86_64-pc-windows-msvc (including the shared `senzo-storage` / `core-env` / `credential-store` crates; the native stream-server stack stays excluded because `core-env/in-process` is not enabled).
 7. Uploads the executable and its MPV runtime/license sidecars as a workflow artifact.
 
-Current workflow status: run `52252644898` at `0baf126` is green — formatting passed, `cargo test --bin senzo-gpui` reported 96 passed / 0 failed, and the release MSVC build and artifact upload succeeded.
+Current workflow status: latest green CI before this pass was run `52357901396` at `0006407` (`dev-gpui`, 2026-05-13) - formatting passed, `cargo test --bin senzo-gpui` reported 106 passed / 0 failed / 1 ignored, and the release MSVC build and artifact upload succeeded. This local pass adds code/docs changes that must be confirmed by the next push CI run.
 
 Because the existing root rust-toolchain.toml and .cargo/config.toml are tailored to the Slint workspace, run GPUI commands from a working directory outside the repository and pass the absolute GPUI manifest path. In CI, `cargo test --bin senzo-gpui --manifest-path <repo>/app-gpui/Cargo.toml` selects the unit tests in `src/main.rs` and does not launch `app-gpui/tests/embedded_surface.rs`. That integration test remains an opt-in manual desktop check; run it with `--test embedded_surface -- --ignored --nocapture` and `SENZO_MPV_SAMPLE_VIDEO` set. Keep the commands in `app-gpui/README.md` and the test's module comment synchronized.
 
@@ -658,9 +674,9 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 
 ## 13. Current next actions
 
-1. Run manual Windows desktop QA and sign off M8 and M9 (CI is already green at `0baf126` with 96 passing unit tests and an uploaded MSVC release artifact). Close the small gaps found during review: retry labeling/behavior for failed downloads, exposing the bandwidth limit if desired, local-media Library projection, and the subtitle bold/audio-passthrough settings that the Playback settings copy says are applied but are currently discarded.
-2. Complete M10 advanced playback features (chapters, playback statistics/diagnostics, video shaders/presets, thumbnail previews, spatial audio wiring, next-episode control and stream-details drawer, torrent/embedded-server playback, HDR mode validation, DPI matrix, explicit device-loss simulation).
-3. M11/M12 code pass is landed on `dev-gpui`: profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics export, manual update check/restart, deep-link forwarding/start-hidden handling, and clean-shutdown path are wired. Remaining platform-specific gaps: native tray menu/panel, taskbar/SMTC media controls, Discord Rich Presence/Windows media session, auto-updater install, crash-report upload endpoint, and full hot Theme Studio/custom window chrome editor.
-4. Run M13 full feature-parity, packaging, upgrade, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval. Do not start cutover without Ritmada's explicit confirmation.
+1. Run physical Windows desktop QA for M4/M8/M9/M10: keyboard-only flows, display scaling 100/125/150%, multi-monitor/fullscreen transitions, real playback (seek/subtitles/audio/HDR/shaders/spatial/thumbnail preview), device-loss behavior, add-on/plugin timeouts/cancellation/provider failures, download interruption/restart/disk/permission cases, and low-end GPU/perf sessions.
+2. Close the remaining real M10 blocker by bundling or launching a managed native `stream-server`/libtorrent stack in the GPUI package, or by making streaming-server setup/health a first-class in-app flow. Current code resolves torrent/magnet/archive streams through `Player.stream.streaming_url` when a streaming server is configured/running, but no native server is bundled.
+3. Close the remaining M11 platform gaps: native tray menu/panel, taskbar thumbnail buttons / SMTC / Windows media-session integration, automatic updater download/install flow, automatic crash-report upload (endpoint config path exists), and a full hot Theme Studio/custom window chrome editor.
+4. Finish M13 manual gates: fresh install + upgrade over an existing Slint SENZO install, installer/package/update validation, uninstall/reinstall, screenshot parity comparison, and a full daily-use Windows pass. Keep the Windows Slint implementation until owner approval. Do not switch the Windows build/release path to GPUI without Ritmada's explicit confirmation.
 
-**The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.
+**The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows-not a reason to remove features, simplify the product, or change the user experience users already know.

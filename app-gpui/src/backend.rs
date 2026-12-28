@@ -113,8 +113,10 @@ const LOCAL_SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
 /// Page opened by the streaming-server warning's install action.
 pub const STREAMING_SERVER_DOWNLOAD_URL: &str = "https://www.stremio.com/download-service";
-/// Visible notice shown when the user submits a magnet/stremio deep link.
-pub const DEEP_LINK_NOTICE: &str = "Magnet and stremio:// links are not available in the GPUI client yet. Open them in the Slint SENZO client.";
+/// Visible notice shown when the user submits a magnet/torrent deep link that
+/// cannot be resolved without the native streaming-server stack.
+pub const MAGNET_DEEP_LINK_NOTICE: &str = "Magnet and torrent links need the native streaming server stack, which is not bundled in this GPUI build yet. Use a direct HTTP stream, or open the link in the Slint SENZO client.";
+pub const DEEP_LINK_NOTICE: &str = MAGNET_DEEP_LINK_NOTICE;
 
 /// Typed user intents dispatched from GPUI views to the real core runtime.
 #[derive(Clone, Debug)]
@@ -419,13 +421,17 @@ pub enum SearchInput {
 }
 
 /// Trims raw input and keeps magnet/stremio deep links out of the catalog
-/// search path: the Slint client routes them to its deep-link handler, which
-/// is not ported to GPUI yet, so they must not be faked as searches.
+/// search path. Stremio detail/search links are routed by the app layer; magnet
+/// links have no bundled torrent engine in the GPUI build.
 pub fn classify_search_input(raw: &str) -> SearchInput {
     let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
     if trimmed.is_empty() {
         SearchInput::Empty
-    } else if trimmed.starts_with("magnet:") || trimmed.starts_with("stremio:") {
+    } else if lower.starts_with("magnet:")
+        || lower.starts_with("stremio:")
+        || lower.ends_with(".torrent")
+    {
         SearchInput::DeepLink(trimmed.to_owned())
     } else {
         SearchInput::Query(trimmed.to_owned())
@@ -532,6 +538,7 @@ struct PendingPlayback {
     core: CoreStreamContext,
     stream_source: String,
     stream_details: String,
+    awaiting_streaming_server: bool,
 }
 
 #[derive(Clone, Default)]
@@ -1376,10 +1383,20 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         ServiceCommand::SubmitSearch(raw) => match classify_search_input(&raw) {
             SearchInput::Empty => {}
             SearchInput::DeepLink(link) => {
-                startup::note_deep_link_rejected(&link);
-                host.shutdown
-                    .hub
-                    .publish_notice(SnapshotTopic::Search, DEEP_LINK_NOTICE);
+                let lower = link.to_ascii_lowercase();
+                if lower.starts_with("stremio:") {
+                    // Stremio detail/search deep links are routed by the app layer.
+                    // If one reaches the backend search path, keep the message honest.
+                    host.shutdown.hub.publish_notice(
+                        SnapshotTopic::Search,
+                        "Stremio deep links are handled from the app command path. Use the address bar or OS link handler.",
+                    );
+                } else {
+                    startup::note_deep_link_rejected(&link);
+                    host.shutdown
+                        .hub
+                        .publish_notice(SnapshotTopic::Search, MAGNET_DEEP_LINK_NOTICE);
+                }
             }
             SearchInput::Query(query) => {
                 host.bump_search_generation();
@@ -3325,13 +3342,6 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
         StreamSource::YouTube { yt_id } => Some(format!("https://www.youtube.com/watch?v={yt_id}")),
         _ => None,
     };
-    let Some(url) = direct_url else {
-        host.notice(
-            SnapshotTopic::Player,
-            "The next episode requires the streaming server, which is not bundled in the GPUI build yet.",
-        );
-        return;
-    };
 
     dispatch(
         core,
@@ -3349,13 +3359,9 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
         }))),
     );
 
-    let has_session = host
-        .playback
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_some();
+    let awaiting_streaming_server = direct_url.is_none();
     let pending = PendingPlayback {
-        url,
+        url: direct_url.unwrap_or_default(),
         start_at: None,
         title: next_title.clone(),
         subtitle: String::new(),
@@ -3369,7 +3375,38 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
         },
         stream_source: "Addon stream".to_owned(),
         stream_details: "Next episode".to_owned(),
+        awaiting_streaming_server,
     };
+
+    if pending.awaiting_streaming_server {
+        publish_player_snapshot(
+            host,
+            PlayerSnapshot {
+                active: true,
+                loading: true,
+                title: pending.title.clone(),
+                subtitle: pending.subtitle.clone(),
+                volume: 1.0,
+                speed: 1.0,
+                status_message: "Resolving next episode through streaming server...".to_owned(),
+                stream_source: pending.stream_source.clone(),
+                stream_details: pending.stream_details.clone(),
+                ..Default::default()
+            },
+        );
+        *host
+            .pending_playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        resolve_pending_streaming_playback(host, core);
+        return;
+    }
+
+    let has_session = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
 
     publish_player_snapshot(
         host,
@@ -3380,7 +3417,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
             subtitle: pending.subtitle.clone(),
             volume: 1.0,
             speed: 1.0,
-            status_message: "Loading next episodeâ€¦".to_owned(),
+            status_message: "Loading next episode...".to_owned(),
             stream_source: pending.stream_source.clone(),
             stream_details: pending.stream_details.clone(),
             ..Default::default()
@@ -4057,6 +4094,7 @@ async fn play_local_path(
         core: CoreStreamContext::default(),
         stream_source: "Local file".to_owned(),
         stream_details: path.display().to_string(),
+        awaiting_streaming_server: false,
     };
     publish_player_snapshot(
         host,
@@ -4183,6 +4221,7 @@ async fn play_external_stream(
         core: CoreStreamContext::default(),
         stream_source: "External URL".to_owned(),
         stream_details: parsed.to_string(),
+        awaiting_streaming_server: false,
     };
     publish_player_snapshot(
         host,
@@ -4630,13 +4669,6 @@ async fn play_stream(
         StreamSource::YouTube { yt_id } => Some(format!("https://www.youtube.com/watch?v={yt_id}")),
         _ => None,
     };
-    let Some(url) = direct_url else {
-        host.notice(
-            SnapshotTopic::Player,
-            "Torrent and archive streams require the SENZO streaming server, which is not bundled in the GPUI build yet. Pick a direct stream for in-window playback.",
-        );
-        return;
-    };
 
     // Register the selected stream with the core player model so library
     // progress, resume positions and watched state are tracked for real.
@@ -4653,8 +4685,9 @@ async fn play_stream(
 
     let next_episode_title = resolved.next_episode_title.clone();
     let can_play_next = resolved.can_play_next;
+    let awaiting_streaming_server = direct_url.is_none();
     let pending = PendingPlayback {
-        url,
+        url: direct_url.unwrap_or_default(),
         start_at: resolved.start_at,
         title: resolved.title,
         subtitle: resolved.subtitle,
@@ -4668,6 +4701,7 @@ async fn play_stream(
         },
         stream_source: resolved.stream_source.clone(),
         stream_details: resolved.stream_details.clone(),
+        awaiting_streaming_server,
     };
     publish_player_snapshot(
         host,
@@ -4682,9 +4716,23 @@ async fn play_stream(
             can_play_next,
             stream_source: pending.stream_source.clone(),
             stream_details: pending.stream_details.clone(),
+            status_message: if pending.awaiting_streaming_server {
+                "Resolving stream through streaming server...".to_owned()
+            } else {
+                String::new()
+            },
             ..Default::default()
         },
     );
+
+    if pending.awaiting_streaming_server {
+        *host
+            .pending_playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        resolve_pending_streaming_playback(host, core);
+        return;
+    }
 
     let has_session = host
         .playback
@@ -4724,6 +4772,186 @@ async fn play_stream(
         .unwrap_or_else(PoisonError::into_inner);
     match hwnd {
         Some(hwnd) => {
+            if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
+                logging::error(&format!("player: could not start MPV: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Player,
+                    format!("Playback could not start: {error:#}"),
+                );
+                publish_player_snapshot(
+                    host,
+                    PlayerSnapshot {
+                        active: true,
+                        title: pending.title,
+                        subtitle: pending.subtitle,
+                        error: Some(format!("{error:#}")),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        None => {
+            *host
+                .pending_playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        }
+    }
+}
+
+fn resolve_pending_streaming_playback(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+) {
+    let maybe_pending = host
+        .pending_playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let Some(pending) = maybe_pending else {
+        return;
+    };
+    if !pending.awaiting_streaming_server || !pending.url.is_empty() {
+        return;
+    }
+    let model = match core.model() {
+        Ok(model) => model,
+        Err(_) => return,
+    };
+    let Some(stream_loadable) = model.player.stream.as_ref() else {
+        return;
+    };
+    match stream_loadable {
+        Loadable::Ready((stream_urls, _converted)) => {
+            if let Some(url) = stream_urls.streaming_url.as_ref().map(ToString::to_string) {
+                drop(model);
+                let mut pending = pending;
+                pending.url = url;
+                pending.awaiting_streaming_server = false;
+                *host
+                    .pending_playback
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+                let host2 = Arc::clone(host);
+                let core2 = core.clone();
+                host.runtime.spawn(async move {
+                    start_pending_playback_now(&host2, &core2).await;
+                });
+            } else {
+                drop(model);
+                *host
+                    .pending_playback
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = None;
+                publish_player_snapshot(
+                    host,
+                    PlayerSnapshot {
+                        active: true,
+                        title: pending.title.clone(),
+                        subtitle: pending.subtitle.clone(),
+                        error: Some(
+                            "The streaming server did not provide a playable URL for this stream."
+                                .to_owned(),
+                        ),
+                        ..Default::default()
+                    },
+                );
+                host.notice(
+                    SnapshotTopic::Player,
+                    "The streaming server did not provide a playable URL for this stream. Make sure the streaming server is running and configured."
+                        .to_owned(),
+                );
+            }
+        }
+        Loadable::Err(error) => {
+            let message = format!("{error}");
+            drop(model);
+            *host
+                .pending_playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+            publish_player_snapshot(
+                host,
+                PlayerSnapshot {
+                    active: true,
+                    title: pending.title.clone(),
+                    subtitle: pending.subtitle.clone(),
+                    error: Some(format!(
+                        "Streaming server could not resolve this stream: {message}"
+                    )),
+                    ..Default::default()
+                },
+            );
+            host.notice(
+                SnapshotTopic::Player,
+                format!("Streaming server could not resolve this stream: {message}"),
+            );
+        }
+        Loadable::Loading => {}
+    }
+}
+
+async fn start_pending_playback_now(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+) {
+    let pending = {
+        let guard = host
+            .pending_playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.clone()
+    };
+    let Some(pending) = pending else {
+        return;
+    };
+    if pending.awaiting_streaming_server || pending.url.is_empty() {
+        return;
+    }
+
+    let has_session = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
+    if has_session {
+        let session_guard = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(session) = session_guard.as_ref() {
+            {
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.title = pending.title.clone();
+                meta.subtitle = pending.subtitle.clone();
+                meta.core = pending.core.clone();
+                meta.stream_source = pending.stream_source.clone();
+                meta.stream_details = pending.stream_details.clone();
+                meta.status_message.clear();
+            }
+            if pending.core.active {
+                restore_core_stream_state(core, &session.controller);
+            }
+            let _ = session.controller.send(PlaybackCommand::Load {
+                url: pending.url.clone(),
+                start_at: pending.start_at,
+            });
+        }
+        drop(session_guard);
+        *host
+            .pending_playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        return;
+    }
+
+    let hwnd = *host
+        .player_hwnd
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    match hwnd {
+        Some(hwnd) => {
+            *host
+                .pending_playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
             if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
                 logging::error(&format!("player: could not start MPV: {error:#}"));
                 host.notice(
@@ -5356,6 +5584,7 @@ async fn snapshot_loop(
             snapshot = project_snapshot(&core, &host);
         }
         host.publish(snapshot);
+        resolve_pending_streaming_playback(&host, &core);
     }
 }
 
@@ -6376,6 +6605,10 @@ mod tests {
         assert_eq!(
             classify_search_input("stremio://detail/movie/tt1"),
             SearchInput::DeepLink("stremio://detail/movie/tt1".to_owned())
+        );
+        assert_eq!(
+            classify_search_input("https://example.com/video.torrent"),
+            SearchInput::DeepLink("https://example.com/video.torrent".to_owned())
         );
         assert_eq!(
             classify_search_input("  the matrix "),
