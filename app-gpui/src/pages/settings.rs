@@ -817,22 +817,313 @@ fn bullet(text: &str) -> Div {
 }
 
 impl SenzoApp {
-    pub(super) fn render_plugins(&mut self, _cx: &mut Context<Self>) -> Div {
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .child(state_panel(
-                "Plugins are not ported to GPUI yet",
-                "The SENZO provider plugin runtime (repositories, provider settings, and the Lua/JS provider engine) is still part of the Slint client. This section stays honestly unavailable instead of showing placeholder providers.",
-                theme::WARNING,
-            ))
-            .child(state_panel(
-                "What works here today",
-                "Built-in catalog, metadata, and stream add-ons work through the shared Stremio core runtime, including add-on install/uninstall and stream selection. Plugin-backed providers and Direct Sources are scheduled with milestone M8.",
-                theme::TEXT_SECONDARY,
-            ))
+    pub(super) fn render_plugins(&mut self, cx: &mut Context<Self>) -> Div {
+        let plugins = self.snapshot.plugins.clone();
+        let direct = self.snapshot.direct_sources.clone();
+        let mut content = div().w_full().flex().flex_col().gap(px(18.0));
+
+        content = content.child(section_heading("Nuvio-compatible plugin providers", if plugins.config.enabled { "ENABLED" } else { "DISABLED" }));
+        content = content.child(
+            div().w_full().flex().items_center().justify_between().gap(px(12.0))
+                .child(div().flex_1().flex().flex_col().gap(px(3.0))
+                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Provider execution"))
+                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Nuvio-compatible JavaScript runs in a bounded QuickJS sandbox. Installing a repository never executes its scripts.")))
+                .child(
+                    secondary_button("plugins-master-toggle", if plugins.config.enabled { "Disable providers" } else { "Enable providers" })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.send(ServiceCommand::PluginSetMaster(!this.snapshot.plugins.config.enabled));
+                            cx.notify();
+                        }))
+                )
+        );
+        content = content.child(
+            div().w_full().flex().items_center().justify_between().gap(px(12.0))
+                .child(div().flex_1().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Group sources by repository"))
+                .child(
+                    secondary_button("plugins-group-toggle", if plugins.config.group_by_repository { "Grouped" } else { "Flat list" })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.send(ServiceCommand::PluginSetGrouped(!this.snapshot.plugins.config.group_by_repository));
+                            cx.notify();
+                        }))
+                )
+                .child(secondary_button("plugins-refresh-all", "Refresh all")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::PluginRefreshAll);
+                        cx.notify();
+                    }))
+        );
+
+        let repo_input = text_input_shell(
+            "plugin-repository-url",
+            &self.plugin_repo_input,
+            "https://example.com/plugins/manifest.json",
+            self.plugin_repo_focused,
+            &self.plugin_repo_focus,
+        )
+        .flex_1()
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.plugin_repo_focused = true;
+            window.focus(&this.plugin_repo_focus, cx);
+            cx.notify();
+        }))
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            let key = event.keystroke.key.as_str();
+            match key {
+                "backspace" => { cx.stop_propagation(); this.plugin_repo_input.pop(); cx.notify(); }
+                "escape" => { cx.stop_propagation(); this.plugin_repo_input.clear(); this.plugin_repo_focused = false; cx.notify(); }
+                "enter" => {
+                    cx.stop_propagation();
+                    let url = this.plugin_repo_input.trim().to_owned();
+                    if !url.is_empty() {
+                        this.send(ServiceCommand::PluginAddRepository(url));
+                        this.plugin_repo_input.clear();
+                    }
+                    cx.notify();
+                }
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        cx.stop_propagation();
+                        this.plugin_repo_input.push_str(ch);
+                        cx.notify();
+                    }
+                }
+            }
+        }));
+        content = content.child(
+            panel().p(px(14.0)).flex().items_center().gap(px(10.0))
+                .child(repo_input)
+                .child(primary_button("plugin-add-repository", "Add repository")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let url = this.plugin_repo_input.trim().to_owned();
+                        if !url.is_empty() {
+                            this.send(ServiceCommand::PluginAddRepository(url));
+                            this.plugin_repo_input.clear();
+                        }
+                        cx.notify();
+                    })))
+        );
+
+        if let Some(error) = plugins.error.as_deref() {
+            content = content.child(state_panel("Plugin action failed", error, theme::DANGER));
+        } else if !plugins.message.is_empty() {
+            content = content.child(state_panel("Plugin status", &plugins.message, theme::TEXT_SECONDARY));
+        }
+
+        content = content.child(section_heading("Repositories", &format!("{} installed", plugins.config.repositories.len())));
+        for (index, repository) in plugins.config.repositories.iter().enumerate() {
+            let url = repository.manifest_url.clone();
+            let repository_enabled = repository.enabled;
+            let provider_count = plugins.config.providers.iter().filter(|provider| provider.repository_url == url).count();
+            let status = plugins.repository_status.iter().find(|(key, _)| key == &url).map(|(_, status)| status.clone()).unwrap_or_default();
+            content = content.child(
+                panel().p(px(14.0)).flex().flex_col().gap(px(8.0))
+                    .child(div().w_full().flex().items_center().justify_between().gap(px(12.0))
+                        .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(3.0))
+                            .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(repository.name.clone()))
+                            .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {} provider(s)", repository.version, provider_count))))
+                        .child(secondary_button(format!("plugin-repo-toggle-{index}"), if repository.enabled { "Enabled" } else { "Disabled" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::PluginSetRepositoryEnabled { url: url.clone(), enabled: !repository_enabled });
+                                cx.notify();
+                            })))
+                    )
+                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(repository.manifest_url.clone()))
+                    .child(if status.message.is_empty() { div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child("Not refreshed in this session") } else { div().text_size(px(10.0)).text_color(rgb(if status.error { theme::DANGER } else { theme::SUCCESS })).child(status.message) })
+                    .child(div().flex().gap(px(8.0)).child(secondary_button(format!("plugin-repo-refresh-{index}"), "Refresh")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::PluginRefreshRepository(url.clone()));
+                            cx.notify();
+                        })))
+                        .child(secondary_button(format!("plugin-repo-remove-{index}"), "Remove")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::PluginRemoveRepository(url.clone()));
+                                cx.notify();
+                            }))))
+            );
+        }
+
+        content = content.child(section_heading("Providers", &format!("{} available", plugins.config.providers.len())));
+        if plugins.config.providers.is_empty() {
+            content = content.child(state_panel("No plugin providers loaded", "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.", theme::TEXT_SECONDARY));
+        }
+        for (index, provider) in plugins.config.providers.iter().enumerate() {
+            let key = provider.key.clone();
+            let enabled = provider.enabled;
+            let status = plugins.provider_status.iter().find(|(item, _)| item == &key).map(|(_, status)| status.clone()).unwrap_or_default();
+            content = content.child(
+                panel().p(px(12.0)).flex().flex_col().gap(px(7.0))
+                    .child(div().flex().items_center().justify_between().gap(px(10.0))
+                        .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
+                            .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(provider.name.clone()))
+                            .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(provider.description.clone())))
+                        .child(secondary_button(format!("plugin-provider-toggle-{index}"), if enabled { "Enabled" } else { "Enable" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::PluginSetProviderEnabled { key: key.clone(), enabled: !enabled });
+                                cx.notify();
+                            })))
+                    )
+                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {} · {}", provider.supported_types.join(", "), if provider.languages.is_empty() { "languages unspecified".to_owned() } else { provider.languages.join(", ") }, if provider.formats.is_empty() { "formats unspecified".to_owned() } else { provider.formats.join(", ") })))
+                    .child(if status.message.is_empty() { div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child("Not tested") } else { div().text_size(px(10.0)).text_color(rgb(if status.error { theme::DANGER } else { theme::SUCCESS })).child(status.message) })
+                    .child(secondary_button(format!("plugin-provider-test-{index}"), "Test script")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::PluginTestProvider(key.clone()));
+                            cx.notify();
+                        })))
+            );
+        }
+
+        content = content.child(section_heading("Direct Sources", if direct.config.enabled { "ENABLED" } else { "DISABLED" }));
+        content = content.child(
+            div().w_full().flex().items_center().justify_between().gap(px(12.0))
+                .child(div().flex_1().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Independent authorized providers. These do not install Stremio add-ons or execute remote scripts."))
+                .child(secondary_button("direct-master-toggle", if direct.config.enabled { "Disable" } else { "Enable" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::DirectSetMaster(!this.snapshot.direct_sources.config.enabled));
+                        cx.notify();
+                    })))
+        );
+        if let Some(error) = direct.status.error.as_deref() {
+            content = content.child(state_panel("Direct Sources error", error, theme::DANGER));
+        } else {
+            content = content.child(state_panel("Direct Sources status", &direct.status.message, theme::TEXT_SECONDARY));
+        }
+        content = content.child(section_heading("Built-in providers", "Open-license sources only"));
+        for definition in crate::direct_sources::types::builtin_definitions() {
+            let id = definition.id.to_owned();
+            let enabled = direct.config.builtin_enabled(definition.id);
+            let health = direct.health.iter().find(|(key, _)| key == &id).map(|(_, health)| health.status.clone()).unwrap_or_else(|| "Not checked".to_owned());
+            content = content.child(
+                panel().p(px(12.0)).flex().items_center().gap(px(10.0))
+                    .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
+                        .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(definition.name))
+                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(definition.description))
+                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(health)))
+                    .child(secondary_button(format!("direct-builtin-toggle-{id}"), if enabled { "Enabled" } else { "Enable" })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DirectToggleProvider { id: id.clone(), enabled: !enabled });
+                            cx.notify();
+                        })))
+                    .child(secondary_button(format!("direct-builtin-validate-{id}"), "Check")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DirectValidate(id.clone()));
+                            cx.notify();
+                        })))
+            );
+        }
+
+        content = content.child(section_heading("Add a custom source", "M3U or JSON feed"));
+        let name_input = text_input_shell("direct-source-name", &self.direct_source_name_input, "Source name", self.direct_source_name_focused, &self.direct_source_name_focus)
+            .flex_1()
+            .on_click(cx.listener(|this, _, window, cx| { this.direct_source_name_focused = true; window.focus(&this.direct_source_name_focus, cx); cx.notify(); }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                match event.keystroke.key.as_str() {
+                    "backspace" => { cx.stop_propagation(); this.direct_source_name_input.pop(); cx.notify(); }
+                    "escape" => { cx.stop_propagation(); this.direct_source_name_input.clear(); this.direct_source_name_focused = false; cx.notify(); }
+                    _ => if let Some(ch) = event.keystroke.key_char.as_deref() && !ch.is_empty() && !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt { cx.stop_propagation(); this.direct_source_name_input.push_str(ch); cx.notify(); }
+                }
+            }));
+        let url_input = text_input_shell("direct-source-url", &self.direct_source_url_input, "https://example.com/playlist.m3u", self.direct_source_url_focused, &self.direct_source_url_focus)
+            .flex_1()
+            .on_click(cx.listener(|this, _, window, cx| { this.direct_source_url_focused = true; window.focus(&this.direct_source_url_focus, cx); cx.notify(); }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                match event.keystroke.key.as_str() {
+                    "backspace" => { cx.stop_propagation(); this.direct_source_url_input.pop(); cx.notify(); }
+                    "escape" => { cx.stop_propagation(); this.direct_source_url_input.clear(); this.direct_source_url_focused = false; cx.notify(); }
+                    _ => if let Some(ch) = event.keystroke.key_char.as_deref() && !ch.is_empty() && !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt { cx.stop_propagation(); this.direct_source_url_input.push_str(ch); cx.notify(); }
+                }
+            }));
+        content = content.child(panel().p(px(12.0)).flex().flex_col().gap(px(8.0))
+            .child(name_input)
+            .child(url_input)
+            .child(div().flex().gap(px(8.0))
+                .child(chip("direct-kind-m3u", "M3U playlist", self.direct_source_kind == crate::direct_sources::types::CustomSourceKind::M3u)
+                    .on_click(cx.listener(|this, _, _, cx| { this.direct_source_kind = crate::direct_sources::types::CustomSourceKind::M3u; cx.notify(); })))
+                .child(chip("direct-kind-json", "JSON feed", self.direct_source_kind == crate::direct_sources::types::CustomSourceKind::JsonFeed)
+                    .on_click(cx.listener(|this, _, _, cx| { this.direct_source_kind = crate::direct_sources::types::CustomSourceKind::JsonFeed; cx.notify(); })))
+            )
+            .child(primary_button("direct-source-save", "Save custom source")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let name = this.direct_source_name_input.trim().to_owned();
+                    let url = this.direct_source_url_input.trim().to_owned();
+                    if !name.is_empty() && !url.is_empty() {
+                        this.send(ServiceCommand::DirectSaveCustom {
+                            id: None, name, url, kind: this.direct_source_kind,
+                            content_types: vec!["movie".to_owned(), "series".to_owned()],
+                            formats: if this.direct_source_kind == crate::direct_sources::types::CustomSourceKind::M3u { vec!["m3u8".to_owned(), "mp4".to_owned()] } else { vec!["m3u8".to_owned(), "mpd".to_owned(), "mp4".to_owned(), "mkv".to_owned(), "webm".to_owned()] },
+                            enabled: true,
+                        });
+                        this.direct_source_name_input.clear();
+                        this.direct_source_url_input.clear();
+                    }
+                    cx.notify();
+                }))
+            )
+        );
+
+        content = content.child(section_heading("My custom sources", &format!("{} saved", direct.config.custom.len())));
+        for (index, source) in direct.config.custom.iter().enumerate() {
+            let id = source.id.clone();
+            let enabled = source.enabled;
+            let status = direct.health.iter().find(|(key, _)| key == &id).map(|(_, health)| health.status.clone()).unwrap_or_else(|| "Not checked".to_owned());
+            content = content.child(panel().p(px(12.0)).flex().flex_col().gap(px(7.0))
+                .child(div().flex().items_center().justify_between().gap(px(10.0))
+                    .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
+                        .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(source.name.clone()))
+                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", source.kind.label(), source.url))))
+                    .child(secondary_button(format!("direct-custom-toggle-{index}"), if enabled { "Enabled" } else { "Enable" })
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectToggleProvider { id: id.clone(), enabled: !enabled }); cx.notify(); })))
+                )
+                .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(status))
+                .child(div().flex().gap(px(8.0))
+                    .child(secondary_button(format!("direct-custom-check-{index}"), "Validate")
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectValidate(id.clone())); cx.notify(); })))
+                    .child(danger_button(format!("direct-custom-remove-{index}"), "Remove")
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectRemoveCustom(id.clone())); cx.notify(); })))
+                )
+            );
+        }
+
+        content = content.child(section_heading("Discover a provider", "Domain-restricted · robots.txt aware"));
+        let discovery_input = text_input_shell("direct-discovery-domain", &self.direct_discover_input, "example.com", self.direct_discover_focused, &self.direct_discover_focus)
+            .flex_1()
+            .on_click(cx.listener(|this, _, window, cx| { this.direct_discover_focused = true; window.focus(&this.direct_discover_focus, cx); cx.notify(); }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                match event.keystroke.key.as_str() {
+                    "backspace" => { cx.stop_propagation(); this.direct_discover_input.pop(); cx.notify(); }
+                    "escape" => { cx.stop_propagation(); this.direct_discover_input.clear(); this.direct_discover_focused = false; cx.notify(); }
+                    _ => if let Some(ch) = event.keystroke.key_char.as_deref() && !ch.is_empty() && !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt { cx.stop_propagation(); this.direct_discover_input.push_str(ch); cx.notify(); }
+                }
+            }));
+        content = content.child(div().w_full().flex().gap(px(8.0)).child(discovery_input)
+            .child(secondary_button("direct-discover", "Discover")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let domain = this.direct_discover_input.trim().to_owned();
+                    if !domain.is_empty() { this.send(ServiceCommand::DirectDiscover(domain)); }
+                    cx.notify();
+                }))));
+        for (index, candidate) in direct.discoveries.iter().enumerate() {
+            let id = candidate.id.clone();
+            let can_add = candidate.kind.is_some();
+            content = content.child(panel().p(px(12.0)).flex().items_center().gap(px(10.0))
+                .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
+                    .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(candidate.name.clone()))
+                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", candidate.method, candidate.status)))
+                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(candidate.required_config.clone())))
+                .child(if can_add {
+                    primary_button(format!("direct-discovery-add-{index}"), "Add")
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectAddDiscovery(id.clone())); cx.notify(); }))
+                } else {
+                    secondary_button(format!("direct-discovery-unsupported-{index}"), "Unsupported").opacity(0.45)
+                })
+            );
+        }
+
+        content
     }
 
     pub(super) fn render_downloads(&mut self, cx: &mut Context<Self>) -> Div {

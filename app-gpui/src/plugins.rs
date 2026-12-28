@@ -348,6 +348,7 @@ impl PluginsService {
                         enabled: true,
                     });
                     merge_repository(&mut config, &url, content)?;
+                    drop(config);
                 }
                 self.persist().await?;
                 self.set_message("Plugin repository installed.", false);

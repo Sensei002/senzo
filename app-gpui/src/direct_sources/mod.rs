@@ -217,7 +217,7 @@ impl DirectSourcesService {
         self.set_health(id, "Checking…");
         let config = self.config();
         let result = if let Some(source) = config.custom_source(id) {
-            custom::validate(&self.http, source).await.map_err(|e| direct_error(&e))?
+            custom::validate(&self.http, source).await.map_err(anyhow::Error::msg)?
         } else {
             match id {
                 types::INTERNET_ARCHIVE => archive::validate(&self.http).await.map_err(|e| direct_error(&e))?,

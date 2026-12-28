@@ -623,6 +623,10 @@ pub fn build_snapshot_full(
         calendar,
         details,
         addons,
+        plugins: PluginsSnapshot::default(),
+        direct_sources: DirectSourcesSnapshot::default(),
+        downloads: DownloadsSnapshot::default(),
+        local_library: LocalLibrarySnapshot::default(),
         settings,
         player: extras.player.clone(),
     }

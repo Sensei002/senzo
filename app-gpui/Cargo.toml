@@ -18,7 +18,7 @@ gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc7
 http = "1.5.0"
 playback-mpv = { path = "../playback-mpv" }
 raw-window-handle = "0.6.2"
-reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "blocking", "charset"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "blocking", "charset", "cookies"] }
 senzo-storage = { path = "../senzo-storage" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
