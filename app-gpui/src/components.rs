@@ -44,8 +44,8 @@ fn button(
         .border_color(rgb(border))
         .cursor_pointer()
         .tab_index(0)
-        .hover(move |style| style.bg(rgb(hover)))
-        .active(move |style| style.bg(rgb(hover)))
+        .hover(move |style| style.bg(rgb(hover)).opacity(0.96))
+        .active(move |style| style.bg(rgb(hover)).opacity(0.82))
         .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
@@ -148,8 +148,8 @@ pub fn pill_button(
         .border_color(rgb(border))
         .cursor_pointer()
         .tab_index(0)
-        .hover(move |style| style.bg(rgb(hover)))
-        .active(move |style| style.bg(rgb(hover)))
+        .hover(move |style| style.bg(rgb(hover)).opacity(0.96))
+        .active(move |style| style.bg(rgb(hover)).opacity(0.82))
         .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(14.0))
         .font_weight(FontWeight::SEMIBOLD)
@@ -183,12 +183,12 @@ pub fn chip(
         .tab_index(0)
         .hover(|style| {
             if selected {
-                style.bg(rgb(theme::ACCENT_HOVER))
+                style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.96)
             } else {
-                style.bg(rgb(theme::CARD_BACKGROUND))
+                style.bg(rgb(theme::CARD_BACKGROUND)).opacity(0.96)
             }
         })
-        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.82))
         .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(12.0))
         .font_weight(if selected {
@@ -237,12 +237,12 @@ pub fn tab_pill(
         .aria_label(accessible_label)
         .hover(|style| {
             if selected {
-                style.bg(rgb(theme::ACCENT_HOVER))
+                style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.96)
             } else {
-                style.bg(rgb(theme::CARD_BACKGROUND))
+                style.bg(rgb(theme::CARD_BACKGROUND)).opacity(0.96)
             }
         })
-        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.82))
         .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(if compact { 10.5 } else { 13.0 }))
         .truncate()

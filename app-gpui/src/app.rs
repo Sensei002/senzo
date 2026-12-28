@@ -1,12 +1,12 @@
-﻿//! Root GPUI application entity: shell layout, route history, header search,
+//! Root GPUI application entity: shell layout, route history, header search,
 //! toasts, modals, and keyboard shortcuts. Pages live in `pages/` and only
 //! render snapshots plus dispatch typed service commands.
 
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, Div, FocusHandle, Focusable, FontWeight, KeyDownEvent, SharedString, Subscription,
-    Task, Window, div, prelude::*, px, rgb, rgba,
+    Animation, AnimationExt, Context, Div, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    SharedString, Subscription, Task, Window, div, prelude::*, px, rgb, rgba,
 };
 
 use crate::{
@@ -1753,7 +1753,8 @@ impl SenzoApp {
             .flex_col()
             .gap(px(8.0))
             .w(px(metrics.toast_width));
-        for toast in self.toasts.iter().rev() {
+        for (index, toast) in self.toasts.iter().rev().enumerate() {
+            let toast_id = SharedString::from(format!("toast-{index}-{}", toast.message));
             stack = stack.child(
                 div()
                     .w_full()
@@ -1780,6 +1781,12 @@ impl SenzoApp {
                             .text_size(px(12.0))
                             .text_color(rgb(theme::TEXT_PRIMARY))
                             .child(toast.message.clone()),
+                    )
+                    .with_animation(
+                        toast_id,
+                        Animation::new(Duration::from_millis(220))
+                            .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                        |el, delta| el.opacity(delta).mt(px((1.0 - delta) * 6.0)),
                     ),
             );
         }
@@ -2288,7 +2295,13 @@ impl SenzoApp {
                                 cx.stop_propagation();
                             }),
                         )
-                        .child(body),
+                        .child(body)
+                        .with_animation(
+                            "modal-card-enter",
+                            Animation::new(Duration::from_millis(180))
+                                .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                            |el, delta| el.opacity(delta).mt(px((1.0 - delta) * 10.0)),
+                        ),
                 ),
         )
     }
@@ -2335,6 +2348,7 @@ impl Render for SenzoApp {
         }
 
         let scroll_id = SharedString::from(format!("content-scroll-{}", self.route.key()));
+        let page_anim_id = SharedString::from(format!("page-enter-{}", self.route.key()));
         div()
             .relative()
             .size_full()
@@ -2358,7 +2372,17 @@ impl Render for SenzoApp {
                     .overflow_y_scroll()
                     .px(px(metrics.horizontal_padding))
                     .pb(px(32.0))
-                    .child(self.render_content(cx)),
+                    .child(
+                        div()
+                            .w_full()
+                            .child(self.render_content(cx))
+                            .with_animation(
+                                page_anim_id,
+                                Animation::new(Duration::from_millis(180))
+                                    .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                                |el, delta| el.opacity(delta),
+                            ),
+                    ),
             )
             .children(self.render_toasts(metrics))
             .children(self.render_modal(cx, metrics))
