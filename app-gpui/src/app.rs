@@ -1,4 +1,4 @@
-//! Root GPUI application entity: shell layout, route history, header search,
+﻿//! Root GPUI application entity: shell layout, route history, header search,
 //! toasts, modals, and keyboard shortcuts. Pages live in `pages/` and only
 //! render snapshots plus dispatch typed service commands.
 
@@ -436,6 +436,9 @@ pub struct SenzoApp {
     pub(crate) _snapshot_task: Option<Task<()>>,
     pub(crate) _notice_task: Option<Task<()>>,
     pub(crate) _timer_task: Option<Task<()>>,
+    pub(crate) _taskbar_task: Option<Task<()>>,
+    pub(crate) media_session: Option<crate::platform::media_session::MediaSession>,
+    pub(crate) last_media_session_key: Option<(String, bool, u64)>,
     pub(crate) _command_task: Option<Task<()>>,
     pub(crate) _quit_subscription: Option<Subscription>,
     pub(crate) _startup: Option<StartupContext>,
@@ -538,6 +541,9 @@ impl SenzoApp {
             _snapshot_task: None,
             _notice_task: None,
             _timer_task: None,
+            _taskbar_task: None,
+            media_session: Some(crate::platform::media_session::MediaSession::new()),
+            last_media_session_key: None,
             _command_task: None,
             _quit_subscription: None,
             _startup: None,
@@ -595,6 +601,47 @@ impl SenzoApp {
                             {
                                 app.board_range_inflight = None;
                             }
+                            #[cfg(target_os = "windows")]
+                            {
+                                if app.snapshot.player.active {
+                                    let state = if app.snapshot.player.paused {
+                                        crate::platform::taskbar_media::ButtonState::Paused
+                                    } else {
+                                        crate::platform::taskbar_media::ButtonState::Playing
+                                    };
+                                    crate::platform::taskbar_media::set_state(state);
+                                    crate::platform::taskbar_media::set_progress(
+                                        (app.snapshot.player.position_ms / 1000) as i64,
+                                        (app.snapshot.player.duration_ms / 1000) as i64,
+                                    );
+                                } else {
+                                    crate::platform::taskbar_media::set_state(
+                                        crate::platform::taskbar_media::ButtonState::Hidden,
+                                    );
+                                }
+                            }
+                            if let Some(session) = app.media_session.clone() {
+                                if app.snapshot.player.active {
+                                    let title = app.snapshot.player.title.clone();
+                                    let playing = !app.snapshot.player.paused;
+                                    let position_secs =
+                                        (app.snapshot.player.position_ms / 1000) as i64;
+                                    let duration_secs =
+                                        (app.snapshot.player.duration_ms / 1000) as i64;
+                                    let key = (
+                                        title.clone(),
+                                        playing,
+                                        (app.snapshot.player.position_ms / 5000),
+                                    );
+                                    if app.last_media_session_key.as_ref() != Some(&key) {
+                                        session.set_metadata(&title, None, duration_secs);
+                                        session.set_playback(playing, position_secs);
+                                        app.last_media_session_key = Some(key);
+                                    }
+                                } else if app.last_media_session_key.take().is_some() {
+                                    session.clear();
+                                }
+                            }
                             cx.notify();
                         })
                         .is_err()
@@ -642,6 +689,27 @@ impl SenzoApp {
                     {
                         break;
                     }
+                }
+            }));
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let media_session = app.media_session.clone();
+            app._taskbar_task = Some(cx.spawn(async move |_this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(800))
+                    .await;
+                if let Some(hwnd) = crate::platform::taskbar_media::find_main_window_hwnd() {
+                    crate::platform::taskbar_media::init(hwnd);
+                    if let Some(session) = media_session {
+                        session.attach(Some(hwnd));
+                    }
+                    crate::logging::info(&format!(
+                        "taskbar/media controls attached (hwnd={hwnd:#x})"
+                    ));
+                } else {
+                    crate::logging::warn("taskbar/media controls: could not find main window HWND");
                 }
             }));
         }
@@ -732,6 +800,50 @@ impl SenzoApp {
             }
             AppCommand::Quit => {
                 cx.quit();
+            }
+            AppCommand::PlayerToggle => {
+                if self.snapshot.player.active {
+                    self.send(ServiceCommand::TogglePause);
+                }
+            }
+            AppCommand::PlayerPlay => {
+                if self.snapshot.player.active && self.snapshot.player.paused {
+                    self.send(ServiceCommand::TogglePause);
+                }
+            }
+            AppCommand::PlayerPause => {
+                if self.snapshot.player.active && !self.snapshot.player.paused {
+                    self.send(ServiceCommand::TogglePause);
+                }
+            }
+            AppCommand::PlayerStop => {
+                if self.snapshot.player.active {
+                    self.send(ServiceCommand::StopPlayback);
+                }
+            }
+            AppCommand::PlayerNext => {
+                if self.snapshot.player.active {
+                    self.send(ServiceCommand::PlayNextEpisode);
+                }
+            }
+            AppCommand::PlayerSeekRelativeSecs(delta) => {
+                if self.snapshot.player.active {
+                    self.send(ServiceCommand::SeekRelative {
+                        delta_ms: delta.saturating_mul(1000),
+                    });
+                }
+            }
+            AppCommand::PlayerSeekFraction(fraction_bits) => {
+                if self.snapshot.player.active {
+                    let duration = self.snapshot.player.duration_ms as f64;
+                    if duration > 0.0 {
+                        let fraction = f32::from_bits(fraction_bits).clamp(0.0, 1.0);
+                        let position_ms = (duration * f64::from(fraction))
+                            .round()
+                            .clamp(0.0, duration) as u64;
+                        self.send(ServiceCommand::SeekAbsolute { position_ms });
+                    }
+                }
             }
             AppCommand::Open(value) => {
                 let lower = value.to_ascii_lowercase();
@@ -1347,7 +1459,7 @@ impl SenzoApp {
             .children(profile_meta);
 
         let search_placeholder = if metrics.narrow {
-            "Search…"
+            "Searchâ€¦"
         } else {
             "Search or paste link"
         };
@@ -1376,7 +1488,7 @@ impl SenzoApp {
                         .flex_none()
                         .text_size(px(15.0))
                         .text_color(rgb(theme::TEXT_MUTED))
-                        .child("⌕"),
+                        .child("âŒ•"),
                 ),
             );
 
@@ -1439,7 +1551,7 @@ impl SenzoApp {
             "Profile".to_owned()
         } else {
             format!(
-                "{} · {}",
+                "{} Â· {}",
                 profile_label,
                 self.snapshot.settings.profiles.len().max(1)
             )
@@ -1447,7 +1559,7 @@ impl SenzoApp {
         let profile_button = components::secondary_button("topbar-profile", profile_button_label)
             .on_click(cx.listener(|this, _, _, cx| this.open_modal(Modal::Profiles, cx)));
 
-        let fullscreen_button = components::ghost_button("topbar-fullscreen", "⛶").on_click(
+        let fullscreen_button = components::ghost_button("topbar-fullscreen", "â›¶").on_click(
             cx.listener(|_this, _, window, _cx| {
                 window.toggle_fullscreen();
             }),
@@ -1519,7 +1631,7 @@ impl SenzoApp {
                 if query.is_empty() {
                     "Search across all connected catalogs from one place.".to_owned()
                 } else {
-                    format!("Results for “{query}” across your connected catalogs.")
+                    format!("Results for â€œ{query}â€ across your connected catalogs.")
                 },
             ),
             Route::Details { id, media_type, .. } => {
@@ -1541,7 +1653,7 @@ impl SenzoApp {
 
         let back_button = if self.history_index > 0 {
             Some(
-                components::ghost_button("header-back", "← Back")
+                components::ghost_button("header-back", "â† Back")
                     .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
             )
         } else {
@@ -1549,7 +1661,7 @@ impl SenzoApp {
         };
         let forward_button = if self.history_index + 1 < self.history.len() {
             Some(
-                components::ghost_button("header-forward", "→")
+                components::ghost_button("header-forward", "â†’")
                     .on_click(cx.listener(|this, _, _, cx| this.forward(cx))),
             )
         } else {

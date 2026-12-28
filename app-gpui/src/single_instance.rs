@@ -15,6 +15,13 @@ pub enum AppCommand {
     Activate,
     Open(String),
     Quit,
+    PlayerToggle,
+    PlayerPlay,
+    PlayerPause,
+    PlayerStop,
+    PlayerNext,
+    PlayerSeekRelativeSecs(i64),
+    PlayerSeekFraction(u32),
 }
 
 pub struct PrimaryInstance {
@@ -170,6 +177,16 @@ fn encode_command(command: &AppCommand) -> anyhow::Result<String> {
             Ok(format!("OPEN\t{value}"))
         }
         AppCommand::Quit => Ok("QUIT".to_owned()),
+        AppCommand::PlayerToggle => Ok("PLAYER_TOGGLE".to_owned()),
+        AppCommand::PlayerPlay => Ok("PLAYER_PLAY".to_owned()),
+        AppCommand::PlayerPause => Ok("PLAYER_PAUSE".to_owned()),
+        AppCommand::PlayerStop => Ok("PLAYER_STOP".to_owned()),
+        AppCommand::PlayerNext => Ok("PLAYER_NEXT".to_owned()),
+        AppCommand::PlayerSeekRelativeSecs(delta) => Ok(format!("PLAYER_SEEK_REL\t{delta}")),
+        AppCommand::PlayerSeekFraction(fraction_bits) => Ok(format!(
+            "PLAYER_SEEK_FRAC\t{}",
+            f32::from_bits(*fraction_bits)
+        )),
     }
 }
 
@@ -179,6 +196,40 @@ fn decode_command(line: &str) -> anyhow::Result<AppCommand> {
     }
     if line == "QUIT" {
         return Ok(AppCommand::Quit);
+    }
+    if line == "PLAYER_TOGGLE" {
+        return Ok(AppCommand::PlayerToggle);
+    }
+    if line == "PLAYER_PLAY" {
+        return Ok(AppCommand::PlayerPlay);
+    }
+    if line == "PLAYER_PAUSE" {
+        return Ok(AppCommand::PlayerPause);
+    }
+    if line == "PLAYER_STOP" {
+        return Ok(AppCommand::PlayerStop);
+    }
+    if line == "PLAYER_NEXT" {
+        return Ok(AppCommand::PlayerNext);
+    }
+    if let Some(value) = line.strip_prefix("PLAYER_SEEK_REL\t") {
+        let delta = value
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| anyhow::anyhow!("invalid seek delta"))?;
+        return Ok(AppCommand::PlayerSeekRelativeSecs(delta));
+    }
+    if let Some(value) = line.strip_prefix("PLAYER_SEEK_FRAC\t") {
+        let fraction = value
+            .trim()
+            .parse::<f32>()
+            .map_err(|_| anyhow::anyhow!("invalid seek fraction"))?;
+        if !fraction.is_finite() {
+            return Err(anyhow::anyhow!("invalid seek fraction"));
+        }
+        return Ok(AppCommand::PlayerSeekFraction(
+            fraction.clamp(0.0, 1.0).to_bits(),
+        ));
     }
     if let Some(value) = line.strip_prefix("OPEN\t") {
         if is_open_command(value) {

@@ -53,6 +53,17 @@ thiserror = "2.0.20"
 turso = "0.7.2"
 tracing = "0.1.44"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+souvlaki = { version = "0.8.3", default-features = false, features = ["use_zbus"] }
+keepawake = "0.6.0"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+] }
 
 # Keep this package independent from the existing Slint desktop workspace.
 [workspace]
