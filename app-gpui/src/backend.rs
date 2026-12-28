@@ -2244,6 +2244,184 @@ async fn play_local_path(
     }
 }
 
+fn details_source_key(id: &str, media_type: &str, video_id: Option<&str>) -> String {
+    format!("{media_type}:{id}:{}", video_id.unwrap_or_default())
+}
+
+fn direct_request_from_model(model: &AppModel) -> Option<DirectRequest> {
+    let selected = model.meta_details.selected.as_ref()?;
+    let resource = model.meta_details.meta_items.iter().find(|resource| {
+        resource.request.path.eq_no_extra(&selected.meta_path)
+    })?;
+    let meta = resource.content.as_ref()?.ready()?;
+    let raw_type = selected.meta_path.r#type.as_str();
+    let media_type = if raw_type.eq_ignore_ascii_case("series") || raw_type.eq_ignore_ascii_case("tv") {
+        "series"
+    } else {
+        "movie"
+    };
+    let meta_id = selected.meta_path.id.clone();
+    let video_id = selected.stream_path.as_ref().map(|path| path.id.clone())
+        .or_else(|| (media_type == "movie").then(|| meta_id.clone()));
+    let video = video_id.as_deref().and_then(|id| meta.videos.iter().find(|video| video.id == id));
+    let imdb_id = if meta_id.starts_with("tt") {
+        Some(meta_id.clone())
+    } else {
+        meta.preview.links.iter().find_map(|link| {
+            if !link.category.eq_ignore_ascii_case("imdb") { return None; }
+            link.url.path().split('/').find(|segment| {
+                segment.strip_prefix("tt").is_some_and(|digits|
+                    (7..=10).contains(&digits.len()) && digits.chars().all(|ch| ch.is_ascii_digit()))
+            }).map(str::to_owned)
+        })
+    };
+    let year = meta.preview.released.map(|released| released.year()).or_else(|| {
+        meta.preview.release_info.as_deref().and_then(|value| value.get(..4))
+            .and_then(|value| value.parse::<i32>().ok())
+    });
+    Some(DirectRequest {
+        imdb_id,
+        meta_id,
+        media_type: media_type.to_owned(),
+        title: meta.preview.name.clone(),
+        year,
+        season: video.and_then(|video| video.series_info.as_ref())
+            .and_then(|info| i32::try_from(info.season).ok()),
+        episode: video.and_then(|video| video.series_info.as_ref())
+            .and_then(|info| i32::try_from(info.episode).ok()),
+        episode_title: video.map(|video| video.title.clone()),
+        video_id,
+    })
+}
+
+async fn resolve_tmdb_id(request: &DirectRequest) -> Result<String, String> {
+    let raw = request.meta_id.trim();
+    if let Some(id) = raw.strip_prefix("tmdb:")
+        && !id.is_empty() && id.chars().all(|ch| ch.is_ascii_digit()) {
+        return Ok(id.to_owned());
+    }
+    if !raw.is_empty() && raw.chars().all(|ch| ch.is_ascii_digit()) {
+        return Ok(raw.to_owned());
+    }
+
+    let mut url = url::Url::parse("https://senzo-api.vercel.app/api/tmdb/search")
+        .map_err(|_| "TMDB lookup URL is invalid".to_owned())?;
+    url.query_pairs_mut()
+        .append_pair("query", request.title.trim())
+        .append_pair("type", if request.media_type == "series" { "tv" } else { "movie" });
+    let response = SafeHttp::new().get_text(url.as_str(), 2 * 1024 * 1024).await
+        .map_err(|error| format!("TMDB lookup failed: {error}"))?;
+    let value: serde_json::Value = serde_json::from_str(&response.body)
+        .map_err(|_| "TMDB lookup returned invalid JSON".to_owned())?;
+    let results = value.get("results").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "TMDB lookup returned no results".to_owned())?;
+    let year = request.year.map(|year| year.to_string());
+    let selected = results.iter().find(|result| {
+        let date_key = if request.media_type == "series" { "first_air_date" } else { "release_date" };
+        let date = result.get(date_key).and_then(serde_json::Value::as_str);
+        year.as_deref().is_some_and(|year| date.is_some_and(|date| date.starts_with(year)))
+    }).or_else(|| results.first())
+        .ok_or_else(|| "No TMDB match was found for this title".to_owned())?;
+    selected.get("id").and_then(serde_json::Value::as_u64).map(|id| id.to_string())
+        .ok_or_else(|| "TMDB result did not include a numeric id".to_owned())
+}
+
+fn schedule_external_source_query(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    id: &str,
+    media_type: &str,
+    video_id: Option<String>,
+) {
+    let query_key = details_source_key(id, media_type, video_id.as_deref());
+    host.set_external_sources(ExternalSourceResults {
+        query_key: query_key.clone(),
+        loading: true,
+        ..Default::default()
+    });
+    host.refresh();
+
+    let host = Arc::clone(host);
+    let core = core.clone();
+    tokio::spawn(async move {
+        let mut request = None;
+        for _ in 0..80 {
+            if host.is_closed() || host.external_sources().query_key != query_key {
+                return;
+            }
+            request = core.model().ok().and_then(|model| {
+                let selected = model.meta_details.selected.as_ref()?;
+                if selected.meta_path.id != id || selected.meta_path.r#type != media_type
+                    || selected.stream_path.as_ref().map(|path| path.id.as_str()) != video_id.as_deref() {
+                    return None;
+                }
+                direct_request_from_model(&model)
+            });
+            if request.is_some() { break; }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+
+        let Some(request) = request else {
+            if host.external_sources().query_key == query_key {
+                host.set_external_sources(ExternalSourceResults {
+                    query_key,
+                    loading: false,
+                    error: Some("Metadata was not ready in time to search external providers.".to_owned()),
+                    ..Default::default()
+                });
+                host.refresh();
+            }
+            return;
+        };
+
+        let plugins = host.plugins();
+        let direct_sources = host.direct_sources();
+        let plugin_enabled = {
+            let snapshot = plugins.snapshot();
+            snapshot.config.enabled && snapshot.config.providers.iter().any(|provider| {
+                provider.enabled && snapshot.config.repositories.iter().any(|repo|
+                    repo.enabled && repo.manifest_url == provider.repository_url)
+            })
+        };
+
+        let plugin_future = async {
+            if !plugin_enabled { return (Vec::new(), None); }
+            match tokio::time::timeout(Duration::from_secs(35), async {
+                let tmdb_id = resolve_tmdb_id(&request).await?;
+                let query = ProviderQuery {
+                    tmdb_id,
+                    media_type: if request.media_type == "series" { "tv".to_owned() } else { "movie".to_owned() },
+                    season: request.season.and_then(|value| u32::try_from(value).ok()),
+                    episode: request.episode.and_then(|value| u32::try_from(value).ok()),
+                };
+                Ok::<Vec<PluginStream>, String>(plugins.run_query(query).await)
+            }).await {
+                Ok(Ok(streams)) => (streams, None),
+                Ok(Err(error)) => (Vec::new(), Some(error)),
+                Err(_) => (Vec::new(), Some("Plugin provider search timed out.".to_owned())),
+            }
+        };
+        let direct_future = async {
+            match tokio::time::timeout(Duration::from_secs(35), direct_sources.resolve(&request)).await {
+                Ok(streams) => streams,
+                Err(_) => Vec::new(),
+            }
+        };
+        let ((plugin_streams, plugin_error), direct_streams) = tokio::join!(plugin_future, direct_future);
+        if host.is_closed() || host.external_sources().query_key != query_key {
+            return;
+        }
+        host.set_external_sources(ExternalSourceResults {
+            query_key,
+            loading: false,
+            plugin_streams,
+            direct_streams,
+            error: plugin_error,
+        });
+        host.refresh();
+    });
+}
+
 async fn play_stream(
     host: &Arc<ServiceHost>,
     core: &CoreRuntime<DesktopEnv, AppModel>,
