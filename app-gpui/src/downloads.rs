@@ -5,7 +5,6 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    net::IpAddr,
     time::Duration,
 };
 
@@ -505,10 +504,15 @@ impl DownloadManager {
         cancellation: &CancellationToken,
     ) -> Result<Option<Response>, DownloadError> {
         let mut url = validate_download_url(&source.url).await?;
+        let original_origin = url.origin();
         for _ in 0..=4 {
             let mut request = self.client.get(url.clone());
-            for (name, value) in &source.headers {
-                request = request.header(name, value);
+            // Authorization/cookie headers may be sent to the provider origin,
+            // but must never follow a redirect to an unrelated CDN or host.
+            if url.origin() == original_origin {
+                for (name, value) in &source.headers {
+                    request = request.header(name, value);
+                }
             }
             if resume_from > 0 {
                 request = request.header(RANGE, format!("bytes={resume_from}-"));
@@ -589,13 +593,17 @@ async fn validate_download_url(raw: &str) -> Result<url::Url, DownloadError> {
     Ok(url)
 }
 
-fn partial_response_starts_at(response: &Response, expected: u64) -> bool {
-    response.headers().get(CONTENT_RANGE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("bytes "))
+fn content_range_starts_at(value: &str, expected: u64) -> bool {
+    value.strip_prefix("bytes ")
         .and_then(|value| value.split_once('-'))
         .and_then(|(start, _)| start.parse::<u64>().ok())
         == Some(expected)
+}
+
+fn partial_response_starts_at(response: &Response, expected: u64) -> bool {
+    response.headers().get(CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| content_range_starts_at(value, expected))
 }
 
 async fn persist_new_job(job: &DownloadJob) -> Result<(), DownloadError> {
@@ -848,5 +856,27 @@ mod tests {
             part_path(Path::new("C:/Media/Movie.mkv")),
             PathBuf::from("C:/Media/Movie.mkv.part")
         );
+    }
+
+    #[test]
+    fn content_range_must_start_at_the_existing_partial_length() {
+        assert!(content_range_starts_at("bytes 1024-2047/4096", 1024));
+        assert!(!content_range_starts_at("bytes 0-2047/4096", 1024));
+        assert!(!content_range_starts_at("bytes */4096", 1024));
+    }
+
+    #[test]
+    fn source_headers_reject_control_characters_and_oversized_values() {
+        assert!(valid_download_header("Authorization", "Bearer token"));
+        assert!(!valid_download_header("Bad\\nName", "value"));
+        assert!(!valid_download_header("X-Token", "bad\\r\\nvalue"));
+        assert!(!valid_download_header("X-Token", &"x".repeat(4097)));
+    }
+
+    #[tokio::test]
+    async fn rejects_local_download_targets_before_network_access() {
+        assert!(validate_download_url("http://127.0.0.1/file.mp4").await.is_err());
+        assert!(validate_download_url("http://localhost/file.mp4").await.is_err());
+        assert!(validate_download_url("file:///tmp/movie.mp4").await.is_err());
     }
 }
