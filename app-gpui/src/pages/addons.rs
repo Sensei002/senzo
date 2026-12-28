@@ -25,7 +25,8 @@ impl SenzoApp {
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(12.0));
+            .gap(px(12.0))
+            .flex_wrap();
         let mut tab_chips = div().flex().items_center().gap(px(8.0));
         for tab in AddonTab::ALL {
             tab_chips = tab_chips.child(
