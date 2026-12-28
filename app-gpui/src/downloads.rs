@@ -91,6 +91,7 @@ pub struct DownloadProgress {
     pub state: DownloadState,
     pub bytes_downloaded: u64,
     pub bytes_total: Option<u64>,
+    pub bytes_per_second: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
@@ -333,6 +334,7 @@ impl DownloadManager {
                     state: DownloadState::Failed,
                     bytes_downloaded: job.bytes_downloaded,
                     bytes_total: job.bytes_total,
+                    bytes_per_second: 0,
                 }));
             }
             manager.active.lock().await.remove(&job.id);
@@ -393,6 +395,9 @@ impl DownloadManager {
             .await
             .map_err(|_| DownloadError::Filesystem)?;
         let mut downloaded = resume_from;
+        let mut rate_window_started = std::time::Instant::now();
+        let mut rate_window_bytes = 0_u64;
+        let mut bytes_per_second = 0_u64;
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             if cancellation.is_cancelled() {
@@ -404,13 +409,22 @@ impl DownloadManager {
             file.write_all(&chunk)
                 .await
                 .map_err(|_| DownloadError::Filesystem)?;
-            downloaded = downloaded.saturating_add(chunk.len() as u64);
+            let chunk_bytes = chunk.len() as u64;
+            downloaded = downloaded.saturating_add(chunk_bytes);
+            rate_window_bytes = rate_window_bytes.saturating_add(chunk_bytes);
+            let rate_elapsed = rate_window_started.elapsed();
+            if rate_elapsed >= Duration::from_millis(500) {
+                bytes_per_second = (rate_window_bytes as f64 / rate_elapsed.as_secs_f64()) as u64;
+                rate_window_started = std::time::Instant::now();
+                rate_window_bytes = 0;
+            }
             update_progress(&job.id, DownloadState::Downloading, downloaded, bytes_total).await?;
             let _ = self.progress.send(Some(DownloadProgress {
                 job_id: job.id.clone(),
                 state: DownloadState::Downloading,
                 bytes_downloaded: downloaded,
                 bytes_total,
+                bytes_per_second,
             }));
         }
         file.flush().await.map_err(|_| DownloadError::Filesystem)?;
@@ -425,6 +439,7 @@ impl DownloadManager {
             state: DownloadState::Completed,
             bytes_downloaded: downloaded,
             bytes_total,
+            bytes_per_second: 0,
         }));
         Ok(())
     }
