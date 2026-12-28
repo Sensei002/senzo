@@ -2,7 +2,7 @@
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
-> **Implementation snapshot reviewed:** `dev-gpui` code commit `41405f6a6770a95439744821049b57608d43b065` (2026-12-27 21:00 UTC); audit reconciliation commit `c8b2174`
+> **Implementation snapshot reviewed:** `dev-gpui` code commit `561fc36ac8a48d55d23bf29ea39fb5944d82d748` (M4 responsive/focus implementation); documentation reflects the live milestone statuses at that snapshot.
 > **Scope:** Replace the Windows Slint presentation layer with a complete native GPUI frontend. Linux and macOS stay on Slint; Android stays on Kotlin/Jetpack Compose.
 
 Companion documents:
@@ -314,19 +314,19 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 ### M4 — GPUI design system and shell parity
 
-**Status: MOSTLY COMPLETE — core shell and controls verified visually; responsive narrow-window and full focus-state matrix remain in M12**
+**Status: IMPLEMENTATION COMPLETE — responsive shell/player layouts, keyboard tab order, visible focus states, accessible compact navigation, and reusable disabled/error states are implemented. Physical Windows keyboard and display-scaling validation remains in the M13 device matrix.**
 
 - [x] Audit app/ui/theme.slint and the reusable components in app/ui/components/.
 - [x] Define GPUI semantic color, typography, spacing, radius, elevation, border, focus, and motion tokens (`app-gpui/src/theme.rs`).
 - [x] Recreate common controls: primary/secondary/outline/danger/ghost/pill buttons, chips, cards, text inputs, toggles, badges, skeletons, state panels, toasts, and modals (`app-gpui/src/components.rs`, `app.rs`).
 - [x] Recreate the current horizontal tab rail and navigation behavior, not just its labels.
 - [x] Recreate the top-level search/profile/header behavior.
-- [ ] Implement responsive behavior for narrow and wide Windows windows.
-- [ ] Implement consistent keyboard focus, tab order, hover, pressed, disabled, selected, and error states.
+- [x] Implement responsive behavior for narrow and wide Windows windows. (`ShellMetrics` drives viewport breakpoints for the top bar, navigation labels, page header, modal, toasts, and content padding; player controls and details/discover/add-on layouts wrap on compact windows.)
+- [x] Implement consistent keyboard focus, tab order, hover, pressed, disabled, selected, and error states. (Tab/Shift-Tab focus traversal, focus-visible outlines, keyboard activation for tab stops, accessible labels, reusable disabled/error controls, invalid text-input styling, and selected chip/tab states.)
 - [x] Keep the component APIs data-driven and reusable across pages.
 - [x] Compare GPUI screenshots against the M1 reference screenshots and tune spacing, layout, typography, color, and imagery. *(Board, Discover, Add-ons, Settings, Details, Library, Calendar and Player visually verified against `docs/reference-gpui/`.)*
 
-**Definition of done:** the common GPUI visual system and application shell are close enough to the current Slint app that individual pages can be migrated without inventing a new design language.
+**Definition of done:** the common GPUI visual system and application shell are close enough to the current Slint app that individual pages can be migrated without inventing a new design language. The code-level responsive/focus implementation is complete; the remaining physical-device checks are tracked in M13 rather than left as unfinished shell implementation.
 
 ### M5 — Home / Board and catalog shelves
 
@@ -656,6 +656,6 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 3. Complete M9 Downloads manager and local media library.
 4. Complete M10 advanced playback features (video shaders, thumbnail previews, playback statistics, spatial audio UI, torrent/server playback, DPI matrix, explicit device-loss simulation).
 5. Complete M11 Windows integrations (tray, taskbar/SMTC media controls, Discord RPC, updater, deep links, crash reporting, PIN-protected profiles, Theme Studio, shortcut editor).
-6. Run M12 motion/performance polish and M13 full feature-parity, packaging, and cutover gates; keep the Windows Slint implementation until owner approval.
+6. Complete M12 motion/performance polish, then run M13 full feature-parity, packaging, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval.
 
 **The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.
