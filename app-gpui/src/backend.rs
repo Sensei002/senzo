@@ -1556,7 +1556,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         }
         ServiceCommand::MoveAddon { transport_url, delta } => {
             let mut order = host.addon_order();
-            let current_urls = core.model().ok().map(|model| model.ctx.profile.addons.into_iter()
+            let current_urls = core.model().ok().map(|model| model.ctx.profile.addons.iter()
                 .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
             order.retain(|url| current_urls.contains(url));
             for url in &current_urls {
@@ -2469,12 +2469,12 @@ fn schedule_external_source_query(
     });
     host.refresh();
 
-    let host = Arc::clone(host);
+    let task_host = Arc::clone(host);
     let core = core.clone();
     let task = tokio::spawn(async move {
         let mut request = None;
         for _ in 0..80 {
-            if host.is_closed() || host.external_sources().query_key != query_key {
+            if task_host.is_closed() || task_host.external_sources().query_key != query_key {
                 return;
             }
             request = core.model().ok().and_then(|model| {
@@ -2490,20 +2490,20 @@ fn schedule_external_source_query(
         }
 
         let Some(request) = request else {
-            if host.external_sources().query_key == query_key {
-                host.set_external_sources(ExternalSourceResults {
+            if task_host.external_sources().query_key == query_key {
+                task_host.set_external_sources(ExternalSourceResults {
                     query_key,
                     loading: false,
                     error: Some("Metadata was not ready in time to search external providers.".to_owned()),
                     ..Default::default()
                 });
-                host.refresh();
+                task_host.refresh();
             }
             return;
         };
 
-        let plugins = host.plugins();
-        let direct_sources = host.direct_sources();
+        let plugins = task_host.plugins();
+        let direct_sources = task_host.direct_sources();
         let plugin_enabled = {
             let snapshot = plugins.snapshot();
             snapshot.config.enabled && snapshot.config.providers.iter().any(|provider| {
@@ -2536,17 +2536,17 @@ fn schedule_external_source_query(
             }
         };
         let ((plugin_streams, plugin_error), direct_streams) = tokio::join!(plugin_future, direct_future);
-        if host.is_closed() || host.external_sources().query_key != query_key {
+        if task_host.is_closed() || task_host.external_sources().query_key != query_key {
             return;
         }
-        host.set_external_sources(ExternalSourceResults {
+        task_host.set_external_sources(ExternalSourceResults {
             query_key,
             loading: false,
             plugin_streams,
             direct_streams,
             error: plugin_error,
         });
-        host.refresh();
+        task_host.refresh();
     });
     *host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
 }
@@ -3205,7 +3205,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let mut addon_order = stored_addon_order.as_deref()
         .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
         .unwrap_or_default();
-    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.into_iter()
+    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.iter()
         .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
     addon_order.retain(|url| installed_addon_urls.contains(url));
     for url in installed_addon_urls {
@@ -3466,7 +3466,7 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     let mut addon_order = stored_addon_order.as_deref()
         .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
         .unwrap_or_default();
-    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.into_iter()
+    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.iter()
         .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
     addon_order.retain(|url| installed_addon_urls.contains(url));
     for url in installed_addon_urls {

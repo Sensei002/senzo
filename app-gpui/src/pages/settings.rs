@@ -1041,13 +1041,13 @@ impl SenzoApp {
                                         cx.notify();
                                     })))
                         } else {
-                            secondary_button(format!("plugin-provider-settings-edit-{index}"), "Settings")
+                            div().child(secondary_button(format!("plugin-provider-settings-edit-{index}"), "Settings")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.plugin_settings_key = Some(settings_key.clone());
                                     this.plugin_settings_input = provider_settings.clone();
                                     this.plugin_settings_focused = false;
                                     cx.notify();
-                                }))
+                                })))
                         }
                     } else {
                         div()
@@ -1388,7 +1388,7 @@ impl SenzoApp {
         if local.loading {
             content = content.child(state_panel(
                 "Scanning media folder",
-                format!("Visited {} entries and indexed {} media file(s).", local.scan.visited, local.scan.matched),
+                &format!("Visited {} entries and indexed {} media file(s).", local.scan.visited, local.scan.matched),
                 theme::ACCENT,
             ));
         }

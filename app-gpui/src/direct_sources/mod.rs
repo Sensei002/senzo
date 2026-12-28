@@ -220,8 +220,8 @@ impl DirectSourcesService {
             custom::validate(&self.http, source).await.map_err(anyhow::Error::msg)?
         } else {
             match id {
-                types::INTERNET_ARCHIVE => archive::validate(&self.http).await.map_err(|e| direct_error(&e))?,
-                types::WIKIMEDIA_COMMONS => commons::validate(&self.http).await.map_err(|e| direct_error(&e))?,
+                types::INTERNET_ARCHIVE => archive::validate(&self.http).await.map_err(|e| anyhow::anyhow!(direct_error(&e)))?,
+                types::WIKIMEDIA_COMMONS => commons::validate(&self.http).await.map_err(|e| anyhow::anyhow!(direct_error(&e)))?,
                 _ => anyhow::bail!("Unknown Direct Source provider."),
             }
         };

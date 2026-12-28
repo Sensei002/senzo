@@ -260,7 +260,7 @@ impl LocalLibraryManager {
 
     pub async fn remove_root(&self, root_id: &str) -> Result<(), LocalLibraryError> {
         self.stop_root_watcher(root_id);
-        let conn = senzo_storage::db::get_conn().await.map_err(|_| LocalLibraryError::Database)?;
+        let mut conn = senzo_storage::db::get_conn().await.map_err(|_| LocalLibraryError::Database)?;
         let transaction = conn.transaction().await.map_err(|_| LocalLibraryError::Database)?;
         transaction.execute("DELETE FROM local_media_items WHERE root_id = ?", [root_id])
             .await.map_err(|_| LocalLibraryError::Database)?;

@@ -644,7 +644,7 @@ fn redacted_config(config: &PluginsConfig) -> PluginsConfig {
 
 fn provider_settings_ref(profile_id: &str, provider_key: &str) -> anyhow::Result<CredentialRef> {
     let digest = Sha256::digest(format!("{profile_id}:{provider_key}").as_bytes());
-    CredentialRef::new(format!("plugin-settings/{}", hex::encode(digest)))
+    Ok(CredentialRef::new(format!("plugin-settings/{}", hex::encode(digest)))?)
 }
 
 fn valid_settings(value: &str) -> String {
