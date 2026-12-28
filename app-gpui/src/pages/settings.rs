@@ -1159,7 +1159,7 @@ impl SenzoApp {
                         .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(source.name.clone()))
                         .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", source.kind.label(), source.url))))
                     .child(secondary_button(format!("direct-custom-toggle-{index}"), if enabled { "Enabled" } else { "Enable" })
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectToggleProvider { id: id.clone(), enabled: !enabled }); cx.notify(); })))
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectToggleProvider { id: toggle_id.clone(), enabled: !enabled }); cx.notify(); })))
                 )
                 .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(status))
                 .child(div().flex().gap(px(8.0))
@@ -1174,7 +1174,7 @@ impl SenzoApp {
                             cx.notify();
                         })))
                     .child(secondary_button(format!("direct-custom-check-{index}"), "Validate")
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectValidate(id.clone())); cx.notify(); })))
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectValidate(validate_id.clone())); cx.notify(); })))
                     .child(danger_button(format!("direct-custom-remove-{index}"), "Remove")
                         .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectRemoveCustom(remove_id.clone())); cx.notify(); })))
                 )
