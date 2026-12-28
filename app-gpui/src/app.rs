@@ -695,6 +695,15 @@ impl SenzoApp {
     ) {
         let key = event.keystroke.key.as_str();
         let modifiers = &event.keystroke.modifiers;
+        if key == "tab" {
+            if modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if key == "escape" {
             if self.modal.is_some() {
                 self.close_modal(cx);
