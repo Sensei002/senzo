@@ -376,6 +376,7 @@ struct ServiceHost {
     download_snapshot: Mutex<DownloadsSnapshot>,
     local_library_snapshot: Mutex<LocalLibrarySnapshot>,
     external_sources: Mutex<ExternalSourceResults>,
+    external_source_task: Mutex<Option<JoinHandle<()>>>,
     snapshot_tx: watch::Sender<AppSnapshot>,
     last_snapshot: Mutex<AppSnapshot>,
     playback: Mutex<Option<PlaybackSession>>,
@@ -544,6 +545,9 @@ impl ServiceHost {
     async fn shutdown(&self) {
         if !self.shutdown.begin() {
             return;
+        }
+        if let Some(task) = self.external_source_task.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            task.abort();
         }
         logging::info("services: shutdown requested");
         let active_profile = self.extras().active_profile_id;
@@ -2394,6 +2398,9 @@ fn schedule_external_source_query(
     let id = id.to_owned();
     let media_type = media_type.to_owned();
     let query_key = details_source_key(&id, &media_type, video_id.as_deref());
+    if let Some(previous) = host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        previous.abort();
+    }
     host.set_external_sources(ExternalSourceResults {
         query_key: query_key.clone(),
         loading: true,
@@ -2403,7 +2410,7 @@ fn schedule_external_source_query(
 
     let host = Arc::clone(host);
     let core = core.clone();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let mut request = None;
         for _ in 0..80 {
             if host.is_closed() || host.external_sources().query_key != query_key {
@@ -2480,6 +2487,7 @@ fn schedule_external_source_query(
         });
         host.refresh();
     });
+    *host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
 }
 
 async fn play_stream(
@@ -3186,6 +3194,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         download_snapshot: Mutex::new(download_snapshot),
         local_library_snapshot: Mutex::new(local_snapshot),
         external_sources: Mutex::new(ExternalSourceResults::default()),
+        external_source_task: Mutex::new(None),
         snapshot_tx,
         last_snapshot: Mutex::new(initial_snapshot),
         playback: Mutex::new(None),
