@@ -4,5 +4,6 @@
 //! standalone GPUI workspace does not need the Slint desktop workspace's
 //! `windows`/`winit` dependency stack.
 
+pub mod tray;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod win32;

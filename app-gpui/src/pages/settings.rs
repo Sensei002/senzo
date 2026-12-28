@@ -204,6 +204,81 @@ impl SenzoApp {
             );
         body = body.child(clear);
 
+        let server_url = core.streaming_server_url.to_string();
+        let server_status = if self.snapshot.streaming_server_available {
+            "connected/available"
+        } else if let Some(error) = self.snapshot.streaming_server_error.as_deref() {
+            error
+        } else {
+            "not available"
+        };
+        let server_row = div()
+            .w_full()
+            .py(px(10.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .child("Streaming server"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!("URL: {server_url}")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!("Status: {server_status}")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Needed for torrent/magnet/archive playback. Native server is not bundled in this GPUI build."),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(
+                        secondary_button("setting-reload-streaming-server", "Reload").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.send(ServiceCommand::ReloadStreamingServer);
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        secondary_button("setting-default-streaming-server", "Use local default").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                let mut next = this.snapshot.settings.core.clone();
+                                if let Ok(url) = url::Url::parse("http://127.0.0.1:11470/") {
+                                    next.streaming_server_url = url;
+                                    this.send(ServiceCommand::ApplyCoreSettings(next));
+                                    this.send(ServiceCommand::ReloadStreamingServer);
+                                    this.push_notice("Streaming server URL set to local default (http://127.0.0.1:11470/).".to_owned());
+                                }
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+            );
+        body = body.child(server_row);
+
         panel()
             .p(px(18.0))
             .flex()
@@ -1106,6 +1181,28 @@ impl SenzoApp {
                         }
                         cx.notify();
                     })))
+                    .child(secondary_button("settings-upload-diagnostics", "Upload diagnostics").on_click(cx.listener(|this, _, _, cx| {
+                        let Some(endpoint) = crash_report_endpoint() else {
+                            this.push_notice("Crash report endpoint is not configured (set SENZO_CRASH_REPORT_ENDPOINT).".to_owned());
+                            cx.notify();
+                            return;
+                        };
+                        this.push_notice("Uploading diagnostics...".to_owned());
+                        cx.notify();
+                        cx.spawn(async move |this, cx| {
+                            let result = std::thread::spawn(move || upload_diagnostics_bundle(&endpoint))
+                                .join()
+                                .unwrap_or_else(|_| Err("diagnostics upload thread panicked".to_owned()));
+                            let _ = this.update(cx, |app, cx| {
+                                match result {
+                                    Ok(msg) => app.push_notice(msg),
+                                    Err(error) => app.push_notice(format!("Could not upload diagnostics: {error}")),
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    })))
                     .child(secondary_button("settings-export-backup", "Export backup").on_click(cx.listener(|this, _, _, cx| {
                         let backend = this.backend.clone();
                         std::thread::spawn(move || {
@@ -1143,6 +1240,13 @@ impl SenzoApp {
                     .child(secondary_button("settings-check-updates", "Check for updates").on_click(cx.listener(|this, _, _, cx| {
                         this.check_for_updates(cx);
                     })))
+                    .child(secondary_button("settings-open-releases", "Open releases page").on_click(cx.listener(|this, _, _, cx| {
+                        let _ = std::process::Command::new("explorer")
+                            .arg("https://github.com/Sensei002/senzo/releases/latest")
+                            .spawn();
+                        this.push_notice("Opened releases page.".to_owned());
+                        cx.notify();
+                    })))
                     .child(secondary_button("settings-restart-app", "Restart app").on_click(cx.listener(|_this, _, _, cx| {
                         restart_app();
                         cx.notify();
@@ -1155,9 +1259,9 @@ impl SenzoApp {
                     .text_color(rgb(theme::TEXT_PRIMARY))
                     .child("Known limitations in this GPUI build"),
             )
-            .child(bullet("Torrent/magnet/archive playback resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (M10)."))
+            .child(bullet("Torrent/magnet/archive playback resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (Settings > General shows status/URL and can reload or set local default)."))
             .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, local backup/restore/diagnostics export, and Discord Rich Presence toggle/activity sync."))
-            .child(bullet("Native tray menu/panel, taskbar/SMTC media controls, automatic in-app updater install flow, and a full hot Theme Studio/custom window chrome editor remain platform-limited or pending (M11). Crash-report upload has a config path (SENZO_CRASH_REPORT_ENDPOINT) but no endpoint is configured by default."))
+            .child(bullet("Native Win32 tray icon/menu (Show/Quit) is wired. Taskbar/SMTC media controls, automatic in-app updater install flow, and a full hot Theme Studio/custom window chrome editor remain platform-limited or pending (M11). Crash-report upload is manual and only active when SENZO_CRASH_REPORT_ENDPOINT is configured; no endpoint is configured by default."))
             .child(bullet("Embedded-player seek thumbnails are wired in code; physical Windows QA (HDR/DPI/device-loss/low-end perf/keyboard display scaling) remains pending (M10/M13)."))
     }
 }
@@ -2522,12 +2626,8 @@ fn crash_report_endpoint() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn export_diagnostics_bundle() -> Result<String, String> {
+fn build_diagnostics_report() -> String {
     let logs = senzo_storage::paths::get().logs();
-    let out_dir = logs.join("diagnostics");
-    std::fs::create_dir_all(&out_dir).map_err(|error| error.to_string())?;
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    let out = out_dir.join(format!("diagnostics-{stamp}.txt"));
     let mut report = String::new();
     report.push_str("SENZO GPUI diagnostics\n");
     report.push_str(&format!("version: {}\n", env!("CARGO_PKG_VERSION")));
@@ -2544,7 +2644,7 @@ fn export_diagnostics_bundle() -> Result<String, String> {
         crash_report_endpoint().unwrap_or_else(|| "(not configured)".to_owned())
     ));
     report.push_str("\n== recent log files ==\n");
-    if let Ok(entries) = std::fs::read_dir(logs) {
+    if let Ok(entries) = std::fs::read_dir(&logs) {
         let mut files: Vec<_> = entries
             .flatten()
             .filter(|entry| entry.path().is_file())
@@ -2568,6 +2668,42 @@ fn export_diagnostics_bundle() -> Result<String, String> {
             }
         }
     }
+    report
+}
+
+fn upload_diagnostics_bundle(endpoint: &str) -> Result<String, String> {
+    let url =
+        url::Url::parse(endpoint).map_err(|error| format!("invalid endpoint URL: {error}"))?;
+    if url.scheme() != "https" && url.scheme() != "http" {
+        return Err("endpoint must use http or https".to_owned());
+    }
+    let report = build_diagnostics_report();
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(format!("senzo-gpui/{}", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .post(url)
+        .header("content-type", "text/plain; charset=utf-8")
+        .body(report)
+        .send()
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        Ok(format!("Diagnostics uploaded ({status})."))
+    } else {
+        Err(format!("upload failed ({status})"))
+    }
+}
+
+fn export_diagnostics_bundle() -> Result<String, String> {
+    let logs = senzo_storage::paths::get().logs();
+    let out_dir = logs.join("diagnostics");
+    std::fs::create_dir_all(&out_dir).map_err(|error| error.to_string())?;
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let out = out_dir.join(format!("diagnostics-{stamp}.txt"));
+    let report = build_diagnostics_report();
     std::fs::write(&out, report).map_err(|error| error.to_string())?;
     Ok(out.display().to_string())
 }

@@ -58,6 +58,8 @@ fn main() {
     };
     let startup_error = startup_stage_error.or(backend_error);
 
+    platform::tray::start();
+
     application()
         .with_http_client(http_client::shared_client())
         .run(move |cx: &mut App| {

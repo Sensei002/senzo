@@ -730,6 +730,9 @@ impl SenzoApp {
                 cx.activate(true);
                 self.push_notice("SENZO is already running.".to_owned());
             }
+            AppCommand::Quit => {
+                cx.quit();
+            }
             AppCommand::Open(value) => {
                 let lower = value.to_ascii_lowercase();
                 if lower.starts_with("magnet:") || lower.ends_with(".torrent") {

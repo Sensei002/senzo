@@ -14,6 +14,7 @@ const MAX_COMMAND_BYTES: usize = 16 * 1024;
 pub enum AppCommand {
     Activate,
     Open(String),
+    Quit,
 }
 
 pub struct PrimaryInstance {
@@ -168,12 +169,16 @@ fn encode_command(command: &AppCommand) -> anyhow::Result<String> {
             }
             Ok(format!("OPEN\t{value}"))
         }
+        AppCommand::Quit => Ok("QUIT".to_owned()),
     }
 }
 
 fn decode_command(line: &str) -> anyhow::Result<AppCommand> {
     if line == "ACTIVATE" {
         return Ok(AppCommand::Activate);
+    }
+    if line == "QUIT" {
+        return Ok(AppCommand::Quit);
     }
     if let Some(value) = line.strip_prefix("OPEN\t") {
         if is_open_command(value) {
