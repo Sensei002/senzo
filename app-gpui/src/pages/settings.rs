@@ -970,6 +970,10 @@ impl SenzoApp {
                 content = content.child(section_heading(&repository_name, &format!("{count} provider(s)")));
             }
             let key = provider.key.clone();
+            let toggle_key = key.clone();
+            let test_key = key.clone();
+            let settings_key = key.clone();
+            let provider_settings = provider.settings.clone();
             let enabled = provider.enabled;
             let status = plugins.provider_status.iter().find(|(item, _)| item == &key).map(|(_, status)| status.clone()).unwrap_or_default();
             content = content.child(
@@ -980,7 +984,7 @@ impl SenzoApp {
                             .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(provider.description.clone())))
                         .child(secondary_button(format!("plugin-provider-toggle-{index}"), if enabled { "Enabled" } else { "Enable" })
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::PluginSetProviderEnabled { key: key.clone(), enabled: !enabled });
+                                this.send(ServiceCommand::PluginSetProviderEnabled { key: toggle_key.clone(), enabled: !enabled });
                                 cx.notify();
                             })))
                     )
@@ -988,7 +992,7 @@ impl SenzoApp {
                     .child(if status.message.is_empty() { div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child("Not tested") } else { div().text_size(px(10.0)).text_color(rgb(if status.error { theme::DANGER } else { theme::SUCCESS })).child(status.message) })
                     .child(secondary_button(format!("plugin-provider-test-{index}"), "Test script")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::PluginTestProvider(key.clone()));
+                            this.send(ServiceCommand::PluginTestProvider(test_key.clone()));
                             cx.notify();
                         })))
                     .child(if provider.has_settings {
@@ -996,7 +1000,7 @@ impl SenzoApp {
                             let settings_input = text_input_shell(
                                 format!("plugin-provider-settings-{index}"),
                                 &self.plugin_settings_input,
-                                "Provider settings as a JSON object, e.g. {\\\"apiKey\\\":\\\"...\\\"}",
+                                "Provider settings as a JSON object, e.g. {\"apiKey\":\"...\"}",
                                 self.plugin_settings_focused,
                                 &self.plugin_settings_focus,
                             )
@@ -1039,8 +1043,8 @@ impl SenzoApp {
                         } else {
                             secondary_button(format!("plugin-provider-settings-edit-{index}"), "Settings")
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.plugin_settings_key = Some(key.clone());
-                                    this.plugin_settings_input = provider.settings.clone();
+                                    this.plugin_settings_key = Some(settings_key.clone());
+                                    this.plugin_settings_input = provider_settings.clone();
                                     this.plugin_settings_focused = false;
                                     cx.notify();
                                 }))
@@ -1079,12 +1083,12 @@ impl SenzoApp {
                         .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(health)))
                     .child(secondary_button(format!("direct-builtin-toggle-{id}"), if enabled { "Enabled" } else { "Enable" })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::DirectToggleProvider { id: id.clone(), enabled: !enabled });
+                            this.send(ServiceCommand::DirectToggleProvider { id: toggle_id.clone(), enabled: !enabled });
                             cx.notify();
                         })))
                     .child(secondary_button(format!("direct-builtin-validate-{id}"), "Check")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::DirectValidate(id.clone()));
+                            this.send(ServiceCommand::DirectValidate(validate_id.clone()));
                             cx.notify();
                         })))
             );
@@ -1143,6 +1147,10 @@ impl SenzoApp {
         content = content.child(section_heading("My custom sources", &format!("{} saved", direct.config.custom.len())));
         for (index, source) in direct.config.custom.iter().enumerate() {
             let id = source.id.clone();
+            let toggle_id = id.clone();
+            let edit_id = id.clone();
+            let validate_id = id.clone();
+            let remove_id = id.clone();
             let enabled = source.enabled;
             let status = direct.health.iter().find(|(key, _)| key == &id).map(|(_, health)| health.status.clone()).unwrap_or_else(|| "Not checked".to_owned());
             content = content.child(panel().p(px(12.0)).flex().flex_col().gap(px(7.0))
@@ -1157,7 +1165,7 @@ impl SenzoApp {
                 .child(div().flex().gap(px(8.0))
                     .child(secondary_button(format!("direct-custom-edit-{index}"), "Edit")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(source) = this.snapshot.direct_sources.config.custom.iter().find(|source| source.id == id) {
+                            if let Some(source) = this.snapshot.direct_sources.config.custom.iter().find(|source| source.id == edit_id) {
                                 this.direct_source_edit_id = Some(source.id.clone());
                                 this.direct_source_name_input = source.name.clone();
                                 this.direct_source_url_input = source.url.clone();
@@ -1168,7 +1176,7 @@ impl SenzoApp {
                     .child(secondary_button(format!("direct-custom-check-{index}"), "Validate")
                         .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectValidate(id.clone())); cx.notify(); })))
                     .child(danger_button(format!("direct-custom-remove-{index}"), "Remove")
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectRemoveCustom(id.clone())); cx.notify(); })))
+                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectRemoveCustom(remove_id.clone())); cx.notify(); })))
                 )
             );
         }
