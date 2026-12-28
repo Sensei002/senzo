@@ -373,6 +373,7 @@ struct ServiceHost {
     plugins: Mutex<PluginsService>,
     direct_sources: Mutex<DirectSourcesService>,
     downloads: DownloadManager,
+    credentials: Arc<dyn credential_store::CredentialStore>,
     local_library: LocalLibraryManager,
     download_snapshot: Mutex<DownloadsSnapshot>,
     local_library_snapshot: Mutex<LocalLibrarySnapshot>,
@@ -3237,6 +3238,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         plugins: Mutex::new(plugins.clone()),
         direct_sources: Mutex::new(direct_sources.clone()),
         downloads: downloads.clone(),
+        credentials: credential_store.clone(),
         local_library: local_library.clone(),
         download_snapshot: Mutex::new(download_snapshot),
         local_library_snapshot: Mutex::new(local_snapshot),
@@ -3429,12 +3431,28 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
         logging::warn(&format!("downloads: could not pause previous profile: {error}"));
     }
     let (core, events) = build_runtime_for_profile().await?;
-    let plugins = PluginsService::load(profile.id.clone()).await
+    let plugins = PluginsService::load(profile.id.clone(), host.credentials.clone()).await
         .context("could not load the selected profile's plugin configuration")?;
+    let addon_order_key = format!("gpui.addon-order.{}", profile.id);
+    let stored_addon_order = senzo_storage::db::get_setting(&addon_order_key).await?;
+    let mut addon_order = stored_addon_order.as_deref()
+        .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
+        .unwrap_or_default();
+    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.into_iter()
+        .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+    addon_order.retain(|url| installed_addon_urls.contains(url));
+    for url in installed_addon_urls {
+        if !addon_order.contains(&url) { addon_order.push(url); }
+    }
     let direct_sources = DirectSourcesService::load(profile.id.clone()).await
         .context("could not load the selected profile's Direct Sources configuration")?;
 
-    // Stop projecting the previous profile before swapping the core handle.
+    // Stop projecting and resolving the previous profile before swapping its services.
+    if let Some(task) = host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        task.abort();
+    }
+    host.set_external_sources(ExternalSourceResults::default());
+    host.set_addon_order(addon_order);
     if let Some(task) = host
         .shutdown
         .snapshot_task
