@@ -80,9 +80,12 @@ fn parse_arguments(args: impl IntoIterator<Item = OsString>) -> StartupArguments
 }
 
 fn is_open_command(value: &str) -> bool {
-    value.starts_with("stremio:")
-        || value.starts_with("magnet:")
-        || value.to_ascii_lowercase().ends_with(".torrent")
+    let lower = value.to_ascii_lowercase();
+    lower.starts_with("stremio:")
+        || lower.starts_with("magnet:")
+        || lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.ends_with(".torrent")
 }
 
 fn accept_commands(listener: TcpListener, commands: Sender<AppCommand>) {

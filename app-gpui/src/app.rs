@@ -731,15 +731,24 @@ impl SenzoApp {
                 self.push_notice("SENZO is already running.".to_owned());
             }
             AppCommand::Open(value) => {
-                if value.to_ascii_lowercase().starts_with("magnet:")
-                    || value.to_ascii_lowercase().ends_with(".torrent")
-                {
+                let lower = value.to_ascii_lowercase();
+                if lower.starts_with("magnet:") || lower.ends_with(".torrent") {
                     self.push_notice(
                         "Magnet and torrent links need the native streaming server stack, which is not bundled in this GPUI build yet. Use a direct HTTP stream, or open the link in the Slint SENZO client.".to_owned(),
                     );
                     logging::warn(&format!(
                         "magnet/torrent deep link not supported in GPUI build: {value}"
                     ));
+                    return;
+                }
+                if lower.starts_with("http://") || lower.starts_with("https://") {
+                    self.send(ServiceCommand::PlayExternalStream {
+                        url: value.clone(),
+                        headers: Vec::new(),
+                        title: "External stream".to_owned(),
+                        subtitle: value.clone(),
+                    });
+                    self.navigate(Route::Player, cx);
                     return;
                 }
                 match parse_stremio_deep_link(&value) {
@@ -1005,9 +1014,12 @@ impl SenzoApp {
         if query.is_empty() {
             return;
         }
-        if query.starts_with("magnet:")
-            || query.to_ascii_lowercase().ends_with(".torrent")
-            || query.to_ascii_lowercase().starts_with("stremio:")
+        let lower = query.to_ascii_lowercase();
+        if lower.starts_with("magnet:")
+            || lower.ends_with(".torrent")
+            || lower.starts_with("stremio:")
+            || lower.starts_with("http://")
+            || lower.starts_with("https://")
         {
             self.search_focused = false;
             window.focus(&self.root_focus, cx);
