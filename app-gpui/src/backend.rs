@@ -2906,6 +2906,7 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         status: if let Some(error) = job.error_code { format!("{status} · {error}") } else { status.to_owned() },
         bytes_downloaded: job.bytes_downloaded,
         bytes_total: job.bytes_total,
+        bytes_per_second: 0,
         progress,
         can_pause: active,
         can_resume: retryable,
@@ -2983,9 +2984,26 @@ async fn load_local_library_snapshot(scan: ScanProgress) -> LocalLibrarySnapshot
 }
 
 async fn refresh_download_snapshot(host: &Arc<ServiceHost>) {
+    refresh_download_snapshot_with_progress(host, None).await;
+}
+
+async fn refresh_download_snapshot_with_progress(
+    host: &Arc<ServiceHost>,
+    progress: Option<downloads::DownloadProgress>,
+) {
     if host.is_closed() { return; }
     let profile_id = host.extras().active_profile_id;
-    let snapshot = load_download_snapshot(&profile_id).await;
+    let mut snapshot = load_download_snapshot(&profile_id).await;
+    if let Some(progress) = progress {
+        if let Some(job) = snapshot.jobs.iter_mut().find(|job| job.id == progress.job_id) {
+            job.bytes_downloaded = progress.bytes_downloaded;
+            job.bytes_total = progress.bytes_total;
+            job.bytes_per_second = progress.bytes_per_second;
+            if let Some(total) = progress.bytes_total.filter(|total| *total > 0) {
+                job.progress = (progress.bytes_downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32;
+            }
+        }
+    }
     if host.is_closed() { return; }
     host.set_download_snapshot(snapshot);
     host.refresh();
@@ -3186,7 +3204,8 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let download_host = Arc::clone(&host);
     tokio::spawn(async move {
         while download_progress.changed().await.is_ok() {
-            refresh_download_snapshot(&download_host).await;
+            let progress = download_progress.borrow().clone();
+            refresh_download_snapshot_with_progress(&download_host, progress).await;
         }
     });
     let mut scan_progress = local_library.subscribe();
