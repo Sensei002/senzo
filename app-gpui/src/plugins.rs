@@ -327,6 +327,14 @@ impl PluginsService {
         senzo_storage::db::set_setting(&key, &value).await?;
         Ok(())
     }
+    async fn delete_provider_secrets(&self, references: Vec<CredentialRef>) {
+        for reference in references {
+            if let Err(error) = self.credentials.delete(&reference).await {
+                tracing::warn!(error = %error, "Could not remove retired provider credentials from the OS vault");
+            }
+        }
+    }
+
     fn invalidate_results(&self) {
         self.results.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.scripts.lock().unwrap_or_else(PoisonError::into_inner).clear();
@@ -447,6 +455,8 @@ impl PluginsService {
         match load_repository(&self.http, url).await {
             Ok(content) => {
                 let mut config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
+                let previous_providers = config.providers.iter().filter(|provider| provider.repository_url == url)
+                    .cloned().collect::<Vec<_>>();
                 if let Some(repo) = config.repositories.iter_mut().find(|repo| repo.manifest_url == url) {
                     if !content.name.is_empty() { repo.name = content.name.clone(); }
                     repo.version = content.version.clone();
@@ -454,8 +464,12 @@ impl PluginsService {
                     repo.last_updated = now_seconds();
                 }
                 merge_repository(&mut config, url, content)?;
+                let current_providers = config.providers.iter().filter(|provider| provider.repository_url == url)
+                    .cloned().collect::<Vec<_>>();
+                let retired_refs = retired_settings_refs(&previous_providers, &current_providers);
                 drop(config);
                 self.persist().await?;
+                self.delete_provider_secrets(retired_refs).await;
                 self.invalidate_results();
                 self.set_status(url, "Up to date", false);
             }
@@ -490,11 +504,16 @@ impl PluginsService {
     pub async fn remove_repository(&self, url: &str) -> anyhow::Result<()> {
         if url == DEFAULT_MANIFEST_URL { anyhow::bail!("The built-in SENZO repository cannot be removed. Disable it instead."); }
         let mut config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
+        let retired_refs = config.providers.iter().filter(|provider| provider.repository_url == url)
+            .filter_map(|provider| provider.settings_ref.clone())
+            .filter_map(|reference| CredentialRef::new(reference).ok())
+            .collect::<Vec<_>>();
         config.repositories.retain(|repo| repo.manifest_url != url);
         config.providers.retain(|provider| provider.repository_url != url);
         drop(config);
         self.invalidate_results();
         self.persist().await?;
+        self.delete_provider_secrets(retired_refs).await;
         self.set_message("Plugin repository removed.", false);
         Ok(())
     }
@@ -605,6 +624,16 @@ fn display_url(url: &str) -> String {
 fn now_seconds() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_secs()).unwrap_or_default()
 }
+fn retired_settings_refs(previous: &[PluginProvider], current: &[PluginProvider]) -> Vec<CredentialRef> {
+    let current_refs = current.iter().filter_map(|provider| provider.settings_ref.as_deref()).collect::<HashSet<_>>();
+    let mut seen = HashSet::new();
+    previous.iter()
+        .filter_map(|provider| provider.settings_ref.as_deref())
+        .filter(|reference| !current_refs.contains(reference) && seen.insert(*reference))
+        .filter_map(|reference| CredentialRef::new(reference.to_owned()).ok())
+        .collect()
+}
+
 fn redacted_config(config: &PluginsConfig) -> PluginsConfig {
     let mut persisted = config.clone();
     for provider in &mut persisted.providers {
@@ -763,6 +792,20 @@ mod tests {
         assert_eq!(first, second);
         assert_ne!(first, other_profile);
         assert!(!first.expose_id().contains("example.com"));
+    }
+
+    #[test]
+    fn removed_or_replaced_providers_retire_their_secret_refs() {
+        let previous = vec![
+            PluginProvider { key: "old".to_owned(), settings_ref: Some("plugin-settings/old".to_owned()), ..Default::default() },
+            PluginProvider { key: "kept".to_owned(), settings_ref: Some("plugin-settings/kept".to_owned()), ..Default::default() },
+        ];
+        let current = vec![PluginProvider {
+            key: "kept".to_owned(), settings_ref: Some("plugin-settings/kept".to_owned()), ..Default::default()
+        }];
+        let retired = retired_settings_refs(&previous, &current);
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0].expose_id(), "plugin-settings/old");
     }
 
     #[test]
