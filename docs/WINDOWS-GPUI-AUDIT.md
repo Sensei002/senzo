@@ -1,6 +1,6 @@
 # SENZO Windows GPUI Migration — M1 Feature & UX Audit
 
-> **Status:** Complete — this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `41405f6` (2026-12-27 UTC); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
+> **Status:** Complete — this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `561fc36` (M4 responsive/focus implementation); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
 > **Original audit baseline:** `dev-gpui` at `a3b4d28` (code snapshot equivalent to the green CI baseline `4066f6997b6bfabe52c918160634210be0315fa5`, run `52079040405`); this is a historical audit baseline, not the current implementation snapshot.
 > **Reference implementation:** the existing Slint desktop app (`app/`) remains the behavioral and visual source of truth until the GPUI cutover is approved.
 
@@ -45,8 +45,8 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 ### GPUI navigation status
 
-- Horizontal tab rail exposes Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, and Settings. Plugins and Downloads are navigation destinations but their full workflows remain placeholders.
-- Discover category chips cover All, Movies, Shows, Anime, and Kids. Search, Details, Player, and Add-on Details are implemented routes; route history supports Back/Forward.
+- Responsive horizontal tab rail exposes Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, and Settings; compact windows abbreviate visible labels while preserving full accessible names. Plugins and Downloads are navigation destinations but their full workflows remain placeholders.
+- Tab and Shift-Tab keyboard navigation, focus-visible outlines, keyboard activation for focusable controls, and route history Back/Forward are implemented. Discover category chips cover All, Movies, Shows, Anime, and Kids. Search, Details, Player, and Add-on Details are implemented routes.
 - The shell includes toasts, modals, profile controls, fullscreen/close-player shortcuts, and keyboard shortcuts.
 - Direct Sources remains unported. Theme Studio is not implemented. Plugins and Downloads remain honest placeholders.
 
@@ -148,9 +148,9 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 | Component | Purpose | GPUI equivalent |
 |---|---|---|
-| `sidebar.slint` | Primary navigation, narrow icon rail, double-click, accessibility | Horizontal tab rail and route navigation implemented; narrow-window behavior/focus parity pending |
-| `button.slint`, `chip.slint` | Variants, pressed/hover/disabled/focus states, motion | Common button variants and chips implemented; complete interaction-state parity pending |
-| `text_input.slint`, `search.slint`, `select.slint`, `checkbox.slint`, `toggle.slint`, `slider.slint`, `number_input.slint`, `radio_button.slint`, `color_input.slint` | Form controls | Text input, search, toggles and page-specific filter controls implemented; full control inventory/state parity pending |
+| `sidebar.slint` | Primary navigation, narrow icon rail, double-click, accessibility | Responsive horizontal tab rail, compact labels with full accessible names, and Tab/Shift-Tab navigation implemented; physical DPI/keyboard QA tracked in M13 |
+| `button.slint`, `chip.slint` | Variants, pressed/hover/disabled/focus states, motion | Common variants now include hover, pressed, keyboard focus-visible, tab stop, and selected states; shared disabled control style is available. Motion polish remains M12 |
+| `text_input.slint`, `search.slint`, `select.slint`, `checkbox.slint`, `toggle.slint`, `slider.slint`, `number_input.slint`, `radio_button.slint`, `color_input.slint` | Form controls | Text/search inputs are tab stops with focus-visible and invalid-state styling; toggle/filter controls are implemented per page. The full Slint control inventory (select, number/radio/color inputs) remains outside M4 |
 | `media_card.slint`, `media_carousel.slint`, `media_rows.slint`, `hero_carousel.slint`, `horizontal_scroll.slint`, `fallback_image.slint`, `meta_preview.slint`, `meta_row.slint` | Media presentation & shelves | Poster cards, hero carousel, shelf scrolling, artwork loading and metadata previews implemented; large-list virtualization/performance validation pending |
 | `loading_placeholders.slint`, `boot_screen.slint`, `transition.slint` | Loading/boot/motion | Startup/error panels and loading skeletons implemented; coherent route/dialog motion system pending |
 | `toast.slint`, `feedback.slint`, `overlays.slint` (PopupMenuSurface, ModalDialog, BottomSheet, ContextMenuSurface), `share_prompt.slint`, `event_modal.slint` | Feedback & overlays | Toasts and common modals implemented; remaining specialized dialogs/surfaces pending |
