@@ -135,13 +135,13 @@ impl LocalLibraryManager {
     pub async fn scan(&self, root: LocalRoot) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
         let progress = self.progress.clone();
         let root_for_scan = root.clone();
-        let items = tokio::task::spawn_blocking(move || scan_root(&root_for_scan, &progress))
+        let (items, visited) = tokio::task::spawn_blocking(move || scan_root(&root_for_scan, &progress))
             .await
             .map_err(|_| LocalLibraryError::Scan)??;
         persist_scan(&root, &items).await?;
         let _ = self.progress.send(ScanProgress {
             root_id: root.id,
-            visited: items.len() as u64,
+            visited,
             matched: items.len() as u64,
             complete: true,
             error: None,
@@ -374,7 +374,7 @@ pub async fn item_by_id(id: &str) -> Result<Option<LocalMediaItem>, LocalLibrary
 fn scan_root(
     root: &LocalRoot,
     progress: &watch::Sender<ScanProgress>,
-) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
+) -> Result<(Vec<LocalMediaItem>, u64), LocalLibraryError> {
     let walker = WalkDir::new(&root.path)
         .follow_links(false)
         .max_depth(if root.recursive { usize::MAX } else { 1 });
@@ -384,7 +384,7 @@ fn scan_root(
         .into_iter()
         .filter_entry(|entry| !entry.path_is_symlink())
     {
-        let Ok(entry) = entry else { continue };
+        let entry = entry.map_err(|_| LocalLibraryError::Scan)?;
         if !entry.file_type().is_file() {
             continue;
         }
@@ -404,7 +404,7 @@ fn scan_root(
             });
         }
     }
-    Ok(items)
+    Ok((items, visited))
 }
 
 fn inspect_media_file(root: &LocalRoot, path: &Path) -> Result<LocalMediaItem, LocalLibraryError> {
