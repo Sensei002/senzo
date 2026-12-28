@@ -364,6 +364,10 @@ impl SenzoApp {
             let selected = details.selected_video_id.as_deref() == Some(episode.id.as_str());
             let mut row = div()
                 .id(gpui::SharedString::from(format!("episode-row-{index}")))
+                .tab_index(0)
+                .aria_label(format!("Play episode {}", episode.episode))
+                .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+                .active(|style| style.bg(rgb(theme::SURFACE_RAISED)))
                 .w_full()
                 .p(px(10.0))
                 .rounded(px(theme::RADIUS_CONTROL))
