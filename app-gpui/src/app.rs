@@ -54,6 +54,19 @@ impl Tab {
         }
     }
 
+    pub const fn compact_label(self) -> &'static str {
+        match self {
+            Self::Board => "Board",
+            Self::Discover => "Discover",
+            Self::Library => "Library",
+            Self::Calendar => "Cal",
+            Self::Addons => "Add-ons",
+            Self::Plugins => "Plugins",
+            Self::Downloads => "Files",
+            Self::Settings => "Prefs",
+        }
+    }
+
     pub const fn eyebrow(self) -> &'static str {
         match self {
             Self::Board => "HOME",
@@ -193,6 +206,61 @@ pub struct Toast {
     pub message: String,
     pub tone: u32,
     pub expires_at: Instant,
+}
+
+/// Layout metrics derived from the live GPUI viewport. All measurements are
+/// logical pixels so the shell follows Windows DPI scaling automatically.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShellMetrics {
+    narrow: bool,
+    compact: bool,
+    horizontal_padding: f32,
+    topbar_gap: f32,
+    topbar_height: f32,
+    search_width: f32,
+    nav_gap: f32,
+    tab_font_compact: bool,
+    page_title_size: f32,
+    show_page_subtitle: bool,
+    toast_width: f32,
+    modal_width: f32,
+    modal_max_height: f32,
+}
+
+impl ShellMetrics {
+    fn from_viewport(width: f32, height: f32) -> Self {
+        let width = if width.is_finite() { width.max(320.0) } else { 1280.0 };
+        let height = if height.is_finite() { height.max(240.0) } else { 720.0 };
+        let narrow = width < 700.0;
+        let compact = width < 960.0;
+        let horizontal_padding = if narrow { 12.0 } else if compact { 18.0 } else { 24.0 };
+        let search_width = if width < 540.0 {
+            150.0
+        } else if narrow {
+            180.0
+        } else if width < 900.0 {
+            240.0
+        } else if width < 1120.0 {
+            320.0
+        } else {
+            440.0
+        };
+        Self {
+            narrow,
+            compact,
+            horizontal_padding,
+            topbar_gap: if narrow { 8.0 } else if compact { 12.0 } else { 16.0 },
+            topbar_height: if narrow { 56.0 } else { theme::TOPBAR_HEIGHT },
+            search_width,
+            nav_gap: if narrow { 4.0 } else { 8.0 },
+            tab_font_compact: width < 700.0,
+            page_title_size: if narrow { 22.0 } else if compact { 25.0 } else { 28.0 },
+            show_page_subtitle: width >= 540.0,
+            toast_width: (width - horizontal_padding * 2.0 - 12.0).clamp(220.0, 360.0),
+            modal_width: (width - horizontal_padding * 2.0).clamp(280.0, 720.0),
+            modal_max_height: (height - horizontal_padding * 2.0).clamp(220.0, 640.0),
+        }
+    }
 }
 
 pub struct SenzoApp {
@@ -693,12 +761,38 @@ impl SenzoApp {
         cx.notify();
     }
 
-    fn render_top_bar(&self, cx: &mut Context<Self>) -> Div {
+    fn render_top_bar(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Div {
         let living_room = self.snapshot.settings.app.living_room_mode;
         let profile_label = if self.snapshot.profile_name.is_empty() {
             "Local Profile".to_owned()
         } else {
             self.snapshot.profile_name.clone()
+        };
+
+        let brand_meta = if metrics.narrow {
+            None
+        } else {
+            Some(
+                div()
+                    .w(px(1.0))
+                    .h(px(22.0))
+                    .bg(rgba(theme::DIVIDER)),
+            )
+        };
+        let profile_meta = if metrics.narrow {
+            None
+        } else {
+            Some(
+                div()
+                    .text_size(px(10.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(if living_room {
+                        "LIVING ROOM".to_owned()
+                    } else {
+                        profile_label.clone()
+                    }),
+            )
         };
 
         let brand = div()
@@ -713,24 +807,19 @@ impl SenzoApp {
                     .text_color(rgb(theme::ACCENT))
                     .child("SENZO"),
             )
-            .child(div().w(px(1.0)).h(px(22.0)).bg(rgba(theme::DIVIDER)))
-            .child(
-                div()
-                    .text_size(px(10.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child(if living_room {
-                        "LIVING ROOM".to_owned()
-                    } else {
-                        profile_label.clone()
-                    }),
-            );
+            .children(brand_meta)
+            .children(profile_meta);
 
-        let search = div().relative().w(px(440.0)).flex_none().child(
+        let search_placeholder = if metrics.narrow {
+            "Search…"
+        } else {
+            "Search or paste link"
+        };
+        let search = div().relative().w(px(metrics.search_width)).flex_none().child(
             components::text_input_shell(
                 "global-search",
                 &self.search_input,
-                "Search or paste link",
+                search_placeholder,
                 self.search_focused,
                 &self.search_focus,
             )
@@ -759,7 +848,7 @@ impl SenzoApp {
                 .absolute()
                 .top(px(46.0))
                 .left(px(0.0))
-                .w(px(440.0))
+                .w(px(metrics.search_width))
                 .p(px(6.0))
                 .rounded(px(theme::RADIUS_CARD))
                 .bg(rgb(theme::CARD_BACKGROUND))
@@ -803,13 +892,18 @@ impl SenzoApp {
             None
         };
 
-        let profile_button = components::secondary_button(
-            "topbar-profile",
+        let profile_button_label = if metrics.compact {
+            "Profile".to_owned()
+        } else {
             format!(
                 "{} · {}",
                 profile_label,
                 self.snapshot.settings.profiles.len().max(1)
-            ),
+            )
+        };
+        let profile_button = components::secondary_button(
+            "topbar-profile",
+            profile_button_label,
         )
         .on_click(cx.listener(|this, _, _, cx| this.open_modal(Modal::Profiles, cx)));
 
@@ -822,11 +916,11 @@ impl SenzoApp {
         div()
             .w_full()
             .flex_none()
-            .h(px(theme::TOPBAR_HEIGHT))
-            .px(px(24.0))
+            .h(px(metrics.topbar_height))
+            .px(px(metrics.horizontal_padding))
             .flex()
             .items_center()
-            .gap(px(16.0))
+            .gap(px(metrics.topbar_gap))
             .child(brand)
             .child(div().flex_1().min_w(px(0.0)))
             .child(search.children(suggestions))
@@ -842,22 +936,24 @@ impl SenzoApp {
             )
     }
 
-    fn render_tab_rail(&self, cx: &mut Context<Self>) -> Div {
+    fn render_tab_rail(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Div {
         let active = self.active_tab();
         div()
             .w_full()
             .flex_none()
-            .px(px(24.0))
-            .pb(px(10.0))
+            .px(px(metrics.horizontal_padding))
+            .pb(px(if metrics.narrow { 8.0 } else { 10.0 }))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(metrics.nav_gap))
             .children(Tab::ALL.iter().map(|tab| {
                 let tab = *tab;
                 components::tab_pill(
                     SharedString::from(format!("tab-{}", tab.label())),
+                    if metrics.tab_font_compact { tab.compact_label() } else { tab.label() },
                     tab.label(),
                     active == Some(tab),
+                    metrics.tab_font_compact,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     window.focus(&this.root_focus, cx);
@@ -866,7 +962,7 @@ impl SenzoApp {
             }))
     }
 
-    fn render_page_header(&self, cx: &mut Context<Self>) -> Div {
+    fn render_page_header(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Div {
         let (eyebrow, title, subtitle) = match &self.route {
             Route::Tab(tab) => (
                 tab.eyebrow().to_owned(),
@@ -936,8 +1032,8 @@ impl SenzoApp {
         div()
             .w_full()
             .flex_none()
-            .px(px(24.0))
-            .pb(px(14.0))
+            .px(px(metrics.horizontal_padding))
+            .pb(px(if metrics.narrow { 10.0 } else { 14.0 }))
             .flex()
             .items_end()
             .justify_between()
@@ -958,44 +1054,49 @@ impl SenzoApp {
                     )
                     .child(
                         div()
-                            .text_size(px(28.0))
+                            .text_size(px(metrics.page_title_size))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(theme::TEXT_PRIMARY))
                             .truncate()
                             .child(title),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
-                            .truncate()
-                            .child(subtitle),
-                    ),
+                    .children(if metrics.show_page_subtitle {
+                        Some(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(rgb(theme::TEXT_SECONDARY))
+                                .truncate()
+                                .child(subtitle),
+                        )
+                    } else {
+                        None
+                    }),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(if metrics.narrow { 4.0 } else { 8.0 }))
                     .flex_none()
+                    .flex_wrap()
                     .children(back_button)
                     .children(forward_button)
                     .children(console_pill),
             )
     }
 
-    fn render_toasts(&self) -> Option<Div> {
+    fn render_toasts(&self, metrics: ShellMetrics) -> Option<Div> {
         if self.toasts.is_empty() {
             return None;
         }
         let mut stack = div()
             .absolute()
-            .bottom(px(20.0))
-            .right(px(20.0))
+            .bottom(px(metrics.horizontal_padding))
+            .right(px(metrics.horizontal_padding))
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .w(px(360.0));
+            .w(px(metrics.toast_width));
         for toast in self.toasts.iter().rev() {
             stack = stack.child(
                 div()
@@ -1029,7 +1130,7 @@ impl SenzoApp {
         Some(stack)
     }
 
-    fn render_modal(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn render_modal(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Option<Div> {
         let modal = self.modal?;
         let body = match modal {
             Modal::Profiles => self.render_profiles_modal(cx),
@@ -1055,8 +1156,8 @@ impl SenzoApp {
                 .child(
                     div()
                         .id("modal-scroll")
-                        .w(px(720.0))
-                        .max_h(px(640.0))
+                        .w(px(metrics.modal_width))
+                        .max_h(px(metrics.modal_max_height))
                         .overflow_y_scroll()
                         .rounded(px(16.0))
                         .bg(rgb(theme::CARD_BACKGROUND))
@@ -1081,6 +1182,11 @@ impl SenzoApp {
 
 impl Render for SenzoApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let metrics = ShellMetrics::from_viewport(
+            viewport.width.as_f32(),
+            viewport.height.as_f32(),
+        );
         if !self.initial_focus_applied {
             self.initial_focus_applied = true;
             window.focus(&self.root_focus, cx);
@@ -1128,9 +1234,9 @@ impl Render for SenzoApp {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_root_key(event, window, cx);
             }))
-            .child(self.render_top_bar(cx))
-            .child(self.render_tab_rail(cx))
-            .child(self.render_page_header(cx))
+            .child(self.render_top_bar(cx, metrics))
+            .child(self.render_tab_rail(cx, metrics))
+            .child(self.render_page_header(cx, metrics))
             .child(
                 div()
                     .id(scroll_id)
@@ -1138,11 +1244,11 @@ impl Render for SenzoApp {
                     .min_h(px(0.0))
                     .w_full()
                     .overflow_y_scroll()
-                    .px(px(24.0))
+                    .px(px(metrics.horizontal_padding))
                     .pb(px(32.0))
                     .child(self.render_content(cx)),
             )
-            .children(self.render_toasts())
-            .children(self.render_modal(cx))
+            .children(self.render_toasts(metrics))
+            .children(self.render_modal(cx, metrics))
     }
 }
