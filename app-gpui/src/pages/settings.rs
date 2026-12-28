@@ -1259,9 +1259,9 @@ impl SenzoApp {
                     .text_color(rgb(theme::TEXT_PRIMARY))
                     .child("Known limitations in this GPUI build"),
             )
-            .child(bullet("Torrent/magnet/archive playback resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (Settings > General shows status/URL and can reload or set local default)."))
+            .child(bullet("Torrent/magnet/archive playback (including plugin torrent/info-hash streams) resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (Settings > General shows status/URL and can reload or set local default)."))
             .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, local backup/restore/diagnostics export, and Discord Rich Presence toggle/activity sync."))
-            .child(bullet("Native Win32 tray icon/menu (Show/Quit) is wired. Taskbar/SMTC media controls, automatic in-app updater install flow, and a full hot Theme Studio/custom window chrome editor remain platform-limited or pending (M11). Crash-report upload is manual and only active when SENZO_CRASH_REPORT_ENDPOINT is configured; no endpoint is configured by default."))
+            .child(bullet("Native Win32 tray icon/menu (Show/Quit), taskbar thumbnail play/pause+progress button, and SMTC/media-key integration (souvlaki + keepawake) are wired. Automatic in-app updater install flow and a full hot Theme Studio/custom window chrome editor remain platform-limited or pending (M11). Crash-report upload is manual and only active when SENZO_CRASH_REPORT_ENDPOINT is configured; no endpoint is configured by default."))
             .child(bullet("Embedded-player seek thumbnails are wired in code; physical Windows QA (HDR/DPI/device-loss/low-end perf/keyboard display scaling) remains pending (M10/M13)."))
     }
 }
