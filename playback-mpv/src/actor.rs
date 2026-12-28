@@ -476,31 +476,31 @@ fn load_media_file(
                 && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-            let valid_value = !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','));
+            let valid_value = !value.chars().any(|ch| matches!(ch, '\r' | '\n'));
             (valid_name && valid_value).then(|| format!("{name}: {value}"))
         })
-        .collect::<Vec<_>>()
-        .join(",");
+        .collect::<Vec<_>>();
 
     // Per-file load options prevent clearing a global MPV property while
     // asynchronous demuxer requests may still be starting.
-    let mut options = load_file_options(url, start_at).unwrap_or_default();
-    if !fields.is_empty() {
-        if !options.is_empty() {
-            options.push(',');
-        }
-        options.push_str("http-header-fields=");
-        options.push_str(&fields);
-    }
+    let options = load_file_options(url, start_at);
 
     set_optional_double(client, "ab-loop-a", None)
         .and_then(|()| set_optional_double(client, "ab-loop-b", None))
         .and_then(|()| {
-            if options.is_empty() {
-                client.command(&["loadfile", url, "replace"])
-            } else {
-                client.command(&["loadfile", url, "replace", "-1", &options])
+            // Reset per-play headers so stale values never leak into the next stream.
+            // Use change-list to avoid per-file option comma-escaping issues.
+            client.command(&["change-list", "http-header-fields", "clr"])
+        })
+        .and_then(|()| {
+            for field in &fields {
+                client.command(&["change-list", "http-header-fields", "append", field])?;
             }
+            Ok(())
+        })
+        .and_then(|()| match options {
+            Some(options) => client.command(&["loadfile", url, "replace", "-1", &options]),
+            None => client.command(&["loadfile", url, "replace"]),
         })
 }
 
