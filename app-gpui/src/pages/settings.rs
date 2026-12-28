@@ -763,7 +763,7 @@ impl SenzoApp {
                     .child("Known limitations in this GPUI build"),
             )
             .child(bullet("Torrent and streaming-server playback require the bundled streaming server, which is not linked into the GPUI package yet (M10)."))
-            .child(bullet("Plugin runtime, Direct Sources, Downloads, and local media are still on the Slint client (M8/M9)."))
+            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, and local media folders."))
             .child(bullet("Tray, taskbar media controls, Discord Rich Presence, updater, and crash reporting are not ported yet (M11)."))
             .child(bullet("PIN-protected profiles and Theme Studio customization are not ported yet (M11)."))
     }
