@@ -362,6 +362,11 @@ pub enum PlaybackCommand {
         url: String,
         start_at: Option<f64>,
     },
+    LoadWithHeaders {
+        url: String,
+        start_at: Option<f64>,
+        headers: Vec<(String, String)>,
+    },
     Stop,
     SetPaused(bool),
     TogglePaused,
@@ -454,6 +459,31 @@ fn load_file_options(url: &str, start_at: Option<f64>) -> Option<String> {
         options.push(format!("start={start_at:.3}"));
     }
     (!options.is_empty()).then(|| options.join(","))
+}
+
+fn load_media_file(
+    client: &MpvClient,
+    url: &str,
+    start_at: Option<f64>,
+    headers: &[(String, String)],
+) -> Result<(), MpvError> {
+    let fields = headers.iter().filter_map(|(name, value)| {
+        let valid_name = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+        let valid_value = !value.contains(['\\r', '\\n']) && !value.contains(',');
+        (valid_name && valid_value).then(|| format!("{name}: {value}"))
+    }).collect::<Vec<_>>().join(",");
+    if !fields.is_empty() {
+        client.set_string("http-header-fields", &fields)?;
+    }
+    let file_options = load_file_options(url, start_at);
+    let loaded = set_optional_double(client, "ab-loop-a", None)
+        .and_then(|()| set_optional_double(client, "ab-loop-b", None))
+        .and_then(|()| match file_options {
+            Some(options) => client.command(&["loadfile", url, "replace", "-1", &options]),
+            None => client.command(&["loadfile", url, "replace"]),
+        });
+    let reset = client.set_string("http-header-fields", "");
+    loaded.and(reset)
 }
 
 /// Formats an explicit extractor path as an MPV `script-opts` entry.
@@ -1323,7 +1353,7 @@ fn handle_command(
     spatial_audio: &mut SpatialAudioRuntime,
     load_requested_at: &mut Option<Instant>,
 ) -> bool {
-    let fatal_error = matches!(&command, PlaybackCommand::Load { .. });
+    let fatal_error = matches!(&command, PlaybackCommand::Load { .. } | PlaybackCommand::LoadWithHeaders { .. });
     let result = match command {
         PlaybackCommand::Load { url, start_at } => {
             let hdr_mode = state.hdr_mode;
@@ -1331,23 +1361,25 @@ fn handle_command(
             let spatial_audio_requested = state.spatial_audio_requested;
             let spatial_audio_applied = state.spatial_audio_applied;
             *state = PlaybackState {
-                loading: true,
-                paused: false,
-                hdr_mode,
-                hdr_passthrough_available,
-                spatial_audio_requested,
-                spatial_audio_applied,
-                ..PlaybackState::default()
+                loading: true, paused: false, hdr_mode, hdr_passthrough_available,
+                spatial_audio_requested, spatial_audio_applied, ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
             *load_requested_at = Some(Instant::now());
-            let file_options = load_file_options(&url, start_at);
-            set_optional_double(client, "ab-loop-a", None)
-                .and_then(|()| set_optional_double(client, "ab-loop-b", None))
-                .and_then(|()| match file_options {
-                    Some(options) => client.command(&["loadfile", &url, "replace", "-1", &options]),
-                    None => client.command(&["loadfile", &url, "replace"]),
-                })
+            load_media_file(client, &url, start_at, &[])
+        }
+        PlaybackCommand::LoadWithHeaders { url, start_at, headers } => {
+            let hdr_mode = state.hdr_mode;
+            let hdr_passthrough_available = state.hdr_passthrough_available;
+            let spatial_audio_requested = state.spatial_audio_requested;
+            let spatial_audio_applied = state.spatial_audio_applied;
+            *state = PlaybackState {
+                loading: true, paused: false, hdr_mode, hdr_passthrough_available,
+                spatial_audio_requested, spatial_audio_applied, ..PlaybackState::default()
+            };
+            sink(PlaybackEvent::State(Arc::new(state.clone())));
+            *load_requested_at = Some(Instant::now());
+            load_media_file(client, &url, start_at, &headers)
         }
         PlaybackCommand::Stop => {
             client.abort_async_command(ADD_SUBTITLE_COMMAND_REPLY_ID);
