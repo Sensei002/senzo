@@ -439,6 +439,7 @@ pub struct DownloadJobView {
     pub status: String,
     pub bytes_downloaded: u64,
     pub bytes_total: Option<u64>,
+    pub bytes_per_second: u64,
     pub progress: f32,
     pub can_pause: bool,
     pub can_resume: bool,
