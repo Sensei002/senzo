@@ -398,6 +398,7 @@ struct PendingPlayback {
     start_at: Option<f64>,
     title: String,
     subtitle: String,
+    headers: Vec<(String, String)>,
 }
 
 #[derive(Clone, Default)]
@@ -2206,6 +2207,7 @@ async fn play_local_path(
         start_at: None,
         title,
         subtitle: "Local media".to_owned(),
+        headers: Vec::new(),
     };
     publish_player_snapshot(host, PlayerSnapshot {
         active: true,
@@ -2237,6 +2239,60 @@ async fn play_local_path(
                 subtitle: pending.subtitle,
                 error: Some(format!("{error:#}")),
                 ..Default::default()
+            });
+        }
+    } else {
+        *host.pending_playback.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+    }
+}
+
+async fn play_external_stream(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    url: String,
+    headers: Vec<(String, String)>,
+    title: String,
+    subtitle: String,
+) {
+    let parsed = match url::Url::parse(url.trim()) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() => parsed,
+        _ => {
+            host.notice(SnapshotTopic::Player, "This external stream does not contain a valid HTTP(S) media URL.");
+            return;
+        }
+    };
+    let safe_headers = headers.into_iter().filter(|(name, value)| {
+        !name.is_empty() && name.len() <= 128
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            && value.len() <= 4096 && !value.contains(['\\r', '\\n', ','])
+    }).take(24).collect::<Vec<_>>();
+    let pending = PendingPlayback {
+        url: parsed.to_string(), start_at: None,
+        title: if title.trim().is_empty() { "SENZO".to_owned() } else { title },
+        subtitle, headers: safe_headers,
+    };
+    publish_player_snapshot(host, PlayerSnapshot {
+        active: true, loading: true, title: pending.title.clone(), subtitle: pending.subtitle.clone(),
+        volume: 1.0, speed: 1.0, ..Default::default()
+    });
+    if let Some(session) = host.playback.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
+            title: pending.title.clone(), subtitle: pending.subtitle.clone(),
+        };
+        if let Err(error) = session.controller.send(PlaybackCommand::LoadWithHeaders {
+            url: pending.url, start_at: None, headers: pending.headers,
+        }) {
+            host.notice(SnapshotTopic::Player, format!("Could not load external stream: {error}"));
+        }
+        return;
+    }
+    let hwnd = *host.player_hwnd.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(hwnd) = hwnd {
+        if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
+            host.notice(SnapshotTopic::Player, format!("Could not play external stream: {error:#}"));
+            publish_player_snapshot(host, PlayerSnapshot {
+                active: true, title: pending.title, subtitle: pending.subtitle,
+                error: Some(format!("{error:#}")), ..Default::default()
             });
         }
     } else {
@@ -2525,6 +2581,7 @@ async fn play_stream(
         start_at: resolved.start_at,
         title: resolved.title,
         subtitle: resolved.subtitle,
+        headers: Vec::new(),
     };
     publish_player_snapshot(
         host,
@@ -2657,9 +2714,10 @@ async fn start_playback_session(
     let _ = audio_passthrough;
     let _ = controller.send(PlaybackCommand::SetVolume(1.0));
     let _ = controller.send(PlaybackCommand::SetMuted(false));
-    let _ = controller.send(PlaybackCommand::Load {
+    let _ = controller.send(PlaybackCommand::LoadWithHeaders {
         url: pending.url.clone(),
         start_at: pending.start_at,
+        headers: pending.headers.clone(),
     });
     logging::info(&format!(
         "player: started embedded MPV for {:?} ({})",
