@@ -1017,20 +1017,17 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 |(current_id, current_type)| current_id == &id && current_type == &media_type,
             );
             let meta_loaded = core.model().ok().is_some_and(|model| {
-                model
-                    .meta_details
-                    .selected
-                    .as_ref()
-                    .is_some_and(|selected| {
-                        selected.meta_path.id == id && selected.meta_path.r#type == media_type
-                    })
-                    && model
-                        .meta_details
-                        .meta_items
-                        .iter()
-                        .any(|item| item.content.is_some())
+                model.meta_details.selected.as_ref().is_some_and(|selected| {
+                    selected.meta_path.id == id
+                        && selected.meta_path.r#type == media_type
+                        && selected.stream_path.as_ref().map(|path| path.id.as_str()) == video_id.as_deref()
+                }) && model.meta_details.meta_items.iter().any(|item| item.content.is_some())
             });
             if already_selected && meta_loaded {
+                let expected_key = details_source_key(&id, &media_type, video_id.as_deref());
+                if host.external_sources().query_key != expected_key {
+                    schedule_external_source_query(host, &core, &id, &media_type, video_id);
+                }
                 return;
             }
             host.set_view(SnapshotView {
