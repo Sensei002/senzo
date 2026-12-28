@@ -3126,14 +3126,14 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let credential_store: Arc<dyn credential_store::CredentialStore> =
         Arc::new(credential_store::PlatformCredentialStore::default());
     core_env::install_credential_store(credential_store.clone());
-    let downloads = DownloadManager::new(credential_store, 3);
+    let downloads = DownloadManager::new(credential_store.clone(), 3);
     let local_library = LocalLibraryManager::default();
 
     let (profile_id, profile_name, profile_count) = load_active_profile().await?;
     core_env::set_active_profile_scope(profile_id.clone());
 
     let (core, events) = build_runtime_for_profile().await?;
-    let plugins = PluginsService::load(profile_id.clone()).await
+    let plugins = PluginsService::load(profile_id.clone(), credential_store.clone()).await
         .context("could not load the active profile's plugin configuration")?;
     let direct_sources = DirectSourcesService::load(profile_id.clone()).await
         .context("could not load the active profile's Direct Sources configuration")?;
