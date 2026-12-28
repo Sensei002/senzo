@@ -18,6 +18,7 @@ use std::{
 };
 
 use anyhow::Context as _;
+use chrono::Datelike;
 use core_env::DesktopEnv;
 use futures::{FutureExt as _, StreamExt as _};
 use playback_mpv::{
@@ -79,7 +80,8 @@ use tokio::{
 use crate::{
     downloads::{self, DownloadManager, DownloadSource, DownloadSourceKind, DownloadState},
     local_library::{self, LocalLibraryManager, LocalMediaType, ScanProgress},
-    direct_sources::{DirectSourcesService, types::CustomSourceKind},
+    direct_sources::{DirectSourcesService, net::SafeHttp, types::{CustomSourceKind, DirectRequest, DirectStream}},
+    plugin_runtime::{PluginStream, ProviderQuery},
     plugins::PluginsService,
     logging,
     services::{
@@ -253,6 +255,12 @@ pub enum ServiceCommand {
     PlayStream {
         stream_index: usize,
     },
+    PlayExternalStream {
+        url: String,
+        headers: Vec<(String, String)>,
+        title: String,
+        subtitle: String,
+    },
     AttachPlayerSurface {
         hwnd: isize,
     },
@@ -367,11 +375,21 @@ struct ServiceHost {
     local_library: LocalLibraryManager,
     download_snapshot: Mutex<DownloadsSnapshot>,
     local_library_snapshot: Mutex<LocalLibrarySnapshot>,
+    external_sources: Mutex<ExternalSourceResults>,
     snapshot_tx: watch::Sender<AppSnapshot>,
     last_snapshot: Mutex<AppSnapshot>,
     playback: Mutex<Option<PlaybackSession>>,
     pending_playback: Mutex<Option<PendingPlayback>>,
     player_hwnd: Mutex<Option<isize>>,
+}
+
+#[derive(Clone, Default)]
+struct ExternalSourceResults {
+    query_key: String,
+    loading: bool,
+    plugin_streams: Vec<PluginStream>,
+    direct_streams: Vec<DirectStream>,
+    error: Option<String>,
 }
 
 #[derive(Clone)]
@@ -446,6 +464,14 @@ impl ServiceHost {
 
     fn download_snapshot(&self) -> DownloadsSnapshot {
         self.download_snapshot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn external_sources(&self) -> ExternalSourceResults {
+        self.external_sources.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set_external_sources(&self, snapshot: ExternalSourceResults) {
+        *self.external_sources.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
     }
 
     fn local_library_snapshot(&self) -> LocalLibrarySnapshot {
@@ -1009,7 +1035,8 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             host.set_view(SnapshotView {
                 selected_discover_preview: Some((id.clone(), media_type.clone())),
             });
-            dispatch_load_meta_details(&core, &id, &media_type, video_id);
+            dispatch_load_meta_details(&core, &id, &media_type, video_id.clone());
+            schedule_external_source_query(host, &core, &id, &media_type, video_id);
         }
         ServiceCommand::InstallSelectedDiscoverAddon => {
             let result = core.model().ok().map(|model| {
@@ -1753,6 +1780,9 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         }
         ServiceCommand::PlayStream { stream_index } => {
             play_stream(host, &core, stream_index).await;
+        }
+        ServiceCommand::PlayExternalStream { url, headers, title, subtitle } => {
+            play_external_stream(host, &core, url, headers, title, subtitle).await;
         }
         ServiceCommand::AttachPlayerSurface { hwnd } => {
             *host
@@ -2756,6 +2786,29 @@ fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost
             ..Default::default()
         }
     };
+    let external = host.external_sources();
+    if let Some(details) = snapshot.details.as_mut() {
+        let key = details_source_key(&details.id, &details.media_type, details.selected_video_id.as_deref());
+        if key == external.query_key {
+            details.plugin_streams = external.plugin_streams.iter().map(|stream| {
+                crate::services::snapshot::PluginStreamView {
+                    provider_name: stream.provider_name.clone(), name: stream.name.clone(),
+                    description: stream.description.clone(), url: stream.url.clone(),
+                    info_hash: stream.info_hash.clone(), file_idx: stream.file_idx, format: stream.format.clone(),
+                    headers: stream.headers.clone(), subtitles: stream.subtitles.clone(), seeders: stream.seeders,
+                }
+            }).collect();
+            details.direct_streams = external.direct_streams.iter().map(|stream| {
+                crate::services::snapshot::DirectStreamView {
+                    provider_name: stream.provider_name.clone(), name: stream.title.clone(), url: stream.url.clone(),
+                    quality: stream.quality.clone(), language: stream.language.clone(), video_format: stream.video_format.clone(),
+                    subtitles: stream.subtitles.clone(), headers: stream.headers.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
+                }
+            }).collect();
+            details.external_sources_loading = external.loading;
+            details.external_sources_error = external.error.clone();
+        }
+    }
     snapshot.plugins = host.plugins().snapshot();
     snapshot.direct_sources = host.direct_sources().snapshot();
     snapshot.downloads = host.download_snapshot();
@@ -2874,6 +2927,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         local_library: local_library.clone(),
         download_snapshot: Mutex::new(download_snapshot),
         local_library_snapshot: Mutex::new(local_snapshot),
+        external_sources: Mutex::new(ExternalSourceResults::default()),
         snapshot_tx,
         last_snapshot: Mutex::new(initial_snapshot),
         playback: Mutex::new(None),
