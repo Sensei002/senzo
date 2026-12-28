@@ -20,6 +20,7 @@ mod player_features;
 mod plugin_runtime;
 mod plugins;
 mod services;
+mod single_instance;
 mod startup;
 mod theme;
 
@@ -36,6 +37,11 @@ fn main() {
         }
         Err(error) => (None, Some(format!("{error:#}"))),
     };
+
+    let start_hidden = startup_context
+        .as_ref()
+        .map(|context| context.start_hidden)
+        .unwrap_or(false);
 
     let (backend, backend_error) = if startup_stage_error.is_none() {
         match backend::start() {
@@ -69,6 +75,8 @@ fn main() {
             )
             .detach_and_log_err(cx);
 
-            cx.activate(true);
+            if !start_hidden {
+                cx.activate(true);
+            }
         });
 }

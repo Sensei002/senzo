@@ -13,6 +13,7 @@ use crate::{
     backend::{BackendHandle, ServiceCommand},
     components, logging,
     services::{events::TopicFilter, snapshot::AppSnapshot},
+    single_instance::AppCommand,
     startup::StartupContext,
     theme,
 };
@@ -154,6 +155,21 @@ impl Route {
 pub enum Modal {
     Profiles,
     AddonDetails,
+    CommandPalette,
+    Onboarding,
+}
+
+#[derive(Clone, Debug)]
+enum PaletteAction {
+    GoTab(Tab),
+    OpenProfiles,
+    OpenShortcuts,
+    ReloadBoard,
+    ReloadAddons,
+    ReloadLibrary,
+    ReloadCalendar,
+    ToggleFullscreen,
+    ClosePlayer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,6 +396,11 @@ pub struct SenzoApp {
     pub(crate) profile_role: &'static str,
     pub(crate) profile_name_focused: bool,
     pub(crate) profile_name_focus: FocusHandle,
+    // Command palette / onboarding
+    pub(crate) palette_query: String,
+    pub(crate) palette_focused: bool,
+    pub(crate) palette_focus: FocusHandle,
+    pub(crate) onboarding_seen: bool,
     // Board hero carousel and lazy shelf loading
     pub(crate) hero_index: usize,
     pub(crate) hero_hovered: bool,
@@ -394,6 +415,7 @@ pub struct SenzoApp {
     pub(crate) _snapshot_task: Option<Task<()>>,
     pub(crate) _notice_task: Option<Task<()>>,
     pub(crate) _timer_task: Option<Task<()>>,
+    pub(crate) _command_task: Option<Task<()>>,
     pub(crate) _quit_subscription: Option<Subscription>,
     pub(crate) _startup: Option<StartupContext>,
 }
@@ -409,7 +431,7 @@ impl SenzoApp {
         cx: &mut Context<Self>,
         backend: Option<BackendHandle>,
         startup_error: Option<String>,
-        startup_context: Option<StartupContext>,
+        mut startup_context: Option<StartupContext>,
     ) -> Self {
         let snapshot = backend
             .as_ref()
@@ -468,6 +490,10 @@ impl SenzoApp {
             profile_role: "standard",
             profile_name_focused: false,
             profile_name_focus: cx.focus_handle(),
+            palette_query: String::new(),
+            palette_focused: false,
+            palette_focus: cx.focus_handle(),
+            onboarding_seen: false,
             hero_index: 0,
             hero_hovered: false,
             board_range_inflight: None,
@@ -479,9 +505,22 @@ impl SenzoApp {
             _snapshot_task: None,
             _notice_task: None,
             _timer_task: None,
+            _command_task: None,
             _quit_subscription: None,
-            _startup: startup_context,
+            _startup: None,
         };
+
+        let (initial_command, forwarded_commands, start_hidden) =
+            if let Some(mut ctx) = startup_context.take() {
+                let initial = ctx.initial_command.take();
+                let commands = ctx.forwarded_commands.take();
+                let hidden = ctx.start_hidden;
+                app._startup = Some(ctx);
+                (initial, commands, hidden)
+            } else {
+                (None, None, false)
+            };
+        let _ = start_hidden; // hidden/tray startup is not fully wired in GPUI yet.
 
         // Graceful shutdown: abort background work, close subscriptions and
         // checkpoint the shared SENZO database before the process exits.
@@ -615,7 +654,113 @@ impl SenzoApp {
             }
         }));
 
+        app.onboarding_seen = onboarding_marker_path()
+            .map(|p| p.exists())
+            .unwrap_or(false);
+        if !app.onboarding_seen && app.startup_error.is_none() && !start_hidden {
+            app.modal = Some(Modal::Onboarding);
+        }
+
+        if let Some(command) = initial_command {
+            app.handle_app_command(command, cx);
+        }
+        if let Some(receiver) = forwarded_commands {
+            app._command_task = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    match receiver.try_recv() {
+                        Ok(command) => {
+                            let updated = this.update(cx, |app, cx| {
+                                app.handle_app_command(command, cx);
+                                cx.notify();
+                            });
+                            if updated.is_err() {
+                                break;
+                            }
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(250))
+                                .await;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    }
+                }
+            }));
+        }
+
         app
+    }
+
+    pub(crate) fn handle_app_command(&mut self, command: AppCommand, cx: &mut Context<Self>) {
+        match command {
+            AppCommand::Activate => {
+                cx.activate(true);
+                self.push_notice("SENZO is already running.".to_owned());
+            }
+            AppCommand::Open(value) => {
+                if value.starts_with("magnet:") || value.to_ascii_lowercase().ends_with(".torrent")
+                {
+                    self.push_notice(
+                        "Torrent and magnet deep links are not wired in the GPUI build yet; use a direct stream source.".to_owned(),
+                    );
+                    logging::warn(&format!("deep link not supported in GPUI build: {value}"));
+                    return;
+                }
+                match parse_stremio_deep_link(&value) {
+                    Some(DeepLinkAction::Details {
+                        media_type,
+                        id,
+                        video_id,
+                    }) => {
+                        self.send(ServiceCommand::OpenDetails {
+                            id: id.clone(),
+                            media_type: media_type.clone(),
+                            video_id: video_id.clone(),
+                        });
+                        self.navigate(
+                            Route::Details {
+                                id,
+                                media_type,
+                                video_id,
+                            },
+                            cx,
+                        );
+                    }
+                    Some(DeepLinkAction::Search(query)) => {
+                        self.search_input = query.clone();
+                        self.navigate(
+                            Route::Search {
+                                query: query.clone(),
+                            },
+                            cx,
+                        );
+                        self.send(ServiceCommand::SubmitSearch(query.clone()));
+                    }
+                    None => {
+                        self.push_notice(format!("Unsupported deep link: {value}"));
+                        logging::warn(&format!("unsupported deep link: {value}"));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn push_notice(&mut self, message: String) {
+        let tone = if message.to_lowercase().contains("fail")
+            || message.to_lowercase().contains("could not")
+            || message.to_lowercase().contains("cannot")
+            || message.to_lowercase().contains("unsupported")
+            || message.to_lowercase().contains("not wired")
+        {
+            theme::DANGER
+        } else {
+            theme::ACCENT
+        };
+        self.toasts.push(Toast {
+            message,
+            tone,
+            expires_at: Instant::now() + Duration::from_millis(theme::TOAST_DURATION_MS),
+        });
     }
 
     pub(crate) fn send(&self, command: ServiceCommand) {
@@ -749,6 +894,57 @@ impl SenzoApp {
         self.navigate(Route::Search { query }, cx);
     }
 
+    pub(crate) fn handle_palette_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = event.keystroke.key.as_str();
+        match key {
+            "enter" => {
+                cx.stop_propagation();
+                self.run_palette_selection(cx);
+            }
+            "escape" => {
+                cx.stop_propagation();
+                self.close_modal(cx);
+            }
+            "backspace" => {
+                cx.stop_propagation();
+                self.palette_query.pop();
+                cx.notify();
+            }
+            _ => {
+                if let Some(ch) = event.keystroke.key_char.as_deref()
+                    && !ch.is_empty()
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                {
+                    if self.palette_query.chars().count() < 80 {
+                        self.palette_query.push_str(ch);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                } else if key == "tab" {
+                    // let focus move naturally
+                }
+            }
+        }
+        let _ = window;
+    }
+
+    pub(crate) fn dismiss_onboarding(&mut self, cx: &mut Context<Self>) {
+        self.onboarding_seen = true;
+        if let Ok(path) = onboarding_marker_path() {
+            let _ =
+                std::fs::create_dir_all(path.parent().unwrap_or_else(|| std::path::Path::new(".")));
+            let _ = std::fs::write(path, b"1");
+        }
+        self.close_modal(cx);
+    }
+
     pub(crate) fn handle_search_key(
         &mut self,
         event: &KeyDownEvent,
@@ -833,6 +1029,17 @@ impl SenzoApp {
         if modifiers.control || modifiers.platform {
             if key == "backspace" {
                 self.forward(cx);
+                return;
+            }
+            if key == "k" || key == "p" {
+                if self.modal == Some(Modal::CommandPalette) {
+                    self.close_modal(cx);
+                } else {
+                    self.palette_query.clear();
+                    self.palette_focused = true;
+                    self.open_modal(Modal::CommandPalette, cx);
+                }
+                return;
             }
             return;
         }
@@ -846,6 +1053,37 @@ impl SenzoApp {
         }
         if self.route == Route::Player {
             self.handle_player_key(key, window, cx);
+            return;
+        }
+        if self.modal == Some(Modal::CommandPalette) {
+            match key {
+                "enter" => {
+                    cx.stop_propagation();
+                    self.run_palette_selection(cx);
+                    return;
+                }
+                "backspace" => {
+                    cx.stop_propagation();
+                    self.palette_query.pop();
+                    cx.notify();
+                    return;
+                }
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        if self.palette_query.chars().count() < 80 {
+                            self.palette_query.push_str(ch);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
             return;
         }
         if self.modal.is_some() {
@@ -872,6 +1110,10 @@ impl SenzoApp {
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
         if self.modal == Some(Modal::AddonDetails) {
             self.send(ServiceCommand::CloseAddonDetails);
+        }
+        if self.modal == Some(Modal::CommandPalette) {
+            self.palette_query.clear();
+            self.palette_focused = false;
         }
         self.modal = None;
         self.blur_inputs();
@@ -1250,11 +1492,299 @@ impl SenzoApp {
         Some(stack)
     }
 
+    fn palette_actions(&self) -> Vec<(String, String, PaletteAction)> {
+        let mut actions = vec![
+            (
+                "Go to Board".to_owned(),
+                "Navigate home".to_owned(),
+                PaletteAction::GoTab(Tab::Board),
+            ),
+            (
+                "Go to Discover".to_owned(),
+                "Browse catalogs".to_owned(),
+                PaletteAction::GoTab(Tab::Discover),
+            ),
+            (
+                "Go to Library".to_owned(),
+                "Saved media and local files".to_owned(),
+                PaletteAction::GoTab(Tab::Library),
+            ),
+            (
+                "Go to Calendar".to_owned(),
+                "Upcoming episodes".to_owned(),
+                PaletteAction::GoTab(Tab::Calendar),
+            ),
+            (
+                "Go to Add-ons".to_owned(),
+                "Manage add-ons".to_owned(),
+                PaletteAction::GoTab(Tab::Addons),
+            ),
+            (
+                "Go to Plugins".to_owned(),
+                "Plugins and Direct Sources".to_owned(),
+                PaletteAction::GoTab(Tab::Plugins),
+            ),
+            (
+                "Go to Downloads".to_owned(),
+                "Downloads and local media".to_owned(),
+                PaletteAction::GoTab(Tab::Downloads),
+            ),
+            (
+                "Go to Settings".to_owned(),
+                "App settings".to_owned(),
+                PaletteAction::GoTab(Tab::Settings),
+            ),
+            (
+                "Open Profiles".to_owned(),
+                "Switch or create profile".to_owned(),
+                PaletteAction::OpenProfiles,
+            ),
+            (
+                "Open Shortcuts".to_owned(),
+                "Keyboard shortcuts".to_owned(),
+                PaletteAction::OpenShortcuts,
+            ),
+            (
+                "Reload Board".to_owned(),
+                "Refresh home catalogs".to_owned(),
+                PaletteAction::ReloadBoard,
+            ),
+            (
+                "Reload Add-ons".to_owned(),
+                "Refresh installed add-ons".to_owned(),
+                PaletteAction::ReloadAddons,
+            ),
+            (
+                "Reload Library".to_owned(),
+                "Refresh library".to_owned(),
+                PaletteAction::ReloadLibrary,
+            ),
+            (
+                "Reload Calendar".to_owned(),
+                "Refresh calendar".to_owned(),
+                PaletteAction::ReloadCalendar,
+            ),
+        ];
+        if matches!(self.route, Route::Player) {
+            actions.push((
+                "Toggle fullscreen".to_owned(),
+                "Player fullscreen".to_owned(),
+                PaletteAction::ToggleFullscreen,
+            ));
+            actions.push((
+                "Close player".to_owned(),
+                "Return to details".to_owned(),
+                PaletteAction::ClosePlayer,
+            ));
+        }
+        let query = self.palette_query.trim().to_lowercase();
+        if query.is_empty() {
+            return actions;
+        }
+        actions
+            .into_iter()
+            .filter(|(label, detail, _)| {
+                label.to_lowercase().contains(&query) || detail.to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    fn run_palette_selection(&mut self, cx: &mut Context<Self>) {
+        let actions = self.palette_actions();
+        let Some((_, _, action)) = actions.into_iter().next() else {
+            return;
+        };
+        self.close_modal(cx);
+        match action {
+            PaletteAction::GoTab(tab) => self.select_tab(tab, cx),
+            PaletteAction::OpenProfiles => self.open_modal(Modal::Profiles, cx),
+            PaletteAction::OpenShortcuts => {
+                self.settings_section = SettingsSection::Shortcuts;
+                self.select_tab(Tab::Settings, cx);
+            }
+            PaletteAction::ReloadBoard => self.send(ServiceCommand::ReloadBoard),
+            PaletteAction::ReloadAddons => self.send(ServiceCommand::LoadRemoteAddons),
+            PaletteAction::ReloadLibrary => {
+                self.select_tab(Tab::Library, cx);
+                return;
+            }
+            PaletteAction::ReloadCalendar => {
+                self.select_tab(Tab::Calendar, cx);
+                return;
+            }
+            PaletteAction::ToggleFullscreen => {
+                // Window handle not available here; use key path.
+                self.push_notice("Use F in the player to toggle fullscreen.".to_owned());
+                cx.notify();
+            }
+            PaletteAction::ClosePlayer => {
+                self.send(ServiceCommand::DetachPlayerSurface);
+                self.back(cx);
+            }
+        }
+    }
+
+    fn render_command_palette_modal(&self, cx: &mut Context<Self>) -> Div {
+        let actions = self.palette_actions();
+        let mut list = div().flex().flex_col().gap(px(4.0));
+        if actions.is_empty() {
+            list = list.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("No matching command."),
+            );
+        } else {
+            for (index, (label, detail, action)) in actions.into_iter().take(10).enumerate() {
+                let action = action.clone();
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("palette-action-{index}")))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(12.0))
+                        .py(px(10.0))
+                        .rounded(px(8.0))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(theme::SURFACE_RAISED)))
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(detail),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_modal(cx);
+                            match action.clone() {
+                                PaletteAction::GoTab(tab) => this.select_tab(tab, cx),
+                                PaletteAction::OpenProfiles => this.open_modal(Modal::Profiles, cx),
+                                PaletteAction::OpenShortcuts => {
+                                    this.settings_section = SettingsSection::Shortcuts;
+                                    this.select_tab(Tab::Settings, cx);
+                                }
+                                PaletteAction::ReloadBoard => {
+                                    this.send(ServiceCommand::ReloadBoard)
+                                }
+                                PaletteAction::ReloadAddons => {
+                                    this.send(ServiceCommand::LoadRemoteAddons)
+                                }
+                                PaletteAction::ReloadLibrary => {
+                                    this.select_tab(Tab::Library, cx);
+                                }
+                                PaletteAction::ReloadCalendar => {
+                                    this.select_tab(Tab::Calendar, cx);
+                                }
+                                PaletteAction::ToggleFullscreen => {
+                                    this.push_notice(
+                                        "Use F in the player to toggle fullscreen.".to_owned(),
+                                    );
+                                    cx.notify();
+                                }
+                                PaletteAction::ClosePlayer => {
+                                    this.send(ServiceCommand::DetachPlayerSurface);
+                                    this.back(cx);
+                                }
+                            }
+                        })),
+                );
+            }
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(20.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .child("Command palette"),
+                    )
+                    .child(
+                        components::ghost_button("palette-close", "Close")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
+                    ),
+            )
+            .child(
+                components::text_input_shell(
+                    "palette-query",
+                    &self.palette_query,
+                    "Type a command...",
+                    self.palette_focused,
+                    &self.palette_focus,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.palette_focused = true;
+                    window.focus(&this.palette_focus, cx);
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(
+                    |this, event: &KeyDownEvent, window, cx| {
+                        this.handle_palette_key(event, window, cx);
+                    },
+                )),
+            )
+            .child(list)
+    }
+
+    fn render_onboarding_modal(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .child(
+                div()
+                    .text_size(px(24.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .child("Welcome to SENZO"),
+            )
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .child("This is the Windows GPUI build. Your profiles, library, settings, and add-ons use the same SENZO data as the existing desktop app."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.0))
+                    .child(components::primary_button("onboarding-addons", "Open Add-ons").on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_onboarding(cx);
+                        this.select_tab(Tab::Addons, cx);
+                    })))
+                    .child(components::secondary_button("onboarding-settings", "Open Settings").on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_onboarding(cx);
+                        this.select_tab(Tab::Settings, cx);
+                    })))
+                    .child(components::ghost_button("onboarding-close", "Start exploring").on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_onboarding(cx);
+                    }))),
+            )
+    }
+
     fn render_modal(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Option<Div> {
         let modal = self.modal?;
         let body = match modal {
             Modal::Profiles => self.render_profiles_modal(cx),
             Modal::AddonDetails => self.render_addon_details_modal(cx),
+            Modal::CommandPalette => self.render_command_palette_modal(cx),
+            Modal::Onboarding => self.render_onboarding_modal(cx),
         };
         Some(
             div()
@@ -1411,4 +1941,97 @@ mod responsive_layout_tests {
         assert_eq!(metrics.search_width, 440.0);
         assert_eq!(metrics.modal_width, 720.0);
     }
+}
+use url::Url;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DeepLinkAction {
+    Details {
+        media_type: String,
+        id: String,
+        video_id: Option<String>,
+    },
+    Search(String),
+}
+
+fn parse_stremio_deep_link(raw: &str) -> Option<DeepLinkAction> {
+    let url = Url::parse(raw).ok()?;
+    if url.scheme() != "stremio" {
+        return None;
+    }
+    // stremio URLs can be `stremio:///detail/...` or `stremio://detail/...`
+    let mut segments: Vec<String> = Vec::new();
+    if let Some(host) = url.host_str() {
+        if !host.is_empty() {
+            segments.push(host.to_string());
+        }
+    }
+    for seg in url.path_segments().into_iter().flatten() {
+        if !seg.is_empty() {
+            segments.push(percent_decode(seg));
+        }
+    }
+    if segments.is_empty() {
+        return None;
+    }
+    match segments[0].as_str() {
+        "detail" => {
+            let media_type = segments.get(1)?.clone();
+            let id = segments.get(2)?.clone();
+            let video_id = segments.get(3).cloned();
+            if media_type.is_empty() || id.is_empty() {
+                return None;
+            }
+            Some(DeepLinkAction::Details {
+                media_type,
+                id,
+                video_id,
+            })
+        }
+        "search" => {
+            let query = url
+                .query_pairs()
+                .find_map(|(k, v)| (k == "search" || k == "query").then(|| v.to_string()))
+                .or_else(|| segments.get(1).cloned())
+                .unwrap_or_default();
+            if query.trim().is_empty() {
+                None
+            } else {
+                Some(DeepLinkAction::Search(query))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+fn onboarding_marker_path() -> Result<std::path::PathBuf, String> {
+    Ok(senzo_storage::paths::get()
+        .root()
+        .join("gpui-onboarding-seen"))
 }

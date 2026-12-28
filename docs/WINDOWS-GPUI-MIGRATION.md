@@ -1,4 +1,4 @@
-﻿# SENZO Windows GPUI Migration Plan
+# SENZO Windows GPUI Migration Plan
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
@@ -7,8 +7,8 @@
 
 Companion documents:
 
-- **`docs/WINDOWS-GPUI-AUDIT.md`** â€” M1 feature, route, component, workflow, state, and Slint-coupling audit.
-- **`docs/MPV-GPUI-SPIKE.md`** â€” M3 MPV/GPUI rendering investigation and recommended native-surface architecture.
+- **`docs/WINDOWS-GPUI-AUDIT.md`** — M1 feature, route, component, workflow, state, and Slint-coupling audit.
+- **`docs/MPV-GPUI-SPIKE.md`** — M3 MPV/GPUI rendering investigation and recommended native-surface architecture.
 
 This document is the working source of truth for the Windows GPUI migration. It is written so the owner or another AI/developer agent can take an individual milestone without having to infer the intended architecture, product scope, or current completion state.
 
@@ -46,7 +46,7 @@ Branch rules:
 4. Keep the current Slint implementation available as the reference and fallback until GPUI passes the final acceptance gates.
 5. Do not delete or disable Windows Slint code simply because a GPUI screen has been added. The final Windows build/package switch is a release milestone, not an early cleanup task.
 
-## 3. Current branch status â€” what is already done
+## 3. Current branch status — what is already done
 
 This checklist reflects the repository at the commit named in the document header. Completed means the code is present in the branch; where a build result is available, it is recorded separately.
 
@@ -86,9 +86,9 @@ Run link: https://github.com/Sensei002/senzo/actions/runs/52079040405
 
 - [x] Workflow run `52101998018` completed with **success** for commit `9e2b7cf01185956d5a898a194014602b32dfeb8d` (core runtime, shared `core-env`, GPUI Home slice and audit docs).
 - [x] Workflow run `52112040814` completed with **success** for commit `9d888ec79d41ba5537f670af6f78d5c9531ed936` (Board catalog range loading, hero/details layout polish, flex min-width fix).
-- [x] Manual Windows desktop check of artifact `52112040814` (`senzo-gpui.exe`, 1376Ã—899 window):
+- [x] Manual Windows desktop check of artifact `52112040814` (`senzo-gpui.exe`, 1376×899 window):
   - Opened the existing SENZO local database (`Owner`, 7 add-ons, 6 library items, core runtime connected).
-  - Home loaded real Board catalogs from connected add-ons (`Popular â€“ Movie` and `Popular â€“ Series`, 24 titles each with real posters/titles/years/IMDb ratings), real Continue Watching posters, and a hero backdrop with metadata and compact "View details" button.
+  - Home loaded real Board catalogs from connected add-ons (`Popular – Movie` and `Popular – Series`, 24 titles each with real posters/titles/years/IMDb ratings), real Continue Watching posters, and a hero backdrop with metadata and compact "View details" button.
   - Verified scroll, "View details" (real metadata + artwork + Back), and "Refresh catalogs"; no stderr/stdout errors.
   - Fixed two runtime issues found during this check: Board catalogs require an explicit `ActionCatalogsWithExtra::LoadRange` dispatch, and hero/details flex columns need `min_w(0)` + `flex_none()` artwork so posters keep their width.
 - [x] Runtime behaviour on a real Windows desktop session (live network catalogs, poster rendering, refresh/error recovery, details navigation) is verified for the Home slice. CI alone is compile/format/package evidence; full-parity verification remains per milestone.
@@ -108,7 +108,7 @@ Run links:
 
 **Latest branch-head CI (`0baf126`):** run `52252644898` completed with **success** in 20m14s. GPUI and shared-storage formatting checks passed; `cargo test --bin senzo-gpui` ran **96 unit tests (96 passed, 0 failed)**; and the x86_64-pc-windows-msvc release build (including the MPV runtime/license sidecars) plus artifact upload succeeded. An earlier run on `07bb735` (`52251525954`) had failed three unit tests (bracketed IPv6 loopback host blocking and a download-header test literal); both were fixed in `0baf126`. Run link: https://github.com/Sensei002/senzo/actions/runs/52252644898
 
-### Implemented in the current slice (M2â€“M9 + M3/M10 embedded playback)
+### Implemented in the current slice (M2–M9 + M3/M10 embedded playback)
 
 - [x] Complete typed `ServiceCommand` / `EventHub` / `AppSnapshot` facade over the real `Runtime<DesktopEnv, AppModel>` with topic-filtered snapshot and notice events, debounced local search, and request-identity pagination gates.
 - [x] Startup stages: single-instance named mutex, shared SENZO paths, append-only file logging and panic capture, streaming-server stage reporting, and `on_app_quit` shutdown with WAL checkpoint.
@@ -132,7 +132,7 @@ Run links:
 
 - [ ] M8/M9 desktop QA and definition-of-done sign-off: code is present, but manual Windows desktop validation and edge-case checks (malformed manifests, unavailable providers, invalid plugin responses, cancellation, disk full/permissions/invalid destinations/interrupted transfers) are still required. Known small gaps: failed/cancelled download retry uses the Resume action (no separately labeled Retry button), the download manager's bandwidth-limit API is not exposed in the UI, and local media is managed under the Downloads tab rather than projected into the Library page.
 - [ ] M10 advanced playback features (IN PROGRESS, local GNU check green / CI pending): chapters, stats/stream-details, tracks panel, shader preset selection, HDR mode, spatial audio mode, subtitle delay/offset/size/bold, audio passthrough, and next-episode/EOF core-stream advance are wired in the working tree. Still missing: thumbnail preview timeline wiring, torrent/embedded streaming-server playback, physical HDR/DPI/device-loss QA, and real Windows desktop sign-off.
-- [ ] M11 Windows integrations: appearance/Theme Studio, secure settings/credential management/backup-restore/diagnostics, shortcut editor, profile role/PIN/parental controls, command palette/onboarding/update banners, deep links and forwarded startup commands, tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting, custom window style, and clean-shutdown validation.
+- [ ] M11 Windows integrations: appearance/Theme Studio, secure settings/credential management/backup-restore, shortcut editor, profile role/PIN/parental controls, update banners, tray, taskbar/SMTC media controls, Discord RPC, updater, crash-report upload, custom window style, and clean-shutdown validation. *(Command palette, onboarding, deep-link forwarding/startup command handling, diagnostics export, and log-folder access are implemented.)*
 - [ ] M12 motion/performance polish and M13 visual parity comparison, packaging/cutover, and owner approval.
 
 ## 4. Where to look in the existing implementation
@@ -165,7 +165,7 @@ Important reusable components include:
 
 Existing pages include:
 
-- board.slint â€” Home / Board
+- board.slint — Home / Board
 - discover.slint
 - search.slint
 - details.slint
@@ -185,19 +185,19 @@ Treat these files as the source for layout, copy, colors, spacing, interaction s
 
 Useful starting points:
 
-- **app/src/main.rs** â€” startup sequence, runtime creation and wiring, window setup, and shutdown flow.
-- **app/src/app_model.rs** â€” Stremio model composition.
-- **app/src/navigation.rs** â€” current navigation tabs and navigation behavior.
-- **app/src/models/** â€” board, discovery, search, details, library, add-ons, calendar, pagination, events, and settings model projection.
-- **app/src/playback.rs** â€” playback selection and stream-source presentation data.
-- **app/src/mpv_integration.rs** â€” existing Slint-specific MPV rendering bridge and playback event flow.
-- **playback-mpv/** â€” reusable MPV playback/runtime implementation.
-- **app/src/downloads.rs** â€” download manager behavior.
-- **app/src/profiles.rs** â€” profile operations and PIN/role logic.
-- **app/src/direct_sources/** â€” direct provider/source integration.
-- **app/src/plugin_runtime/**, **app/src/plugins.rs**, and **app/src/nuvio_plugins.rs** â€” plugin execution and provider integration.
-- **app/src/integrations.rs**, **app/src/discord.rs**, **app/src/media_session.rs**, **app/src/taskbar_media.rs**, and **app/src/tray/** â€” operating-system and external integrations.
-- **app/src/secure_settings.rs**, **app/src/backup.rs**, **app/src/updater.rs**, **app/src/shortcuts.rs**, **app/src/single_instance.rs**, and **app/src/crash_handler.rs** â€” additional application behavior that must not be forgotten.
+- **app/src/main.rs** — startup sequence, runtime creation and wiring, window setup, and shutdown flow.
+- **app/src/app_model.rs** — Stremio model composition.
+- **app/src/navigation.rs** — current navigation tabs and navigation behavior.
+- **app/src/models/** — board, discovery, search, details, library, add-ons, calendar, pagination, events, and settings model projection.
+- **app/src/playback.rs** — playback selection and stream-source presentation data.
+- **app/src/mpv_integration.rs** — existing Slint-specific MPV rendering bridge and playback event flow.
+- **playback-mpv/** — reusable MPV playback/runtime implementation.
+- **app/src/downloads.rs** — download manager behavior.
+- **app/src/profiles.rs** — profile operations and PIN/role logic.
+- **app/src/direct_sources/** — direct provider/source integration.
+- **app/src/plugin_runtime/**, **app/src/plugins.rs**, and **app/src/nuvio_plugins.rs** — plugin execution and provider integration.
+- **app/src/integrations.rs**, **app/src/discord.rs**, **app/src/media_session.rs**, **app/src/taskbar_media.rs**, and **app/src/tray/** — operating-system and external integrations.
+- **app/src/secure_settings.rs**, **app/src/backup.rs**, **app/src/updater.rs**, **app/src/shortcuts.rs**, **app/src/single_instance.rs**, and **app/src/crash_handler.rs** — additional application behavior that must not be forgotten.
 
 The exact set of active features can evolve. Before porting a feature, inspect its current call sites and tests; do not assume that a filename alone describes its complete behavior.
 
@@ -249,7 +249,7 @@ The Slint-specific files that use Slint event-loop callbacks or borrowed Slint O
 
 Use the checkboxes as the live progress tracker. Update this document whenever a milestone changes state. A milestone is complete only when its definition of done is satisfied; compiling one file or rendering a static page is not enough.
 
-### M0 â€” Isolated GPUI foundation and shared storage
+### M0 — Isolated GPUI foundation and shared storage
 
 **Status: COMPLETE**
 
@@ -263,13 +263,13 @@ Use the checkboxes as the live progress tracker. Update this document whenever a
 
 **Definition of done:** a Windows GPUI executable opens, shows the SENZO shell, reads the existing local profile/database, and builds in the dedicated workflow. This milestone is complete; do not mistake it for completion of the migration.
 
-### M1 â€” Feature audit, UX baseline, and acceptance matrix
+### M1 — Feature audit, UX baseline, and acceptance matrix
 
-**Status: COMPLETE â€” code-level audit plus reference screenshots in `docs/reference-gpui/`**
+**Status: COMPLETE — code-level audit plus reference screenshots in `docs/reference-gpui/`**
 
 See **`docs/WINDOWS-GPUI-AUDIT.md`** for the full audit.
 
-- [x] Capture reference screenshots of the current Windows Slint app at representative sizes, including 1280Ã—720, 1366Ã—768, and 1920Ã—1080. *(Present under `docs/reference-gpui/`.)*
+- [x] Capture reference screenshots of the current Windows Slint app at representative sizes, including 1280×720, 1366×768, and 1920×1080. *(Present under `docs/reference-gpui/`.)*
 - [x] Record the active navigation structure and every visible route, modal, drawer, menu, and player overlay.
 - [x] Record important interaction flows: first launch, profile selection, search, open details, choose a stream, playback, resume, add-on install, download, settings change, and application exit/restart.
 - [x] Record loading, empty, offline, error, and retry states for each data-driven page.
@@ -280,7 +280,7 @@ See **`docs/WINDOWS-GPUI-AUDIT.md`** for the full audit.
 
 **Definition of done:** an agent can take any existing SENZO page or workflow and know what must be reproduced and how its success will be tested.
 
-### M2 â€” GPUI application service host and Stremio runtime
+### M2 — GPUI application service host and Stremio runtime
 
 **Status: COMPLETE**
 
@@ -299,9 +299,9 @@ See **`docs/WINDOWS-GPUI-AUDIT.md`** for the full audit.
 
 **Definition of done:** GPUI starts the real SENZO application runtime, receives real model updates without Slint, and exposes a tested typed command/event facade.
 
-### M3 â€” Prove native MPV rendering feasibility early
+### M3 — Prove native MPV rendering feasibility early
 
-**Status: COMPLETE â€” native child-HWND embedded MPV implemented and desktop-verified; DPI matrix and explicit device-loss simulation tracked in M10**
+**Status: COMPLETE — native child-HWND embedded MPV implemented and desktop-verified; DPI matrix and explicit device-loss simulation tracked in M10**
 
 See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constraints, and validation results.
 
@@ -317,9 +317,9 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** a real local video plays inside the GPUI application's player region, responds correctly to resize/fullscreen, and can be closed without leaking render resources. Verified both in the manual integration test and end-to-end through the GPUI UI.
 
-### M4 â€” GPUI design system and shell parity
+### M4 — GPUI design system and shell parity
 
-**Status: IMPLEMENTATION COMPLETE â€” responsive shell/player layouts, keyboard tab order, visible focus states, accessible compact navigation, and reusable disabled/error states are implemented. Physical Windows keyboard and display-scaling validation remains in the M13 device matrix.**
+**Status: IMPLEMENTATION COMPLETE — responsive shell/player layouts, keyboard tab order, visible focus states, accessible compact navigation, and reusable disabled/error states are implemented. Physical Windows keyboard and display-scaling validation remains in the M13 device matrix.**
 
 - [x] Audit app/ui/theme.slint and the reusable components in app/ui/components/.
 - [x] Define GPUI semantic color, typography, spacing, radius, elevation, border, focus, and motion tokens (`app-gpui/src/theme.rs`).
@@ -333,7 +333,7 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** the common GPUI visual system and application shell are close enough to the current Slint app that individual pages can be migrated without inventing a new design language. The code-level responsive/focus implementation is complete; the remaining physical-device checks are tracked in M13 rather than left as unfinished shell implementation.
 
-### M5 â€” Home / Board and catalog shelves
+### M5 — Home / Board and catalog shelves
 
 **Status: COMPLETE**
 
@@ -349,7 +349,7 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** Home displays real SENZO data and its key actions work; it is not a static welcome screen.
 
-### M6 â€” Discover, category pages, and global/local search
+### M6 — Discover, category pages, and global/local search
 
 **Status: COMPLETE**
 
@@ -364,7 +364,7 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** all discovery and search routes return real data, filters work, pagination is stable, and result selection opens the correct details page.
 
-### M7 â€” Metadata details, episodes, library, and calendar
+### M7 — Metadata details, episodes, library, and calendar
 
 **Status: COMPLETE**
 
@@ -379,9 +379,9 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** users can browse, inspect, organize, and resume media through the same real workflows as the Slint app.
 
-### M8 â€” Add-ons, plugin runtime, and Direct Sources
+### M8 — Add-ons, plugin runtime, and Direct Sources
 
-**Status: IMPLEMENTATION PRESENT â€” manual desktop QA and definition-of-done sign-off pending**
+**Status: IMPLEMENTATION PRESENT — manual desktop QA and definition-of-done sign-off pending**
 
 - [x] Port the Add-ons page and installed add-on list.
 - [x] Support remote add-on discovery, manifest URL validation, install, uninstall, upgrade, per-profile reorder, and install feedback.
@@ -390,29 +390,29 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Reuse the existing plugin runtime and its security/validation boundaries; do not run plugin code inside the UI render path. *(QuickJS runtime runs on the service runtime in `plugin_runtime/*`.)*
 - [x] Port Direct Sources search, provider results, source selection, and error handling. *(Built-ins, custom M3U/JSON CRUD, discovery, validation, and Details source rows are implemented.)*
 - [x] Preserve secure storage of credentials and provider headers. *(Provider settings and download source headers are referenced through the OS credential vault; database config is redacted.)*
-- [ ] Test malformed manifests, unavailable providers, invalid plugin responses, timeouts, and cancellation. *(Unit tests cover manifest/URL validation, host guards, invalid plugin results, provider timeout behavior, header validation, and credential redaction; full desktop/manual timeout, cancellation, and unavailable-provider QA remains.)*
+- [ ] Test malformed manifests, unavailable providers, invalid plugin responses, timeouts, and cancellation. *(Unit tests cover manifest/URL validation, host guards, invalid plugin results, provider timeout behavior, header validation, and credential redaction; physical desktop/manual timeout, cancellation, and unavailable-provider QA remains.)*
 - [x] Keep add-on, plugin, and Direct Sources concepts distinct where the existing app distinguishes them. *(Add-ons tab; Plugins tab with separate Plugins and Direct Sources sections; Direct Sources copy states they do not install add-ons or execute remote scripts.)*
 
 **Definition of done:** users can manage the same provider/add-on/plugin capabilities as the existing app, and source results can reach the playback selection flow securely. Code paths are implemented; desktop QA sign-off is still required before marking this complete.
 
-### M9 â€” Downloads and local media
+### M9 — Downloads and local media
 
-**Status: IMPLEMENTATION PRESENT â€” manual QA and definition-of-done sign-off pending**
+**Status: IMPLEMENTATION PRESENT — manual QA and definition-of-done sign-off pending**
 
 - [x] Port the Downloads page and download-job list.
 - [x] Support queued, resolving, downloading, paused, completed, failed, and cancelled states.
-- [ ] Recreate progress, transfer rate, file size, destination, retry, pause/resume, and cancel interactions where supported by the existing manager. *(Progress, live speed, size, destination, pause/resume/cancel/delete/play are implemented; failed/cancelled job retry is done through the Resume action rather than a separate Retry control, and the bandwidth-limit API is not exposed in the UI.)*
+- [x] Recreate progress, transfer rate, file size, destination, retry, pause/resume, and cancel interactions where supported by the existing manager. *(Progress, live speed, size, destination, pause, resume, retry for failed/cancelled jobs, cancel, delete, and play are implemented; the Downloads UI also exposes bandwidth-limit controls wired to persisted settings and the transfer gate.)*
 - [x] Preserve credential references and never expose stored secrets. *(Download source URL/headers are stored in the OS credential vault via a per-job credential reference; tests verify headers and credentials are not leaked into database settings.)*
-- [ ] Port local media roots, scans, library projection, and playback entry points. *(Per-profile roots, scan/watcher/index, NFO/subtitle handling, and playback entry points exist in the Downloads tab; local media is not yet projected into the Library page as in Slint.)*
+- [x] Port local media roots, scans, library projection, and playback entry points. *(Per-profile roots, scan/watcher/index, NFO/subtitle handling, and playback entry points exist in the Downloads tab; the Library page also renders a Local media section with add-root, scan, and play actions.)*
 - [x] Preserve background work and ensure the UI remains responsive during large transfers/scans. *(Transfers and scans run on the Tokio runtime with watch-channel progress updates.)*
 - [x] Test application restart with queued, interrupted, completed, and failed jobs. *(Startup resume/recovery and completed-file recovery are unit tested.)*
 - [ ] Validate filesystem permissions, disk-full handling, invalid destinations, and interrupted network transfers. *(URL/header/redirect/range validation and local-target rejection are unit tested; physical disk/permission/disk-full QA remains manual.)*
 
-**Definition of done:** download and local-media workflows are real, persistent, and recover correctly across application restarts. Implementation and unit tests are present; manual edge-case QA and the local-media Library projection remain before sign-off.
+**Definition of done:** download and local-media workflows are real, persistent, and recover correctly across application restarts. Implementation and unit tests are present; physical edge-case QA remains before sign-off.
 
 ### M10 - Complete native player and playback UX
 
-**Status: IN PROGRESS (local GNU check green) - embedded MPV surface + essential controls + M10 chapters/tracks/stats/stream panels, subtitle/audio delay/size/offset/bold, HDR mode, spatial audio mode, shader preset selection, next-episode/EOF core-stream advance, and playback-settings wiring implemented in the working tree; thumbnail preview, torrent/embedded-server playback, and physical QA remain**
+**Status: IN PROGRESS (local GNU check green) - embedded MPV surface + essential controls + M10 chapters/tracks/stats/stream panels, subtitle/audio delay/size/offset/bold, HDR mode, spatial audio mode, shader preset selection, next-episode/EOF core-stream advance, and playback-settings wiring are implemented on `dev-gpui`; thumbnail preview, torrent/embedded-server playback, and physical QA remain**
 
 - [x] Integrate the existing playback controller/runtime with the proven GPUI video-surface approach (M3 child HWND).
 - [x] Port stream selection from Details (provider/source distinctions, Direct/Torrent badges, Copy link, Play). *(Plugin and Direct Sources results have their own labelled rows with Copy/Play/Download and header forwarding.)*
@@ -430,9 +430,9 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Ensure MPV and any native surface are destroyed correctly when leaving playback or closing the application.
 
 **Definition of done:** the GPUI player can replace the current Windows Slint player for normal use, including the supported stream types, tracks, subtitles, performance settings, and progress behavior. A video that merely appears in a prototype is not enough.
-### M11 â€” Settings, profiles, appearance, and application integrations
+### M11 — Settings, profiles, appearance, and application integrations
 
-**Status: PARTIAL â€” core Settings, profiles, shortcuts list, toasts, logging and single-instance implemented; Windows integrations and advanced settings pending**
+**Status: PARTIAL — core Settings, profiles, shortcuts list, toasts, logging and single-instance implemented; Windows integrations and advanced settings pending**
 
 - [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About with honest limitations; plugin/Direct Sources and downloads/local-media management live in their own Plugins and Downloads tabs as in Slint; appearance/Theme Studio, secure settings, backup/restore and diagnostics remain.)*
 - [x] Port profile creation, editing, switching. *(Role handling, PIN protection, parental restrictions remain.)*
@@ -451,9 +451,9 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** no important settings, profile, or Windows application-level behavior is lost when moving from Slint to GPUI.
 
-### M12 â€” Motion, interaction polish, and performance
+### M12 — Motion, interaction polish, and performance
 
-**Status: PARTIAL â€” lazy shelf loading, debounced search and GPUI image caching implemented; motion system and profiling pending**
+**Status: PARTIAL — lazy shelf loading, debounced search and GPUI image caching implemented; motion system and profiling pending**
 
 The goal is to make SENZO feel smoother and more polished than the current frontend without changing its identity.
 
@@ -471,7 +471,7 @@ The goal is to make SENZO feel smoother and more polished than the current front
 
 **Definition of done:** motion feels consistent and intentional, navigation and scrolling remain responsive under realistic data loads, and performance is measured rather than assumed.
 
-### M13 â€” Feature parity, regression, packaging, and Windows cutover
+### M13 — Feature parity, regression, packaging, and Windows cutover
 
 **Status: NOT STARTED**
 
@@ -507,7 +507,7 @@ Use the current Slint UI as the visual baseline. Port the following qualities ra
 - [ ] Same window resize and display-scaling behavior.
 - [ ] No placeholder actions, misleading disabled controls, fabricated data, or dead-end routes.
 
-**Visual rule:** use the existing Slint screenshots and components as the baseline. Make improvements through better spacing consistency, sharper hierarchy, smoother transitions, and more responsive interactionâ€”not through an unrelated redesign.
+**Visual rule:** use the existing Slint screenshots and components as the baseline. Make improvements through better spacing consistency, sharper hierarchy, smoother transitions, and more responsive interaction—not through an unrelated redesign.
 
 ## 8. Performance and reliability targets
 
@@ -558,9 +558,9 @@ Every migrated page should be tested with real data and with failure states. At 
 - [ ] Window resize/fullscreen transitions while media is playing.
 
 ### Visual and device coverage
-- [ ] 1280Ã—720.
-- [ ] 1366Ã—768.
-- [ ] 1920Ã—1080.
+- [ ] 1280×720.
+- [ ] 1366×768.
+- [ ] 1920×1080.
 - [ ] Windows display scaling at 100%, 125%, and 150%.
 - [ ] Keyboard-only navigation through major flows.
 - [ ] Mouse and touchpad interaction.
@@ -628,7 +628,7 @@ The workflow currently:
 6. Builds the standalone GPUI executable for x86_64-pc-windows-msvc (including the shared `senzo-storage` / `core-env` / `credential-store` crates; the native stream-server stack stays excluded because `core-env/in-process` is not enabled).
 7. Uploads the executable and its MPV runtime/license sidecars as a workflow artifact.
 
-Current workflow status: run `52252644898` at `0baf126` is green â€” formatting passed, `cargo test --bin senzo-gpui` reported 96 passed / 0 failed, and the release MSVC build and artifact upload succeeded.
+Current workflow status: run `52252644898` at `0baf126` is green — formatting passed, `cargo test --bin senzo-gpui` reported 96 passed / 0 failed, and the release MSVC build and artifact upload succeeded.
 
 Because the existing root rust-toolchain.toml and .cargo/config.toml are tailored to the Slint workspace, run GPUI commands from a working directory outside the repository and pass the absolute GPUI manifest path. In CI, `cargo test --bin senzo-gpui --manifest-path <repo>/app-gpui/Cargo.toml` selects the unit tests in `src/main.rs` and does not launch `app-gpui/tests/embedded_surface.rs`. That integration test remains an opt-in manual desktop check; run it with `--test embedded_surface -- --ignored --nocapture` and `SENZO_MPV_SAMPLE_VIDEO` set. Keep the commands in `app-gpui/README.md` and the test's module comment synchronized.
 
@@ -663,4 +663,4 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 3. Complete M11 Windows integrations and missing settings (tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting, deep links and forwarded startup commands, secure settings/backup/restore/diagnostics, PIN/role profiles, Theme Studio, shortcut editor, command palette/onboarding).
 4. Complete M12 motion/performance polish, then run M13 full feature-parity, packaging, upgrade, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval.
 
-**The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windowsâ€”not a reason to remove features, simplify the product, or change the user experience users already know.
+**The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.

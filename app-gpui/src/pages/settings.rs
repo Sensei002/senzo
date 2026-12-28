@@ -47,7 +47,7 @@ impl SenzoApp {
             SettingsSection::Playback => self.render_settings_playback(cx),
             SettingsSection::Profiles => self.render_profiles_section(cx),
             SettingsSection::Shortcuts => self.render_shortcuts_modal(cx),
-            SettingsSection::About => self.render_settings_about(),
+            SettingsSection::About => self.render_settings_about(cx),
         };
         content.child(body)
     }
@@ -723,6 +723,7 @@ impl SenzoApp {
     pub(crate) fn render_shortcuts_modal(&self, cx: &mut Context<Self>) -> Div {
         let shortcuts = [
             ("1 â€“ 8", "Switch primary section"),
+            ("Ctrl + K / Ctrl + P", "Open command palette"),
             ("Enter", "Submit header search"),
             ("Esc", "Close overlay, leave fullscreen, or go back"),
             ("Backspace", "Navigate back"),
@@ -796,7 +797,7 @@ impl SenzoApp {
             .child(rows)
     }
 
-    fn render_settings_about(&self) -> Div {
+    fn render_settings_about(&self, cx: &mut Context<Self>) -> Div {
         let version = if self.snapshot.settings.version.is_empty() {
             env!("CARGO_PKG_VERSION").to_owned()
         } else {
@@ -833,6 +834,27 @@ impl SenzoApp {
                     .h(px(1.0))
                     .bg(gpui::rgba(theme::DIVIDER)),
             )
+            .child(info_line("Logs", senzo_storage::paths::get().logs().display().to_string()))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.0))
+                    .child(secondary_button("settings-open-logs", "Open logs folder").on_click(cx.listener(|this, _, _, cx| {
+                        match open_logs_folder() {
+                            Ok(()) => this.push_notice("Opened logs folder.".to_owned()),
+                            Err(error) => this.push_notice(format!("Could not open logs folder: {error}")),
+                        }
+                        cx.notify();
+                    })))
+                    .child(secondary_button("settings-export-diagnostics", "Export diagnostics").on_click(cx.listener(|this, _, _, cx| {
+                        match export_diagnostics_bundle() {
+                            Ok(path) => this.push_notice(format!("Diagnostics exported to {path}")),
+                            Err(error) => this.push_notice(format!("Could not export diagnostics: {error}")),
+                        }
+                        cx.notify();
+                    })))
+            )
             .child(
                 div()
                     .text_size(px(12.0))
@@ -841,9 +863,9 @@ impl SenzoApp {
                     .child("Known limitations in this GPUI build"),
             )
             .child(bullet("Torrent and streaming-server playback require the bundled streaming server, which is not linked into the GPUI package yet (M10)."))
-            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, and local media folders."))
-            .child(bullet("Tray, taskbar media controls, Discord Rich Presence, updater, and crash reporting are not ported yet (M11)."))
-            .child(bullet("PIN-protected profiles and Theme Studio customization are not ported yet (M11)."))
+            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, and forwarded stremio deep links."))
+            .child(bullet("Tray, taskbar media controls, Discord Rich Presence, updater, crash-report upload, backup/restore, and a rebindable shortcut editor are still pending (M11). Diagnostics export is available below."))
+            .child(bullet("PIN-protected profiles, Theme Studio customization, and custom window style controls are still pending (M11)."))
     }
 }
 
@@ -2180,4 +2202,81 @@ impl SenzoApp {
 
         content
     }
+}
+
+fn open_logs_folder() -> Result<(), String> {
+    let path = senzo_storage::paths::get().logs();
+    std::fs::create_dir_all(path).map_err(|error| error.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+fn export_diagnostics_bundle() -> Result<String, String> {
+    let logs = senzo_storage::paths::get().logs();
+    let out_dir = logs.join("diagnostics");
+    std::fs::create_dir_all(&out_dir).map_err(|error| error.to_string())?;
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let out = out_dir.join(format!("diagnostics-{stamp}.txt"));
+    let mut report = String::new();
+    report.push_str("SENZO GPUI diagnostics\n");
+    report.push_str(&format!("version: {}\n", env!("CARGO_PKG_VERSION")));
+    report.push_str(&format!("os: {}\n", std::env::consts::OS));
+    report.push_str(&format!("arch: {}\n", std::env::consts::ARCH));
+    report.push_str(&format!("time_utc: {}\n", chrono::Utc::now().to_rfc3339()));
+    report.push_str(&format!(
+        "root: {}\n",
+        senzo_storage::paths::get().root().display()
+    ));
+    report.push_str(&format!("logs: {}\n", logs.display()));
+    report.push_str("\n== recent log files ==\n");
+    if let Ok(entries) = std::fs::read_dir(logs) {
+        let mut files: Vec<_> = entries
+            .flatten()
+            .filter(|entry| entry.path().is_file())
+            .collect();
+        files.sort_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok());
+        for entry in files.iter().rev().take(5) {
+            let path = entry.path();
+            report.push_str(&format!("\n-- {} --\n", path.display()));
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                let redacted = redact_diagnostics_text(&text);
+                let tail: String = redacted
+                    .chars()
+                    .rev()
+                    .take(20_000)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect();
+                report.push_str(&tail);
+                report.push('\n');
+            }
+        }
+    }
+    std::fs::write(&out, report).map_err(|error| error.to_string())?;
+    Ok(out.display().to_string())
+}
+
+fn redact_diagnostics_text(input: &str) -> String {
+    input
+        .lines()
+        .map(|line| {
+            let lower = line.to_lowercase();
+            if lower.contains("authorization:")
+                || lower.contains("api_key=")
+                || lower.contains("token=")
+                || lower.contains("password=")
+                || lower.contains("secret=")
+                || lower.contains("access_token")
+            {
+                "[REDACTED LINE]".to_owned()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
