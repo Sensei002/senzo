@@ -1717,6 +1717,10 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             let manager = host.local_library.clone();
             if let Err(error) = manager.set_root_enabled(&id, enabled).await {
                 host.notice(SnapshotTopic::LocalLibrary, format!("Could not update folder: {error}"));
+            } else if enabled {
+                if let Err(error) = manager.scan_by_id(&id).await {
+                    host.notice(SnapshotTopic::LocalLibrary, format!("Folder re-scan failed: {error}"));
+                }
             }
             refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
         }
@@ -3194,6 +3198,26 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         while scan_progress.changed().await.is_ok() {
             refresh_local_library_snapshot(&local_host, scan_progress.borrow().clone()).await;
         }
+    });
+
+    // Reconcile enabled roots on startup so removed files and newly added media
+    // are reflected without requiring the user to press Scan manually.
+    let startup_scan_manager = local_library.clone();
+    let startup_scan_host = Arc::clone(&host);
+    tokio::spawn(async move {
+        match local_library::list_roots().await {
+            Ok(roots) => {
+                for root in roots.into_iter().filter(|root| root.enabled) {
+                    if let Err(error) = startup_scan_manager.scan(root).await {
+                        logging::warn(&format!("local library: startup scan failed: {error}"));
+                    }
+                    if startup_scan_host.is_closed() { return; }
+                }
+            }
+            Err(error) => logging::warn(&format!("local library: could not enumerate startup roots: {error}")),
+        }
+        let progress = startup_scan_manager.subscribe().borrow().clone();
+        refresh_local_library_snapshot(&startup_scan_host, progress).await;
     });
 
     let (addon_count, library_count) = core
