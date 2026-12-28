@@ -358,6 +358,8 @@ impl SenzoApp {
     ) -> Div {
         let transport_url = addon.transport_url.clone();
         let uninstall_url = addon.transport_url.clone();
+        let move_up_url = addon.transport_url.clone();
+        let move_down_url = addon.transport_url.clone();
         let protected = addon.protected;
         let mut actions = div().flex().flex_col().gap(px(6.0)).flex_none();
         actions = actions.child(
@@ -369,6 +371,21 @@ impl SenzoApp {
                     this.open_modal(Modal::AddonDetails, cx);
                 },
             )),
+        );
+        actions = actions.child(
+            div().flex().gap(px(5.0))
+                .child(ghost_button(format!("addon-move-up-{index}"), "Move up").on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.send(ServiceCommand::MoveAddon { transport_url: move_up_url.clone(), delta: -1 });
+                        cx.notify();
+                    },
+                )))
+                .child(ghost_button(format!("addon-move-down-{index}"), "Move down").on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.send(ServiceCommand::MoveAddon { transport_url: move_down_url.clone(), delta: 1 });
+                        cx.notify();
+                    },
+                ))),
         );
         if protected {
             actions = actions.child(badge("PROTECTED", theme::TEXT_MUTED));
