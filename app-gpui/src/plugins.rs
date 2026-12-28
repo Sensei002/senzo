@@ -298,11 +298,14 @@ impl PluginsService {
     }
     pub async fn set_provider_enabled(&self, key: &str, enabled: bool) -> anyhow::Result<()> {
         let mut config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
-        let provider = config.providers.iter_mut().find(|provider| provider.key == key)
+        let repository_url = config.providers.iter().find(|provider| provider.key == key)
+            .map(|provider| provider.repository_url.clone())
             .ok_or_else(|| anyhow::anyhow!("Provider is no longer installed."))?;
         let repo_enabled = config.repositories.iter().any(|repo|
-            repo.manifest_url == provider.repository_url && repo.enabled);
+            repo.manifest_url == repository_url && repo.enabled);
         if enabled && !repo_enabled { anyhow::bail!("Enable its repository first."); }
+        let provider = config.providers.iter_mut().find(|provider| provider.key == key)
+            .expect("provider existence was checked above");
         provider.enabled = enabled;
         drop(config);
         self.invalidate_results();

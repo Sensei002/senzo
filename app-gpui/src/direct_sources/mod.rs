@@ -31,7 +31,7 @@ pub struct DirectSourcesStatus {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DirectSourcesSnapshot {
     pub config: DirectSourcesConfig,
     pub health: Vec<(String, ProviderHealth)>,

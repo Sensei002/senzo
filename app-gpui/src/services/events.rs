@@ -27,13 +27,15 @@ pub enum SnapshotTopic {
     Calendar,
     Details,
     Addons,
+    Plugins,
+    DirectSources,
     Settings,
     Player,
     Services,
 }
 
 impl SnapshotTopic {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 12;
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -326,6 +328,12 @@ pub fn changed_topics(previous: &AppSnapshot, next: &AppSnapshot) -> Vec<Snapsho
     }
     if previous.addons != next.addons {
         topics.push(SnapshotTopic::Addons);
+    }
+    if previous.plugins != next.plugins {
+        topics.push(SnapshotTopic::Plugins);
+    }
+    if previous.direct_sources != next.direct_sources {
+        topics.push(SnapshotTopic::DirectSources);
     }
     if previous.settings != next.settings {
         topics.push(SnapshotTopic::Settings);

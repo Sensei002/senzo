@@ -76,6 +76,8 @@ use tokio::{
 };
 
 use crate::{
+    direct_sources::{DirectSourcesService, types::CustomSourceKind},
+    plugins::PluginsService,
     logging,
     services::{
         debounce::DebouncedTask,
@@ -190,6 +192,28 @@ pub enum ServiceCommand {
         transport_url: String,
     },
     CloseAddonDetails,
+
+    // Nuvio-compatible plugins and independent Direct Sources
+    PluginSetMaster(bool),
+    PluginSetGrouped(bool),
+    PluginAddRepository(String),
+    PluginRefreshRepository(String),
+    PluginRefreshAll,
+    PluginRemoveRepository(String),
+    PluginSetRepositoryEnabled { url: String, enabled: bool },
+    PluginSetProviderEnabled { key: String, enabled: bool },
+    PluginSetProviderSettings { key: String, json: String },
+    PluginTestProvider(String),
+    DirectSetMaster(bool),
+    DirectToggleProvider { id: String, enabled: bool },
+    DirectSaveCustom {
+        id: Option<String>, name: String, url: String, kind: CustomSourceKind,
+        content_types: Vec<String>, formats: Vec<String>, enabled: bool,
+    },
+    DirectRemoveCustom(String),
+    DirectValidate(String),
+    DirectDiscover(String),
+    DirectAddDiscovery(String),
 
     // Settings, profiles and search history
     ApplyCoreSettings(ProfileSettings),
@@ -319,6 +343,8 @@ struct ServiceHost {
     profile_name: Mutex<String>,
     profile_count: Mutex<usize>,
     extras: Mutex<SnapshotExtras>,
+    plugins: Mutex<PluginsService>,
+    direct_sources: Mutex<DirectSourcesService>,
     snapshot_tx: watch::Sender<AppSnapshot>,
     last_snapshot: Mutex<AppSnapshot>,
     playback: Mutex<Option<PlaybackSession>>,
@@ -386,6 +412,14 @@ impl ServiceHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    fn plugins(&self) -> PluginsService {
+        self.plugins.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn direct_sources(&self) -> DirectSourcesService {
+        self.direct_sources.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn update_extras(&self, update: impl FnOnce(&mut SnapshotExtras)) {
@@ -1409,6 +1443,125 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         ServiceCommand::CloseAddonDetails => {
             dispatch(&core, Some(AppModelField::AddonDetails), Action::Unload);
         }
+        ServiceCommand::PluginSetMaster(enabled) => {
+            let service = host.plugins();
+            if let Err(error) = service.set_master(enabled).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not update plugins: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginSetGrouped(grouped) => {
+            let service = host.plugins();
+            if let Err(error) = service.set_grouped(grouped).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not update plugin grouping: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginAddRepository(url) => {
+            let service = host.plugins();
+            if let Err(error) = service.add_repository(&url).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not add repository: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginRefreshRepository(url) => {
+            let service = host.plugins();
+            if let Err(error) = service.refresh_repository(&url).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not refresh repository: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginRefreshAll => {
+            let service = host.plugins();
+            if let Err(error) = service.refresh_all().await {
+                host.notice(SnapshotTopic::Plugins, format!("Some plugin repositories failed: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginRemoveRepository(url) => {
+            let service = host.plugins();
+            if let Err(error) = service.remove_repository(&url).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not remove repository: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginSetRepositoryEnabled { url, enabled } => {
+            let service = host.plugins();
+            if let Err(error) = service.set_repository_enabled(&url, enabled).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not update repository: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginSetProviderEnabled { key, enabled } => {
+            let service = host.plugins();
+            if let Err(error) = service.set_provider_enabled(&key, enabled).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not update provider: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginSetProviderSettings { key, json } => {
+            let service = host.plugins();
+            if let Err(error) = service.update_provider_settings(&key, &json).await {
+                host.notice(SnapshotTopic::Plugins, format!("Could not save provider settings: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginTestProvider(key) => {
+            let service = host.plugins();
+            if let Err(error) = service.test_provider(&key).await {
+                host.notice(SnapshotTopic::Plugins, format!("Plugin test failed: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectSetMaster(enabled) => {
+            let service = host.direct_sources();
+            if let Err(error) = service.set_master(enabled).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Could not update Direct Sources: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectToggleProvider { id, enabled } => {
+            let service = host.direct_sources();
+            if let Err(error) = service.toggle_provider(&id, enabled).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Could not update provider: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectSaveCustom { id, name, url, kind, content_types, formats, enabled } => {
+            let service = host.direct_sources();
+            if let Err(error) = service.save_custom(id.as_deref(), &name, &url, kind, content_types, formats, enabled).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Could not save custom source: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectRemoveCustom(id) => {
+            let service = host.direct_sources();
+            if let Err(error) = service.remove_custom(&id).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Could not remove custom source: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectValidate(id) => {
+            let service = host.direct_sources();
+            if let Err(error) = service.validate_provider(&id).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Source validation failed: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectDiscover(domain) => {
+            let service = host.direct_sources();
+            if let Err(error) = service.discover_domain(&domain).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Provider discovery failed: {error:#}"));
+            }
+            host.refresh();
+        }
+        ServiceCommand::DirectAddDiscovery(id) => {
+            let service = host.direct_sources();
+            if let Err(error) = service.add_discovery(&id).await {
+                host.notice(SnapshotTopic::DirectSources, format!("Could not add discovery: {error:#}"));
+            }
+            host.refresh();
+        }
         ServiceCommand::ApplyCoreSettings(settings) => {
             dispatch(
                 &core,
@@ -2263,8 +2416,18 @@ pub fn start() -> anyhow::Result<BackendHandle> {
 
 fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost) -> AppSnapshot {
     let extras = host.extras();
-    let Ok(model) = core.model() else {
-        return AppSnapshot {
+    let mut snapshot = if let Ok(model) = core.model() {
+        observe_pagination(&model);
+        let view = host.view();
+        build_snapshot_full(
+            &model,
+            &host.profile_name(),
+            host.profile_count(),
+            &view,
+            &extras,
+        )
+    } else {
+        AppSnapshot {
             profile_name: host.profile_name(),
             profile_count: host.profile_count(),
             settings: crate::services::snapshot::SettingsSnapshot {
@@ -2276,17 +2439,11 @@ fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost
             },
             player: extras.player.clone(),
             ..Default::default()
-        };
+        }
     };
-    observe_pagination(&model);
-    let view = host.view();
-    build_snapshot_full(
-        &model,
-        &host.profile_name(),
-        host.profile_count(),
-        &view,
-        &extras,
-    )
+    snapshot.plugins = host.plugins().snapshot();
+    snapshot.direct_sources = host.direct_sources().snapshot();
+    snapshot
 }
 
 async fn snapshot_loop(
@@ -2338,6 +2495,10 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     core_env::set_active_profile_scope(profile_id.clone());
 
     let (core, events) = build_runtime_for_profile().await?;
+    let plugins = PluginsService::load(profile_id.clone()).await
+        .context("could not load the active profile's plugin configuration")?;
+    let direct_sources = DirectSourcesService::load(profile_id.clone()).await
+        .context("could not load the active profile's Direct Sources configuration")?;
     let extras = SnapshotExtras {
         app_settings: load_app_settings().await,
         profiles: list_profile_views(&profile_id).await,
@@ -2345,7 +2506,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         player: Default::default(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     };
-    let initial_snapshot = match core.model() {
+    let mut initial_snapshot = match core.model() {
         Ok(model) => build_snapshot_full(
             &model,
             &profile_name,
@@ -2359,6 +2520,8 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
             ..Default::default()
         },
     };
+    initial_snapshot.plugins = plugins.snapshot();
+    initial_snapshot.direct_sources = direct_sources.snapshot();
     let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot.clone());
 
     let host = Arc::new(ServiceHost {
@@ -2375,6 +2538,8 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         profile_name: Mutex::new(profile_name.clone()),
         profile_count: Mutex::new(profile_count),
         extras: Mutex::new(extras),
+        plugins: Mutex::new(plugins.clone()),
+        direct_sources: Mutex::new(direct_sources.clone()),
         snapshot_tx,
         last_snapshot: Mutex::new(initial_snapshot),
         playback: Mutex::new(None),
@@ -2521,6 +2686,10 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     core_env::set_active_profile_scope(profile.id.clone());
 
     let (core, events) = build_runtime_for_profile().await?;
+    let plugins = PluginsService::load(profile.id.clone()).await
+        .context("could not load the selected profile's plugin configuration")?;
+    let direct_sources = DirectSourcesService::load(profile.id.clone()).await
+        .context("could not load the selected profile's Direct Sources configuration")?;
 
     // Stop projecting the previous profile before swapping the core handle.
     if let Some(task) = host
@@ -2533,6 +2702,8 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
         task.abort();
     }
     *host.core.lock().unwrap_or_else(PoisonError::into_inner) = Some(core.clone());
+    *host.plugins.lock().unwrap_or_else(PoisonError::into_inner) = plugins.clone();
+    *host.direct_sources.lock().unwrap_or_else(PoisonError::into_inner) = direct_sources.clone();
     *host
         .profile_name
         .lock()

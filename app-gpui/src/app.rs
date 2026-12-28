@@ -294,6 +294,20 @@ pub struct SenzoApp {
     pub(crate) addon_search_focus: FocusHandle,
     pub(crate) addon_show_url_form: bool,
     pub(crate) addon_tab: AddonTab,
+    // Plugins and Direct Sources
+    pub(crate) plugin_repo_input: String,
+    pub(crate) plugin_repo_focused: bool,
+    pub(crate) plugin_repo_focus: FocusHandle,
+    pub(crate) direct_source_name_input: String,
+    pub(crate) direct_source_name_focused: bool,
+    pub(crate) direct_source_name_focus: FocusHandle,
+    pub(crate) direct_source_url_input: String,
+    pub(crate) direct_source_url_focused: bool,
+    pub(crate) direct_source_url_focus: FocusHandle,
+    pub(crate) direct_discover_input: String,
+    pub(crate) direct_discover_focused: bool,
+    pub(crate) direct_discover_focus: FocusHandle,
+    pub(crate) direct_source_kind: crate::direct_sources::types::CustomSourceKind,
     // Settings
     pub(crate) settings_section: SettingsSection,
     pub(crate) profile_name_input: String,
@@ -361,6 +375,19 @@ impl SenzoApp {
             addon_search_focus: cx.focus_handle(),
             addon_show_url_form: false,
             addon_tab: AddonTab::Installed,
+            plugin_repo_input: String::new(),
+            plugin_repo_focused: false,
+            plugin_repo_focus: cx.focus_handle(),
+            direct_source_name_input: String::new(),
+            direct_source_name_focused: false,
+            direct_source_name_focus: cx.focus_handle(),
+            direct_source_url_input: String::new(),
+            direct_source_url_focused: false,
+            direct_source_url_focus: cx.focus_handle(),
+            direct_discover_input: String::new(),
+            direct_discover_focused: false,
+            direct_discover_focus: cx.focus_handle(),
+            direct_source_kind: crate::direct_sources::types::CustomSourceKind::M3u,
             settings_section: SettingsSection::General,
             profile_name_input: String::new(),
             profile_role: "standard",
@@ -534,6 +561,10 @@ impl SenzoApp {
         self.addon_url_focused = false;
         self.addon_search_focused = false;
         self.profile_name_focused = false;
+        self.plugin_repo_focused = false;
+        self.direct_source_name_focused = false;
+        self.direct_source_url_focused = false;
+        self.direct_discover_focused = false;
     }
 
     pub(crate) fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {

@@ -21,7 +21,7 @@ use stremio_core::{
     },
 };
 
-use crate::services::model::AppModel;
+use crate::{direct_sources::DirectSourcesSnapshot, plugins::PluginsSnapshot, services::model::AppModel};
 
 /// Maximum number of cards projected for one shelf in the GPUI frontend.
 /// The core still keeps its full catalog preview; rendering bounds are a UI
@@ -84,6 +84,8 @@ pub struct AppSnapshot {
     pub calendar: CalendarSnapshot,
     pub details: Option<DetailsSnapshot>,
     pub addons: AddonsSnapshot,
+    pub plugins: PluginsSnapshot,
+    pub direct_sources: DirectSourcesSnapshot,
     pub settings: SettingsSnapshot,
     pub player: PlayerSnapshot,
 }

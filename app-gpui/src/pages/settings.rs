@@ -11,7 +11,7 @@ use crate::{
     app::{SenzoApp, SettingsSection},
     backend::ServiceCommand,
     components::{
-        badge, chip, danger_button, ghost_button, panel, primary_button, secondary_button,
+        badge, chip, danger_button, ghost_button, panel, primary_button, secondary_button, section_heading,
         state_panel, text_input_shell, toggle_switch,
     },
     theme,
