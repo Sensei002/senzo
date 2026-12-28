@@ -62,6 +62,10 @@ impl SenzoApp {
     ) -> Stateful<Div> {
         div()
             .id(SharedString::from(id.to_owned()))
+            .tab_index(0)
+            .aria_label(format!("Toggle setting: {title}"))
+            .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+            .active(|style| style.bg(rgb(theme::SURFACE_RAISED)))
             .w_full()
             .py(px(10.0))
             .flex()
