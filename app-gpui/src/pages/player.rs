@@ -25,6 +25,10 @@ impl SenzoApp {
         let viewport_width = viewport.width.to_f64() as f32;
         let viewport_height = viewport.height.to_f64() as f32;
         let scale = window.scale_factor();
+        let narrow = viewport_width < 700.0;
+        let compact = viewport_width < 960.0;
+        let controls_height = if narrow { 184.0 } else { CONTROLS_HEIGHT };
+        let side_padding = if narrow { 12.0 } else if compact { 16.0 } else { 20.0 };
 
         // Create and position the native child surface that hosts MPV.
         if player.active && self.player_surface.is_none() {
@@ -42,7 +46,7 @@ impl SenzoApp {
                 viewport_width,
                 viewport_height,
                 scale,
-                CONTROLS_HEIGHT,
+                controls_height,
             );
             if bounds != self.player_surface_bounds
                 && child.set_bounds(bounds.0, bounds.1, bounds.2, bounds.3)
@@ -108,7 +112,8 @@ impl SenzoApp {
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(12.0))
+            .gap(px(if narrow { 6.0 } else { 12.0 }))
+            .flex_wrap()
             .child(
                 div()
                     .flex_1()
@@ -144,19 +149,23 @@ impl SenzoApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(if narrow { 4.0 } else { 8.0 }))
                     .flex_none()
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(status_tone))
-                            .child(status_text),
-                    )
+                    .children(if narrow { None } else {
+                        Some(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(status_tone))
+                                .child(status_text),
+                        )
+                    })
                     .child(
                         secondary_button(
                             "player-fullscreen",
-                            if self.player_fullscreen {
+                            if narrow {
+                                if self.player_fullscreen { "Exit full" } else { "Full" }
+                            } else if self.player_fullscreen {
                                 "Exit fullscreen"
                             } else {
                                 "Fullscreen"
@@ -167,7 +176,7 @@ impl SenzoApp {
                         })),
                     )
                     .child(
-                        ghost_button("player-close", "Close player").on_click(cx.listener(
+                        ghost_button("player-close", if narrow { "Close" } else { "Close player" }).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.leave_player();
                                 this.back(cx);
@@ -182,6 +191,8 @@ impl SenzoApp {
         let bar_window_width = viewport_width;
         let seek_bar = div()
             .id("player-seek-bar")
+            .tab_index(0)
+            .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
             .w_full()
             .h(px(16.0))
             .flex()
@@ -221,10 +232,10 @@ impl SenzoApp {
             .w_full()
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(if narrow { 6.0 } else { 10.0 }))
             .child(
                 div()
-                    .w(px(52.0))
+                    .w(px(if narrow { 40.0 } else { 52.0 }))
                     .flex_none()
                     .text_size(px(11.0))
                     .text_color(rgb(theme::TEXT_SECONDARY))
@@ -233,7 +244,7 @@ impl SenzoApp {
             .child(div().flex_1().min_w(px(0.0)).child(seek_bar))
             .child(
                 div()
-                    .w(px(52.0))
+                    .w(px(if narrow { 40.0 } else { 52.0 }))
                     .flex_none()
                     .text_size(px(11.0))
                     .text_color(rgb(theme::TEXT_SECONDARY))
@@ -350,9 +361,9 @@ impl SenzoApp {
         let strip = div()
             .w_full()
             .flex_none()
-            .h(px(CONTROLS_HEIGHT))
-            .px(px(20.0))
-            .py(px(10.0))
+            .h(px(controls_height))
+            .px(px(side_padding))
+            .py(px(if narrow { 8.0 } else { 10.0 }))
             .bg(rgb(theme::SECONDARY_BACKGROUND))
             .border_1()
             .border_color(rgb(theme::CARD_BORDER))
