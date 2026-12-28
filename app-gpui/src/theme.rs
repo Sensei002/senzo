@@ -17,6 +17,8 @@ pub const TEXT_MUTED: u32 = 0x6F7C8F;
 pub const ACCENT: u32 = 0x3AD7F2;
 pub const ACCENT_HOVER: u32 = 0x17A8C4;
 pub const ACCENT_CONTRAST: u32 = 0x05070B;
+/// Visible keyboard-focus outline, tuned to remain distinct from the accent fill.
+pub const FOCUS_RING: u32 = 0xB6F2FF;
 pub const VIOLET: u32 = 0x8F80F8;
 pub const SUCCESS: u32 = 0x34D399;
 pub const WARNING: u32 = 0xFBBF24;
