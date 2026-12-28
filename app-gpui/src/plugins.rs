@@ -321,10 +321,7 @@ impl PluginsService {
         // Provider settings can contain API keys and account tokens. The
         // actual JSON lives in the OS credential vault; only stable references
         // and non-secret provider metadata are written to the SENZO database.
-        let mut persisted = self.config();
-        for provider in &mut persisted.providers {
-            provider.settings = "{}".to_owned();
-        }
+        let persisted = redacted_config(&self.config());
         let value = serde_json::to_string(&persisted)?;
         let key = format!("{SETTING_PREFIX}{}", self.profile_id);
         senzo_storage::db::set_setting(&key, &value).await?;
@@ -608,6 +605,14 @@ fn display_url(url: &str) -> String {
 fn now_seconds() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v| v.as_secs()).unwrap_or_default()
 }
+fn redacted_config(config: &PluginsConfig) -> PluginsConfig {
+    let mut persisted = config.clone();
+    for provider in &mut persisted.providers {
+        provider.settings = "{}".to_owned();
+    }
+    persisted
+}
+
 fn provider_settings_ref(profile_id: &str, provider_key: &str) -> anyhow::Result<CredentialRef> {
     let digest = Sha256::digest(format!("{profile_id}:{provider_key}").as_bytes());
     CredentialRef::new(format!("plugin-settings/{}", hex::encode(digest)))
@@ -748,5 +753,31 @@ mod tests {
     fn settings_must_be_objects() {
         assert_eq!(valid_settings(r#"{"token":"x"}"#), r#"{"token":"x"}"#);
         assert_eq!(valid_settings(r#"["not","an","object"]"#), "{}");
+    }
+
+    #[test]
+    fn provider_settings_refs_are_stable_and_do_not_expose_provider_urls() {
+        let first = provider_settings_ref("profile-a", "https://example.com/repo#provider").unwrap();
+        let second = provider_settings_ref("profile-a", "https://example.com/repo#provider").unwrap();
+        let other_profile = provider_settings_ref("profile-b", "https://example.com/repo#provider").unwrap();
+        assert_eq!(first, second);
+        assert_ne!(first, other_profile);
+        assert!(!first.expose_id().contains("example.com"));
+    }
+
+    #[test]
+    fn database_config_redacts_provider_credentials() {
+        let mut config = PluginsConfig::default();
+        let mut provider = PluginProvider::default();
+        provider.key = "repo#provider".to_owned();
+        provider.settings = r#"{"apiKey":"top-secret-token"}"#.to_owned();
+        provider.settings_ref = Some("plugin-settings/opaque-reference".to_owned());
+        config.providers.push(provider);
+
+        let persisted = serde_json::to_string(&redacted_config(&config)).unwrap();
+        assert!(persisted.contains(r#""settings":"{}""#));
+        assert!(persisted.contains("plugin-settings/opaque-reference"));
+        assert!(!persisted.contains("top-secret-token"));
+        assert_eq!(config.providers[0].settings, r#"{"apiKey":"top-secret-token"}"#);
     }
 }
