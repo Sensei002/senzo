@@ -388,10 +388,12 @@ pub enum PlaybackCommand {
     },
     SetSubtitleDelay(i64),
     SetSubtitleScale(f64),
+    SetSubtitleBold(bool),
     SetSubtitlePosition(f64),
     SetSecondarySubtitleScale(f64),
     SetSecondarySubtitlePosition(f64),
     SetAudioDelay(i64),
+    SetAudioPassthrough(bool),
     SetAbLoop {
         a: Option<f64>,
         b: Option<f64>,
@@ -467,12 +469,18 @@ fn load_media_file(
     start_at: Option<f64>,
     headers: &[(String, String)],
 ) -> Result<(), MpvError> {
-    let fields = headers.iter().filter_map(|(name, value)| {
-        let valid_name = !name.is_empty()
-            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-        let valid_value = !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','));
-        (valid_name && valid_value).then(|| format!("{name}: {value}"))
-    }).collect::<Vec<_>>().join(",");
+    let fields = headers
+        .iter()
+        .filter_map(|(name, value)| {
+            let valid_name = !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+            let valid_value = !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','));
+            (valid_name && valid_value).then(|| format!("{name}: {value}"))
+        })
+        .collect::<Vec<_>>()
+        .join(",");
 
     // Per-file load options prevent clearing a global MPV property while
     // asynchronous demuxer requests may still be starting.
@@ -1363,7 +1371,10 @@ fn handle_command(
     spatial_audio: &mut SpatialAudioRuntime,
     load_requested_at: &mut Option<Instant>,
 ) -> bool {
-    let fatal_error = matches!(&command, PlaybackCommand::Load { .. } | PlaybackCommand::LoadWithHeaders { .. });
+    let fatal_error = matches!(
+        &command,
+        PlaybackCommand::Load { .. } | PlaybackCommand::LoadWithHeaders { .. }
+    );
     let result = match command {
         PlaybackCommand::Load { url, start_at } => {
             let hdr_mode = state.hdr_mode;
@@ -1371,21 +1382,35 @@ fn handle_command(
             let spatial_audio_requested = state.spatial_audio_requested;
             let spatial_audio_applied = state.spatial_audio_applied;
             *state = PlaybackState {
-                loading: true, paused: false, hdr_mode, hdr_passthrough_available,
-                spatial_audio_requested, spatial_audio_applied, ..PlaybackState::default()
+                loading: true,
+                paused: false,
+                hdr_mode,
+                hdr_passthrough_available,
+                spatial_audio_requested,
+                spatial_audio_applied,
+                ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
             *load_requested_at = Some(Instant::now());
             load_media_file(client, &url, start_at, &[])
         }
-        PlaybackCommand::LoadWithHeaders { url, start_at, headers } => {
+        PlaybackCommand::LoadWithHeaders {
+            url,
+            start_at,
+            headers,
+        } => {
             let hdr_mode = state.hdr_mode;
             let hdr_passthrough_available = state.hdr_passthrough_available;
             let spatial_audio_requested = state.spatial_audio_requested;
             let spatial_audio_applied = state.spatial_audio_applied;
             *state = PlaybackState {
-                loading: true, paused: false, hdr_mode, hdr_passthrough_available,
-                spatial_audio_requested, spatial_audio_applied, ..PlaybackState::default()
+                loading: true,
+                paused: false,
+                hdr_mode,
+                hdr_passthrough_available,
+                spatial_audio_requested,
+                spatial_audio_applied,
+                ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
             *load_requested_at = Some(Instant::now());
@@ -1462,6 +1487,7 @@ fn handle_command(
         PlaybackCommand::SetSubtitleScale(scale) => {
             client.set_double("sub-scale", scale.clamp(0.25, 4.0))
         }
+        PlaybackCommand::SetSubtitleBold(enabled) => client.set_flag("sub-bold", enabled),
         PlaybackCommand::SetSubtitlePosition(position) => {
             client.set_double("sub-pos", position.clamp(0.0, 100.0))
         }
@@ -1473,6 +1499,14 @@ fn handle_command(
         }
         PlaybackCommand::SetAudioDelay(milliseconds) => {
             client.set_double("audio-delay", milliseconds as f64 / 1_000.0)
+        }
+        PlaybackCommand::SetAudioPassthrough(enabled) => {
+            let value = if enabled {
+                "ac3,eac3,dts,dts-hd,truehd"
+            } else {
+                ""
+            };
+            client.set_string("audio-spdif", value)
         }
         PlaybackCommand::SetAbLoop { a, b } => {
             if let Err(message) = validate_ab_loop(a, b) {

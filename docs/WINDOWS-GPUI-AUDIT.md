@@ -1,6 +1,6 @@
-# SENZO Windows GPUI Migration — M1 Feature & UX Audit
+﻿# SENZO Windows GPUI Migration â€” M1 Feature & UX Audit
 
-> **Status:** Complete — this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `0baf126` (M8/M9 code implementation, green Windows GPUI CI run `52252644898`); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
+> **Status:** Complete â€” this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `0baf126` (M8/M9 code implementation, green Windows GPUI CI run `52252644898`); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
 > **Original audit baseline:** `dev-gpui` at `a3b4d28` (code snapshot equivalent to the green CI baseline `4066f6997b6bfabe52c918160634210be0315fa5`, run `52079040405`); this is a historical audit baseline, not the current implementation snapshot.
 > **Reference implementation:** the existing Slint desktop app (`app/`) remains the behavioral and visual source of truth until the GPUI cutover is approved.
 
@@ -14,7 +14,7 @@ Inspected directly:
 - `app/src/main.rs`, `navigation.rs`, `callbacks.rs`, `event_loop.rs`, `app_model.rs`, `models/*`, `playback.rs`, `mpv_integration.rs`, `downloads.rs`, `profiles.rs`, `shortcuts.rs`, `direct_sources/*`, `plugin_runtime/*`, `nuvio_plugins`/`plugins.rs`, `tray/*`, `single_instance.rs`, `deep_link.rs`, `updater.rs`, `backup.rs`, `secure_settings.rs`, `media_session.rs`, `taskbar_media.rs`, `discord.rs`, `integrations.rs`, `runtime_host.rs`.
 - `core-env/`, `playback-mpv/`, `senzo-storage/`, and the GPUI package `app-gpui/`.
 
-**Reference screenshots:** `docs/reference-gpui/` contains Board (1280×720, 1366×768, 1920×1080), Discover, Library, Calendar, Add-ons, and Settings captures at 1366×768. The general capture procedure is recorded in §11 for additional states.
+**Reference screenshots:** `docs/reference-gpui/` contains Board (1280Ã—720, 1366Ã—768, 1920Ã—1080), Discover, Library, Calendar, Add-ons, and Settings captures at 1366Ã—768. The general capture procedure is recorded in Â§11 for additional states.
 
 ## 2. Navigation and route map
 
@@ -35,11 +35,11 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 | 10 | Anime | Discover with `type=anime` | `discover` |
 | 11 | Kids | Discover with `type=movie` + `genre=Family` | `discover` |
 | 12 | Plugins | `pages/plugins.slint` | `plugin_runtime/*`, `plugins.rs`, `nuvio_plugins.rs`, provider repositories |
-| — | Details (route) | `pages/details.slint` | `meta_details: MetaDetails`, `player: Player`, `playback::PlaybackSelections` |
-| — | Player (route) | `pages/player.slint` | `player: Player`, `mpv_integration.rs`, `playback-mpv` |
-| — | Direct Sources | `pages/direct_sources.slint` (overlay/page) | `direct_sources/*` |
-| — | Theme Studio | `pages/theme.slint` (overlay tab 10) | `config::AppConfig.theme`, `theme_studio.rs`, `color_picker.rs` |
-| — | Add-on details | overlay inside `pages/addons.slint` | `addon_details`, manifest configuration |
+| â€” | Details (route) | `pages/details.slint` | `meta_details: MetaDetails`, `player: Player`, `playback::PlaybackSelections` |
+| â€” | Player (route) | `pages/player.slint` | `player: Player`, `mpv_integration.rs`, `playback-mpv` |
+| â€” | Direct Sources | `pages/direct_sources.slint` (overlay/page) | `direct_sources/*` |
+| â€” | Theme Studio | `pages/theme.slint` (overlay tab 10) | `config::AppConfig.theme`, `theme_studio.rs`, `color_picker.rs` |
+| â€” | Add-on details | overlay inside `pages/addons.slint` | `addon_details`, manifest configuration |
 
 `NavigationController` supports `SelectTab`, `OpenSearch`, `OpenDetails`, `OpenAddonDetails`, `SelectDiscoverPreview`, `OpenPlayer`, `Back`, `Forward` with history entries, `discover_preview_id` tracking, and a route revision counter (`navigation.rs`). Details presentation can be `Preview` or `Full`.
 
@@ -117,7 +117,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 - Master enable toggle, built-in provider cards (toggle/validate), custom source CRUD form (id, name, URL, type, content types, formats, enabled, validation error), discovery by domain, add discovered source.
 - State: `app/src/direct_sources/*` (archive, commons, custom, discover, matching, net, types).
-- **GPUI status:** implemented under Plugins → Direct Sources: master toggle, built-in provider cards with toggle/validate, custom M3U/JSON source CRUD and validation, domain-restricted robots.txt-aware discovery, HTTPS/private-host guards, and Direct Sources result rows in Details with Copy/Play (headers forwarded to MPV) and Download. Manual desktop QA remains (M8).
+- **GPUI status:** implemented under Plugins â†’ Direct Sources: master toggle, built-in provider cards with toggle/validate, custom M3U/JSON source CRUD and validation, domain-restricted robots.txt-aware discovery, HTTPS/private-host guards, and Direct Sources result rows in Details with Copy/Play (headers forwarded to MPV) and Download. Manual desktop QA remains (M8).
 
 ### 3.10 Downloads (`pages/downloads.slint`, 208 lines)
 
@@ -130,13 +130,13 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 - Full player surface: video area, loading/buffering/error overlays, auto-hiding chrome, play/pause, seek bar with hover time preview/thumbnail timeline, skip, volume/mute, speed, fullscreen, next episode, audio track selection, primary + secondary subtitle tracks, subtitle delay/size/offset, audio delay, chapters, stats for nerds/diagnostics, shader/preset selection, HDR/hardware-decoding indicators, spatial audio/Omniphony settings, cast devices, stream info, subtitles search/loading, binge-watching popup, keyboard shortcuts overlay.
 - State: `app/src/playback.rs`, `mpv_integration.rs`, `player_features.rs`, `shaders.rs`, `thumbnail_preview.rs`, `watch_progress.rs`, `playback-mpv/*`.
-- **GPUI status:** native in-window MPV playback is implemented using a Win32 child HWND and MPV `vo=gpu`/`wid`; the video surface is docked above a GPUI controls strip because child-window z-order prevents GPUI controls from overlaying it. Implemented controls include play/pause, seek/skip, speed, volume/mute, audio/subtitle track selection, fullscreen, shortcuts, and watch-progress sync. Direct HTTP streams from add-ons, plugin providers, and Direct Sources play with forwarded headers; torrent/embedded streaming-server streams show a not-bundled notice. Shaders, thumbnail previews, chapters, statistics/diagnostics, spatial audio, next-episode/stream-details drawer, subtitle bold/loading/position, audio passthrough, DPI matrix, and explicit device-loss testing remain (M10).
+- **GPUI status (M10 WIP, local GNU check green / CI pending):** native in-window MPV playback is implemented using a Win32 child HWND and MPV `vo=gpu`/`wid`; the video surface is docked above a GPUI controls strip because child-window z-order prevents GPUI controls from overlaying it. Implemented controls include play/pause, seek/skip, speed, volume/mute, audio/subtitle track selection, subtitle/audio delay, subtitle size/offset/bold, audio passthrough, HDR mode, spatial-audio mode with status/fallback, shader preset selection, chapters/tracks/stats/stream panels, next-episode button and EOF core-stream advance, fullscreen, shortcuts, and watch-progress sync. Direct HTTP streams from add-ons, plugin providers, and Direct Sources play with forwarded headers. Still missing: thumbnail preview timeline wiring, subtitle loading/search, secondary subtitle track selection, torrent/embedded streaming-server playback, DPI 100/125/150% matrix, explicit device-loss testing, and physical Windows QA (M10).
 
 ### 3.12 Settings (`pages/settings.slint`, 1912 lines)
 
 - Sections and controls: application/build versions, hardware acceleration, thumbnail previews, living-room mode, ESC exits fullscreen, motion enabled, pause on minimize, quit on close, play in background, interface/subtitle/audio languages, subtitles (auto-select, font, size, bold, offset, ASS styling, colors), seek durations, next-video popup duration, external player, binge watching, hide spoilers, gamepad support, Discord RPC, TIDB API key + intro/recap/credits/preview toggles, streaming server URLs (add/delete/copy/remote HTTPS/transcode profile), torrent settings (port, seeding, DHT, PEX, LSD, cache size, profile), spatial audio/Omniphony options, profile management, appearance/Theme Studio, backup/restore, diagnostics, logs, updates, shortcuts editor, onboarding.
 - State: `config.rs`, `models/settings.rs`, `secure_settings.rs`, `backup.rs`, `diagnostics.rs`, `updater.rs`, `customization.rs`, `theme_studio.rs`.
-- **GPUI status:** core General, Player, Profiles, Shortcuts, and About settings are present; core settings persist, profile create/switch/delete are wired to shared storage, and search-history clearing is supported. Plugins/Direct Sources and Downloads/local media have their own tabs with real controls. Appearance/Theme Studio, secure settings, backup/restore, diagnostics export, full shortcut editing, advanced profile/PIN/role behavior, and Windows integrations remain (M11). Note: the Playback settings copy says subtitle style and audio passthrough are applied, but the player currently applies subtitle scale only (bold and audio passthrough are read and discarded).
+- **GPUI status:** core General, Player, Profiles, Shortcuts, and About settings are present; core settings persist, profile create/switch/delete are wired to shared storage, and search-history clearing is supported. Plugins/Direct Sources and Downloads/local media have their own tabs with real controls. Playback settings now expose shader preset and spatial-audio mode controls; subtitle size/bold and audio passthrough are applied to the active MPV session (local GNU check green; physical QA pending). Appearance/Theme Studio, secure settings, backup/restore, diagnostics export, full shortcut editing, advanced profile/PIN/role behavior, and Windows integrations remain (M11).
 
 ### 3.13 Theme Studio (`pages/theme.slint`, 1580 lines)
 
@@ -160,12 +160,12 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 ## 5. Core user workflows to preserve
 
-1. **Startup:** single-instance acquisition → app paths/logging → stale torrent cache cleanup → DB open/migrations → active profile selection (profile picker when needed) → secure settings/integrations → stream-server start → storage hydration → core model construction → initial loads (Board, Discover, Library, Continue Watching, Installed Add-ons, Local search) → window shown.
+1. **Startup:** single-instance acquisition â†’ app paths/logging â†’ stale torrent cache cleanup â†’ DB open/migrations â†’ active profile selection (profile picker when needed) â†’ secure settings/integrations â†’ stream-server start â†’ storage hydration â†’ core model construction â†’ initial loads (Board, Discover, Library, Continue Watching, Installed Add-ons, Local search) â†’ window shown.
 2. **Profile management:** create (Owner/Standard/Kids), PIN set/verify/authorize owner, role rules, parental rating decisions, profile switching via runtime host rebuild/rollback (`runtime_host.rs`), per-profile settings/storage/library isolation.
-3. **Browse & discover:** Home shelves/hero → details preview → library/watched actions; Discover filters/pagination; category tabs (Movies/Shows/Anime/Kids).
+3. **Browse & discover:** Home shelves/hero â†’ details preview â†’ library/watched actions; Discover filters/pagination; category tabs (Movies/Shows/Anime/Kids).
 4. **Search:** debounced global catalog search + local search, suggestions, submit, result navigation.
-5. **Details → streams:** metadata load, season/episode selection, stream resolution across add-ons/plugins/direct sources, ranking/filtering, debrid annotation/restriction, download or play.
-6. **Playback:** resolve stream → prepare stream switch → MPV runtime (torrent/embedded server/direct URL) → in-window render → controls/tracks/subtitles/chapters/stats/shaders/HDR → watch-progress updates → next episode → clean shutdown.
+5. **Details â†’ streams:** metadata load, season/episode selection, stream resolution across add-ons/plugins/direct sources, ranking/filtering, debrid annotation/restriction, download or play.
+6. **Playback:** resolve stream â†’ prepare stream switch â†’ MPV runtime (torrent/embedded server/direct URL) â†’ in-window render â†’ controls/tracks/subtitles/chapters/stats/shaders/HDR â†’ watch-progress updates â†’ next episode â†’ clean shutdown.
 7. **Library/Calendar:** add/remove, watched state, continue watching, notifications/dismiss, calendar navigation.
 8. **Add-ons/Plugins/Direct Sources:** install/uninstall/reorder/configure, plugin repositories/providers/testing/settings, custom provider CRUD/discovery.
 9. **Downloads/local media:** queue, pause/resume/cancel/retry, progress/speed, persistence across restart, local roots/scans/playback.
@@ -176,10 +176,10 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 | Surface | Loading | Empty | Error/Offline | Retry |
 |---|---|---|---|---|
-| Board catalogs | Skeleton rows per shelf | “No catalogs” guidance | Per-catalog error card | Reload catalogs |
+| Board catalogs | Skeleton rows per shelf | â€œNo catalogsâ€ guidance | Per-catalog error card | Reload catalogs |
 | Continue Watching | Hidden until loaded | Section omitted | Falls back to library | Core reload |
 | Discover | Skeleton grid | Empty catalog message | Error + retry | Reload request |
-| Search | Spinner/skeleton, debounce | “No results” + add-ons hint | Catalog error sections | Resubmit |
+| Search | Spinner/skeleton, debounce | â€œNo resultsâ€ + add-ons hint | Catalog error sections | Resubmit |
 | Details | Loading metadata/skeleton | N/A | Error message + reload | Reload metadata/streams |
 | Library | Loading rows | Empty library CTA to Discover | Local scan error/status | Reload/rescan |
 | Add-ons | Loading list/skeleton | Empty installed/community states | Install/load feedback banner | Refresh |
@@ -209,17 +209,17 @@ GPUI now covers loading/empty/error and retry states across the completed Board,
 - `senzo-storage` (shared DB schema, migrations, settings, logs, paths, local profile tables).
 - `credential-store` (OS vault abstraction).
 - `stremio-core` models/runtime and the shared `AppModel` composition.
-- `playback-mpv` (FFI, actor/controller, events/state, track handling and shutdown) — shared by both frontends. Slint continues to use the OpenGL render-context path; GPUI uses the embedded-window mode (`vo=gpu` + native child HWND) and does not borrow Slint's OpenGL FBO.
+- `playback-mpv` (FFI, actor/controller, events/state, track handling and shutdown) â€” shared by both frontends. Slint continues to use the OpenGL render-context path; GPUI uses the embedded-window mode (`vo=gpu` + native child HWND) and does not borrow Slint's OpenGL FBO.
 - `stream-ranking`, `debrid`, `media-integrations`, `server-connector`, `core-env` HTTP cache.
 - Pure logic modules that only need app types untangled: `backup.rs`, `diagnostics.rs`, `secure_settings.rs`, `downloads.rs`, `profiles.rs`, `config.rs`, `direct_sources/*`, `plugin_runtime/*`, `watch_progress.rs`, `customization.rs`, `theme_studio.rs`, `shortcuts.rs` (key parsing/definitions).
 
 **Coupled to Slint (need neutral extraction or GPUI adapters):**
 
-- `app/src/models/*` — projection/sync functions take `MainWindow` and Slint model types; the underlying core models are neutral, so GPUI projects snapshots directly from `AppModel`.
-- `app/src/mpv_integration.rs` — the existing Slint OpenGL texture bridge remains Slint-specific; GPUI's separate embedded-HWND host lives in `app-gpui/src/platform/win32.rs` and `app-gpui/src/pages/player.rs`.
-- `event_loop.rs`, `callbacks.rs`, `window_events.rs`, `window_hooks.rs`, `window_style.rs` — Slint callbacks/window handles.
-- `media_session.rs`, `taskbar_media.rs`, `tray/*` — Slint window/UI types in current signatures; the OS APIs (SMTC, tray) are reusable with a neutral callback/window-handle abstraction.
-- `image_cache.rs` — Slint image callbacks; GPUI uses its own `img` + `HttpClient` path (implemented).
+- `app/src/models/*` â€” projection/sync functions take `MainWindow` and Slint model types; the underlying core models are neutral, so GPUI projects snapshots directly from `AppModel`.
+- `app/src/mpv_integration.rs` â€” the existing Slint OpenGL texture bridge remains Slint-specific; GPUI's separate embedded-HWND host lives in `app-gpui/src/platform/win32.rs` and `app-gpui/src/pages/player.rs`.
+- `event_loop.rs`, `callbacks.rs`, `window_events.rs`, `window_hooks.rs`, `window_style.rs` â€” Slint callbacks/window handles.
+- `media_session.rs`, `taskbar_media.rs`, `tray/*` â€” Slint window/UI types in current signatures; the OS APIs (SMTC, tray) are reusable with a neutral callback/window-handle abstraction.
+- `image_cache.rs` â€” Slint image callbacks; GPUI uses its own `img` + `HttpClient` path (implemented).
 
 **Extraction status:** core runtime and typed services are implemented; the M3 embedded MPV child-HWND path is implemented and manually validated; Add-ons, Plugins (QuickJS runtime + OS-vault provider settings), Direct Sources, downloads, local media, and Settings/profile flows are present in GPUI. Remaining port work is advanced player features (M10), appearance/secure settings/backup/diagnostics and Windows integrations (M11), motion/performance polish (M12), and packaging/cutover (M13).
 
@@ -244,8 +244,8 @@ GPUI now covers loading/empty/error and retry states across the completed Board,
 ## 10. Verification plan
 
 - **Service layer:** unit/integration tests for snapshot projection, refresh/unload, profile scope, DB hydration fallback, startup error paths.
-- **Core vertical slice:** launch GPUI against a real SENZO data directory; verify active profile name, add-on count, library count, real catalog shelves from installed add-ons, loading → ready transitions, offline/error → refresh recovery, poster image rendering, details open/back.
-- **Each page milestone:** real data, empty state, offline/error state, stale-request cancellation, navigation correctness, and screenshot comparison at 1280×720, 1366×768, 1920×1080 and 100/125/150% scaling.
+- **Core vertical slice:** launch GPUI against a real SENZO data directory; verify active profile name, add-on count, library count, real catalog shelves from installed add-ons, loading â†’ ready transitions, offline/error â†’ refresh recovery, poster image rendering, details open/back.
+- **Each page milestone:** real data, empty state, offline/error state, stale-request cancellation, navigation correctness, and screenshot comparison at 1280Ã—720, 1366Ã—768, 1920Ã—1080 and 100/125/150% scaling.
 - **Playback:** local video, resize, fullscreen, repeated open/close, audio stop, device-loss recovery, tracks/subtitles/progress.
 - **Upgrade:** existing Slint data directory opened unchanged by GPUI; profiles/settings/library/history/credentials/downloads preserved.
 - **Cross-platform:** Linux/macOS Slint and Android Compose builds unaffected.
@@ -255,6 +255,8 @@ GPUI now covers loading/empty/error and retry states across the completed Board,
 On a Windows machine with the Slint build and a populated SENZO data directory:
 
 1. Build/run the existing Slint app (`cargo run --release` in the root workspace, or the packaged Windows build).
-2. Set the window to each size: 1280×720, 1366×768, 1920×1080 (100% scaling, plus 125%/150% on a HiDPI display).
+2. Set the window to each size: 1280Ã—720, 1366Ã—768, 1920Ã—1080 (100% scaling, plus 125%/150% on a HiDPI display).
 3. Capture: Board (loaded + loading + offline), Discover, Search, Details (movie + series + streams drawer), Library, Calendar, Add-ons, Plugins, Direct Sources, Downloads, Player (controls visible/hidden), Settings sections, Theme Studio, profile picker/manager, onboarding, command palette, shortcuts modal, toasts/overlays.
 4. Store captures under `docs/reference-gpui/` with a README naming viewport, scale factor and state, then check off the M1 screenshot items in `docs/WINDOWS-GPUI-MIGRATION.md`.
+
+

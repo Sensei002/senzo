@@ -16,6 +16,7 @@ mod local_library;
 mod logging;
 mod pages;
 mod platform;
+mod player_features;
 mod plugin_runtime;
 mod plugins;
 mod services;

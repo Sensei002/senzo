@@ -3,8 +3,8 @@
 //! seek bar, transport controls, track selectors and status feedback.
 
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, Window, div, prelude::*, px, relative,
-    rgb, rgba,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*,
+    px, relative, rgb, rgba,
 };
 
 use crate::{
@@ -26,7 +26,14 @@ impl SenzoApp {
         let scale = window.scale_factor();
         let narrow = viewport_width < 700.0;
         let compact = viewport_width < 960.0;
-        let controls_height = if narrow { 184.0 } else { CONTROLS_HEIGHT };
+        let panel_open = self.player_panel != crate::app::PlayerPanelTab::None;
+        let controls_height = if panel_open {
+            if narrow { 340.0 } else { 320.0 }
+        } else if narrow {
+            184.0
+        } else {
+            CONTROLS_HEIGHT
+        };
         let side_padding = if narrow {
             12.0
         } else if compact {
@@ -103,9 +110,9 @@ impl SenzoApp {
         } else if player.ended {
             "Playback ended".to_owned()
         } else if player.loading {
-            "Loading stream…".to_owned()
+            "Loading streamâ€¦".to_owned()
         } else if player.buffering {
-            "Buffering…".to_owned()
+            "Bufferingâ€¦".to_owned()
         } else if player.paused {
             "Paused".to_owned()
         } else {
@@ -155,7 +162,7 @@ impl SenzoApp {
                             .child(if player.subtitle.is_empty() {
                                 status_text.clone()
                             } else {
-                                format!("{} · {}", player.subtitle, status_text)
+                                format!("{} Â· {}", player.subtitle, status_text)
                             }),
                     ),
             )
@@ -274,9 +281,9 @@ impl SenzoApp {
             );
 
         let play_label = if player.paused || player.ended {
-            "▶ Play"
+            "Play"
         } else {
-            "⏸ Pause"
+            "Pause"
         };
         let seek_step = self.snapshot.settings.core.seek_time_duration.max(1000) as i64;
         let volume = player.volume.clamp(0.0, 2.0);
@@ -310,7 +317,7 @@ impl SenzoApp {
                     )),
                 )
                 .child(
-                    secondary_button("player-seek-back", format!("−{}s", seek_step / 1000))
+                    secondary_button("player-seek-back", format!("-{}s", seek_step / 1000))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.send(ServiceCommand::SeekRelative {
                                 delta_ms: -seek_step,
@@ -343,10 +350,10 @@ impl SenzoApp {
                         })),
                 )
                 .child(
-                    ghost_button("player-volume-down", "Vol −").on_click(cx.listener(
+                    ghost_button("player-volume-down", "Vol -").on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.send(ServiceCommand::SetVolume {
-                                volume: (volume - 0.05).clamp(0.0, 1.0),
+                                volume: (volume - 0.05).clamp(0.0, 2.0),
                             });
                             cx.notify();
                         },
@@ -356,7 +363,7 @@ impl SenzoApp {
                     ghost_button("player-volume-up", "Vol +").on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.send(ServiceCommand::SetVolume {
-                                volume: (volume + 0.05).clamp(0.0, 1.0),
+                                volume: (volume + 0.05).clamp(0.0, 2.0),
                             });
                             cx.notify();
                         },
@@ -378,9 +385,50 @@ impl SenzoApp {
                         this.send(ServiceCommand::CycleSubtitleTrack);
                         cx.notify();
                     })),
-                );
+                )
+                .children(player.can_play_next.then(|| {
+                    let label = match &player.next_episode_title {
+                        Some(title) if !title.is_empty() => format!("Next: {title}"),
+                        _ => "Next episode".to_owned(),
+                    };
+                    secondary_button("player-next-episode", label).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.send(ServiceCommand::PlayNextEpisode);
+                            cx.notify();
+                        },
+                    ))
+                }));
 
-        let strip = div()
+        let mut panel_tabs = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .flex_wrap();
+        for tab in crate::app::PlayerPanelTab::ALL {
+            let active = self.player_panel == tab;
+            let id = SharedString::from(format!("player-tab-{}", tab.label().to_ascii_lowercase()));
+            let label = tab.label();
+            panel_tabs = panel_tabs.child(
+                if active {
+                    primary_button(id, label)
+                } else {
+                    secondary_button(id, label)
+                }
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.player_panel = if this.player_panel == tab {
+                        crate::app::PlayerPanelTab::None
+                    } else {
+                        tab
+                    };
+                    cx.notify();
+                })),
+            );
+        }
+
+        let panel = render_player_panel(self, &player, cx);
+
+        let mut strip = div()
             .w_full()
             .flex_none()
             .h(px(controls_height))
@@ -391,11 +439,14 @@ impl SenzoApp {
             .border_color(rgb(theme::CARD_BORDER))
             .flex()
             .flex_col()
-            .justify_between()
             .gap(px(6.0))
             .child(title_row)
             .child(progress_row)
-            .child(transport);
+            .child(transport)
+            .child(panel_tabs);
+        if let Some(panel) = panel {
+            strip = strip.child(panel);
+        }
 
         root.child(strip)
     }
@@ -414,7 +465,7 @@ impl SenzoApp {
     ) {
         let seek_step = self.snapshot.settings.core.seek_time_duration.max(1000) as i64;
         match key {
-            "space" => {
+            "space" | "k" => {
                 self.send(ServiceCommand::TogglePause);
                 cx.notify();
             }
@@ -431,12 +482,12 @@ impl SenzoApp {
                 cx.notify();
             }
             "up" | "arrowup" => {
-                let volume = (self.snapshot.player.volume + 0.05).clamp(0.0, 1.0);
+                let volume = (self.snapshot.player.volume + 0.05).clamp(0.0, 2.0);
                 self.send(ServiceCommand::SetVolume { volume });
                 cx.notify();
             }
             "down" | "arrowdown" => {
-                let volume = (self.snapshot.player.volume - 0.05).clamp(0.0, 1.0);
+                let volume = (self.snapshot.player.volume - 0.05).clamp(0.0, 2.0);
                 self.send(ServiceCommand::SetVolume { volume });
                 cx.notify();
             }
@@ -451,11 +502,505 @@ impl SenzoApp {
                 self.send(ServiceCommand::CycleSubtitleTrack);
                 cx.notify();
             }
+            "d" => {
+                self.player_panel = if self.player_panel == crate::app::PlayerPanelTab::Stats {
+                    crate::app::PlayerPanelTab::None
+                } else {
+                    crate::app::PlayerPanelTab::Stats
+                };
+                cx.notify();
+            }
+            "n" => {
+                if self.snapshot.player.can_play_next {
+                    self.send(ServiceCommand::PlayNextEpisode);
+                }
+            }
+            "c" => {
+                self.player_panel = if self.player_panel == crate::app::PlayerPanelTab::Chapters {
+                    crate::app::PlayerPanelTab::None
+                } else {
+                    crate::app::PlayerPanelTab::Chapters
+                };
+                cx.notify();
+            }
             _ => {}
         }
     }
 }
 
+fn render_player_panel(
+    this: &mut SenzoApp,
+    player: &crate::services::snapshot::PlayerSnapshot,
+    cx: &mut Context<SenzoApp>,
+) -> Option<gpui::Stateful<Div>> {
+    use crate::app::PlayerPanelTab;
+    let panel = this.player_panel;
+    if panel == PlayerPanelTab::None {
+        return None;
+    }
+    let mut content = div()
+        .id("player-panel-scroll")
+        .w_full()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_scroll()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .pt(px(4.0));
+
+    match panel {
+        PlayerPanelTab::Chapters => {
+            if player.chapters.is_empty() {
+                content = content.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .child("No chapters reported by MPV."),
+                );
+            } else {
+                let mut list = div().w_full().flex().flex_col().gap(px(4.0));
+                for chapter in player.chapters.iter().take(40).cloned() {
+                    let idx = chapter.index;
+                    let label = if chapter.title.is_empty() {
+                        format!("Chapter {}", chapter.index + 1)
+                    } else {
+                        chapter.title.clone()
+                    };
+                    let time = format_time(chapter.start_ms);
+                    list = list.child(
+                        secondary_button(
+                            SharedString::from(format!("chapter-{idx}")),
+                            format!("{time}  {label}"),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::SeekChapter { index: idx });
+                            cx.notify();
+                        })),
+                    );
+                }
+                content = content.child(list);
+            }
+        }
+        PlayerPanelTab::Tracks => {
+            let mut audio = div().w_full().flex().flex_col().gap(px(4.0)).child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Audio tracks"),
+            );
+            for track in player.audio_tracks.iter().cloned() {
+                let id = track.id.clone();
+                let label = if track.selected {
+                    format!("â— {}", track.label)
+                } else {
+                    track.label.clone()
+                };
+                audio = audio.child(
+                    secondary_button(SharedString::from(format!("audio-{}", track.id)), label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::SetAudioTrack {
+                                track_id: Some(id.clone()),
+                            });
+                            cx.notify();
+                        })),
+                );
+            }
+            let mut subs = div().w_full().flex().flex_col().gap(px(4.0)).child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Subtitle tracks"),
+            );
+            subs = subs.child(
+                secondary_button(
+                    "sub-off",
+                    if player.subtitle_track.is_none() {
+                        "â— Off"
+                    } else {
+                        "Off"
+                    }
+                    .to_owned(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.send(ServiceCommand::SetSubtitleTrack { track_id: None });
+                    cx.notify();
+                })),
+            );
+            for track in player.subtitle_tracks.iter().cloned() {
+                let id = track.id.clone();
+                let label = if track.selected {
+                    format!("â— {}", track.label)
+                } else {
+                    track.label.clone()
+                };
+                subs = subs.child(
+                    secondary_button(SharedString::from(format!("sub-{}", track.id)), label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::SetSubtitleTrack {
+                                track_id: Some(id.clone()),
+                            });
+                            cx.notify();
+                        })),
+                );
+            }
+            content = content.child(audio).child(subs);
+        }
+        PlayerPanelTab::Video => {
+            let mut row = div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_wrap();
+            row = row
+                .child(
+                    secondary_button("sub-delay-down", "Sub delay -50ms").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let d = this.snapshot.player.subtitle_delay_ms - 50;
+                            this.send(ServiceCommand::SetSubtitleDelay { delay_ms: d });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button("sub-delay-up", "Sub delay +50ms").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let d = this.snapshot.player.subtitle_delay_ms + 50;
+                            this.send(ServiceCommand::SetSubtitleDelay { delay_ms: d });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button("audio-delay-down", "Audio delay -50ms").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            let d = this.snapshot.player.audio_delay_ms - 50;
+                            this.send(ServiceCommand::SetAudioDelay { delay_ms: d });
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    secondary_button("audio-delay-up", "Audio delay +50ms").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let d = this.snapshot.player.audio_delay_ms + 50;
+                            this.send(ServiceCommand::SetAudioDelay { delay_ms: d });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button("sub-scale-down", "Sub size -10%").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let s =
+                                (this.snapshot.player.subtitle_scale_percent as f64 / 100.0) - 0.1;
+                            this.send(ServiceCommand::SetSubtitleScale { scale: s });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button("sub-scale-up", "Sub size +10%").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let s =
+                                (this.snapshot.player.subtitle_scale_percent as f64 / 100.0) + 0.1;
+                            this.send(ServiceCommand::SetSubtitleScale { scale: s });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button("sub-offset-down", "Sub offset -1%").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let o = (this.snapshot.player.subtitle_offset_percent - 1.0)
+                                .clamp(0.0, 100.0);
+                            this.send(ServiceCommand::SetSubtitleOffset { offset_percent: o });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button("sub-offset-up", "Sub offset +1%").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let o = (this.snapshot.player.subtitle_offset_percent + 1.0)
+                                .clamp(0.0, 100.0);
+                            this.send(ServiceCommand::SetSubtitleOffset { offset_percent: o });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    secondary_button(
+                        "sub-bold",
+                        if player.subtitle_bold {
+                            "Bold: On"
+                        } else {
+                            "Bold: Off"
+                        }
+                        .to_owned(),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let enabled = !this.snapshot.player.subtitle_bold;
+                        this.send(ServiceCommand::SetSubtitleBold { enabled });
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    secondary_button(
+                        "audio-passthrough",
+                        if player.audio_passthrough {
+                            "Passthrough: On"
+                        } else {
+                            "Passthrough: Off"
+                        }
+                        .to_owned(),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let enabled = !this.snapshot.player.audio_passthrough;
+                        this.send(ServiceCommand::SetAudioPassthrough { enabled });
+                        cx.notify();
+                    })),
+                )
+                .child(secondary_button("ab-a", "A-B set A").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.send(ServiceCommand::SetAbLoopA);
+                        cx.notify();
+                    },
+                )))
+                .child(secondary_button("ab-b", "A-B set B").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.send(ServiceCommand::SetAbLoopB);
+                        cx.notify();
+                    },
+                )))
+                .child(
+                    secondary_button("ab-clear", "A-B clear").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.send(ServiceCommand::ClearAbLoop);
+                            cx.notify();
+                        },
+                    )),
+                );
+
+            let mut hdr_row = div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_wrap()
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .child(format!(
+                            "HDR: {} (content: {}, passthrough: {})",
+                            crate::player_features::hdr_mode_label(player.hdr_mode),
+                            if player.hdr_content { "yes" } else { "no" },
+                            if player.hdr_passthrough_available {
+                                "available"
+                            } else {
+                                "unavailable"
+                            }
+                        )),
+                );
+            for (label, mode) in [
+                ("Auto", playback_mpv::HdrMode::Auto),
+                ("Passthrough", playback_mpv::HdrMode::Passthrough),
+                ("Tone-map", playback_mpv::HdrMode::ToneMap),
+                ("Disabled", playback_mpv::HdrMode::Disabled),
+            ] {
+                let id = SharedString::from(format!("hdr-{}", label.to_ascii_lowercase()));
+                let active = player.hdr_mode == mode;
+                hdr_row = hdr_row.child(
+                    (if active {
+                        primary_button(id, label)
+                    } else {
+                        secondary_button(id, label)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::SetHdrMode { mode });
+                        cx.notify();
+                    })),
+                );
+            }
+
+            let mut shader_row = div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_wrap()
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .child(format!("Shaders: {}", player.shader_status)),
+                );
+            for preset in crate::player_features::ShaderPreset::ALL {
+                let available = player.shader_availability[preset.index()];
+                let active = player.shader_preset == preset;
+                let label = preset.display_name();
+                let id = SharedString::from(format!("shader-{}", preset.index()));
+                let mut btn = if active {
+                    primary_button(id, label)
+                } else {
+                    secondary_button(id, label)
+                };
+                if available || preset == crate::player_features::ShaderPreset::Off {
+                    btn = btn.on_click(cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::SetShaderPreset {
+                            preset: preset as i32,
+                        });
+                        cx.notify();
+                    }));
+                }
+                shader_row = shader_row.child(btn);
+            }
+
+            content = content.child(row).child(hdr_row).child(shader_row);
+        }
+        PlayerPanelTab::Stats => {
+            let lines = vec![
+                format!("Status: {}", player.status_message),
+                format!(
+                    "Time: {} / {}  buffered {}",
+                    format_time(player.position_ms),
+                    format_time(player.duration_ms),
+                    format_time(player.buffered_until_ms)
+                ),
+                format!("Cache: {:.0}%", player.cache_buffering_percent),
+                format!(
+                    "Tracks: A{} S{}",
+                    player.audio_tracks.len(),
+                    player.subtitle_tracks.len()
+                ),
+                format!(
+                    "Video: {}",
+                    if player.video_format.is_empty() {
+                        "unknown"
+                    } else {
+                        player.video_format.as_str()
+                    }
+                ),
+                format!(
+                    "Audio: {}",
+                    if player.audio_format.is_empty() {
+                        "unknown"
+                    } else {
+                        player.audio_format.as_str()
+                    }
+                ),
+                format!(
+                    "Decoder: {}",
+                    if player.hardware_decoder.is_empty() {
+                        "unknown"
+                    } else {
+                        player.hardware_decoder.as_str()
+                    }
+                ),
+                format!(
+                    "HDR: {} / content {}",
+                    crate::player_features::hdr_mode_label(player.hdr_mode),
+                    if player.hdr_content { "yes" } else { "no" }
+                ),
+                format!(
+                    "Spatial: req {} / applied {} ({})",
+                    crate::player_features::spatial_audio_mode_label(
+                        player.spatial_audio_requested
+                    ),
+                    crate::player_features::spatial_audio_mode_label(player.spatial_audio_applied),
+                    if player.spatial_audio_status.is_empty() {
+                        "no status"
+                    } else {
+                        player.spatial_audio_status.as_str()
+                    }
+                ),
+                format!(
+                    "Shaders: {}",
+                    if player.shader_status.is_empty() {
+                        "n/a"
+                    } else {
+                        player.shader_status.as_str()
+                    }
+                ),
+            ];
+            let mut list = div().w_full().flex().flex_col().gap(px(2.0));
+            for line in lines {
+                list = list.child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .child(line),
+                );
+            }
+            content = content.child(list);
+        }
+        PlayerPanelTab::Stream => {
+            let lines = vec![
+                format!(
+                    "Source: {}",
+                    if player.stream_source.is_empty() {
+                        "unknown"
+                    } else {
+                        player.stream_source.as_str()
+                    }
+                ),
+                format!(
+                    "Details: {}",
+                    if player.stream_details.is_empty() {
+                        "n/a"
+                    } else {
+                        player.stream_details.as_str()
+                    }
+                ),
+                format!(
+                    "File: {}",
+                    if player.filename.is_empty() {
+                        "n/a"
+                    } else {
+                        player.filename.as_str()
+                    }
+                ),
+                format!(
+                    "Format: {}",
+                    if player.file_format.is_empty() {
+                        "n/a"
+                    } else {
+                        player.file_format.as_str()
+                    }
+                ),
+                format!(
+                    "Size: {}",
+                    player
+                        .file_size
+                        .map(|v| format!("{} bytes", v))
+                        .unwrap_or_else(|| "unknown".to_owned())
+                ),
+                format!(
+                    "Next episode: {}",
+                    player
+                        .next_episode_title
+                        .clone()
+                        .unwrap_or_else(|| "none".to_owned())
+                ),
+            ];
+            let mut list = div().w_full().flex().flex_col().gap(px(2.0));
+            for line in lines {
+                list = list.child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .child(line),
+                );
+            }
+            content = content.child(list);
+        }
+        PlayerPanelTab::None => {}
+    }
+
+    Some(content)
+}
 fn format_time(ms: u64) -> String {
     let total_seconds = ms / 1000;
     let hours = total_seconds / 3600;

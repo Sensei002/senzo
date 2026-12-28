@@ -202,6 +202,38 @@ impl SettingsSection {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayerPanelTab {
+    #[default]
+    None,
+    Chapters,
+    Tracks,
+    Video,
+    Stats,
+    Stream,
+}
+
+impl PlayerPanelTab {
+    pub const ALL: [Self; 5] = [
+        Self::Chapters,
+        Self::Tracks,
+        Self::Video,
+        Self::Stats,
+        Self::Stream,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Chapters => "Chapters",
+            Self::Tracks => "Tracks",
+            Self::Video => "Video",
+            Self::Stats => "Stats",
+            Self::Stream => "Stream",
+        }
+    }
+}
+
 pub struct Toast {
     pub message: String,
     pub tone: u32,
@@ -357,6 +389,7 @@ pub struct SenzoApp {
     pub(crate) player_surface: Option<crate::platform::win32::ChildWindow>,
     pub(crate) player_surface_bounds: (i32, i32, i32, i32),
     pub(crate) player_fullscreen: bool,
+    pub(crate) player_panel: PlayerPanelTab,
     // Background tasks
     pub(crate) _snapshot_task: Option<Task<()>>,
     pub(crate) _notice_task: Option<Task<()>>,
@@ -442,6 +475,7 @@ impl SenzoApp {
             player_surface: None,
             player_surface_bounds: (0, 0, 0, 0),
             player_fullscreen: false,
+            player_panel: PlayerPanelTab::None,
             _snapshot_task: None,
             _notice_task: None,
             _timer_task: None,

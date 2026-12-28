@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::player_features;
 use anyhow::Context as _;
 use chrono::Datelike;
 use core_env::DesktopEnv;
@@ -95,8 +96,8 @@ use crate::{
         pagination::{PaginationIdentity, PaginationScope, gate},
         snapshot::{
             AppSettingsView, AppSnapshot, DownloadJobView, DownloadsSnapshot, LocalLibrarySnapshot,
-            LocalMediaView, LocalRootView, LocalScanView, PlayerSnapshot, PlayerTrackView,
-            ProfileView, SnapshotExtras, SnapshotView, build_snapshot_full,
+            LocalMediaView, LocalRootView, LocalScanView, PlayerChapterView, PlayerSnapshot,
+            PlayerTrackView, ProfileView, SnapshotExtras, SnapshotView, build_snapshot_full,
         },
     },
     startup,
@@ -317,6 +318,49 @@ pub enum ServiceCommand {
     CycleSpeed,
     CycleAudioTrack,
     CycleSubtitleTrack,
+    SetAudioTrack {
+        track_id: Option<String>,
+    },
+    SetSubtitleTrack {
+        track_id: Option<String>,
+    },
+    SetSecondarySubtitleTrack {
+        track_id: Option<String>,
+    },
+    SetSubtitleDelay {
+        delay_ms: i64,
+    },
+    SetAudioDelay {
+        delay_ms: i64,
+    },
+    SetSubtitleScale {
+        scale: f64,
+    },
+    SetSubtitleOffset {
+        offset_percent: f32,
+    },
+    SetSubtitleBold {
+        enabled: bool,
+    },
+    SetAudioPassthrough {
+        enabled: bool,
+    },
+    SetHdrMode {
+        mode: playback_mpv::HdrMode,
+    },
+    SetSpatialAudioMode {
+        mode: playback_mpv::SpatialAudioMode,
+    },
+    SetShaderPreset {
+        preset: i32,
+    },
+    SetAbLoopA,
+    SetAbLoopB,
+    ClearAbLoop,
+    SeekChapter {
+        index: usize,
+    },
+    PlayNextEpisode,
     StopPlayback,
 }
 
@@ -429,6 +473,7 @@ struct ServiceHost {
     playback: Mutex<Option<PlaybackSession>>,
     pending_playback: Mutex<Option<PendingPlayback>>,
     player_hwnd: Mutex<Option<isize>>,
+    omniphony_unavailable: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -440,19 +485,74 @@ struct ExternalSourceResults {
     error: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct PendingPlayback {
     url: String,
     start_at: Option<f64>,
     title: String,
     subtitle: String,
     headers: Vec<(String, String)>,
+    core: CoreStreamContext,
+    stream_source: String,
+    stream_details: String,
 }
 
 #[derive(Clone, Default)]
+struct CoreStreamContext {
+    active: bool,
+    stream: Option<stremio_core::types::resource::Stream>,
+    stream_request: Option<ResourceRequest>,
+    meta_request: Option<ResourceRequest>,
+    subtitles_path: Option<ResourcePath>,
+}
+
+#[derive(Clone)]
 struct PlayerMeta {
     title: String,
     subtitle: String,
+    core: CoreStreamContext,
+    subtitle_delay_ms: i64,
+    audio_delay_ms: i64,
+    subtitle_scale_percent: u32,
+    subtitle_offset_percent: f32,
+    subtitle_bold: bool,
+    audio_passthrough: bool,
+    hdr_mode: playback_mpv::HdrMode,
+    spatial_audio_requested: playback_mpv::SpatialAudioMode,
+    spatial_audio_applied: playback_mpv::SpatialAudioMode,
+    spatial_audio_status: String,
+    shader_tracker: crate::player_features::ShaderTracker,
+    status_message: String,
+    next_episode_title: Option<String>,
+    can_play_next: bool,
+    stream_source: String,
+    stream_details: String,
+}
+
+impl Default for PlayerMeta {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            subtitle: String::new(),
+            core: CoreStreamContext::default(),
+            subtitle_delay_ms: 0,
+            audio_delay_ms: 0,
+            subtitle_scale_percent: 100,
+            subtitle_offset_percent: 5.0,
+            subtitle_bold: false,
+            audio_passthrough: false,
+            hdr_mode: playback_mpv::HdrMode::Auto,
+            spatial_audio_requested: playback_mpv::SpatialAudioMode::Disabled,
+            spatial_audio_applied: playback_mpv::SpatialAudioMode::Disabled,
+            spatial_audio_status: String::new(),
+            shader_tracker: crate::player_features::ShaderTracker::default(),
+            status_message: String::new(),
+            next_episode_title: None,
+            can_play_next: false,
+            stream_source: String::new(),
+            stream_details: String::new(),
+        }
+    }
 }
 
 struct PlaybackSession {
@@ -472,6 +572,15 @@ struct ProgressTracker {
 impl ServiceHost {
     fn is_closed(&self) -> bool {
         self.shutdown.is_closed()
+    }
+
+    fn spatial_omniphony_unavailable(&self) -> bool {
+        self.omniphony_unavailable.load(Ordering::Acquire)
+    }
+
+    fn set_omniphony_unavailable(&self, unavailable: bool) {
+        self.omniphony_unavailable
+            .store(unavailable, Ordering::Release);
     }
 
     fn core(&self) -> Option<CoreRuntime<DesktopEnv, AppModel>> {
@@ -2010,7 +2119,10 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 Ok(root) => {
                     host.notice(
                         SnapshotTopic::LocalLibrary,
-                        format!("Added media folder {}. Scanning…", root.path.display()),
+                        format!(
+                            "Added media folder {}. ScanningÃ¢â‚¬Â¦",
+                            root.path.display()
+                        ),
                     );
                     if let Err(error) = manager.scan(root).await {
                         host.notice(
@@ -2085,11 +2197,68 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             ),
         },
         ServiceCommand::ApplyCoreSettings(settings) => {
+            let subtitles_size = settings.subtitles_size;
+            let subtitles_bold = settings.subtitles_bold;
+            let audio_passthrough = settings.audio_passthrough;
+            let audio_language = settings.audio_language.clone();
+            let subtitles_language = settings.subtitles_language.clone();
+            let subtitles_auto_select = settings.subtitles_auto_select;
             dispatch(
                 &core,
                 None,
                 Action::Ctx(ActionCtx::UpdateSettings(settings)),
             );
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session.controller.send(PlaybackCommand::SetSubtitleScale(
+                    f64::from(subtitles_size) / 100.0,
+                ));
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitleBold(subtitles_bold));
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAudioPassthrough(audio_passthrough));
+                if let Some(audio_lang) = audio_language {
+                    let _ = session.controller.send(PlaybackCommand::SetAudioLanguage(
+                        crate::player_features::expand_language_code(&audio_lang),
+                    ));
+                }
+                if let Some(sub_lang) = subtitles_language {
+                    if sub_lang != "none" && !sub_lang.is_empty() {
+                        let _ = session
+                            .controller
+                            .send(PlaybackCommand::SetSubtitleLanguage(
+                                crate::player_features::expand_language_code(&sub_lang),
+                            ));
+                    } else {
+                        let _ = session
+                            .controller
+                            .send(PlaybackCommand::SetSubtitleTrack(None));
+                    }
+                } else if !subtitles_auto_select {
+                    let _ = session
+                        .controller
+                        .send(PlaybackCommand::SetSubtitleTrack(None));
+                }
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.subtitle_scale_percent = u32::from(subtitles_size);
+                meta.subtitle_bold = subtitles_bold;
+                meta.audio_passthrough = audio_passthrough;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+            }
         }
         ServiceCommand::ClearSearchHistory => {
             dispatch(&core, None, Action::Ctx(ActionCtx::ClearSearchHistory));
@@ -2318,6 +2487,411 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     .send(PlaybackCommand::SetSubtitleTrack(next));
             }
         }
+        ServiceCommand::SetAudioTrack { track_id } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAudioTrack(track_id));
+            }
+        }
+        ServiceCommand::SetSubtitleTrack { track_id } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitleTrack(track_id));
+            }
+        }
+        ServiceCommand::SetSecondarySubtitleTrack { track_id } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSecondarySubtitleTrack(track_id));
+            }
+        }
+        ServiceCommand::SetSubtitleDelay { delay_ms } => {
+            let core_active = if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitleDelay(delay_ms));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.subtitle_delay_ms = delay_ms;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                let core_active = meta.core.active;
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+                core_active
+            } else {
+                false
+            };
+            if core_active {
+                update_core_stream_state(host, &core, |stream_state| {
+                    stream_state.subtitle_delay = Some(delay_ms);
+                });
+            }
+        }
+        ServiceCommand::SetAudioDelay { delay_ms } => {
+            let core_active = if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAudioDelay(delay_ms));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.audio_delay_ms = delay_ms;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                let core_active = meta.core.active;
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+                core_active
+            } else {
+                false
+            };
+            if core_active {
+                update_core_stream_state(host, &core, |stream_state| {
+                    stream_state.audio_delay = Some(delay_ms);
+                });
+            }
+        }
+        ServiceCommand::SetSubtitleScale { scale } => {
+            let scale = scale.clamp(0.25, 4.0);
+            let core_active = if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitleScale(scale));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.subtitle_scale_percent = (scale * 100.0).round().clamp(25.0, 400.0) as u32;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                let core_active = meta.core.active;
+                let percent = meta.subtitle_scale_percent;
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+                if core_active { Some(percent) } else { None }
+            } else {
+                None
+            };
+            if let Some(percent) = core_active {
+                update_core_stream_state(host, &core, |stream_state| {
+                    stream_state.subtitle_size = Some(percent as f32);
+                });
+            }
+        }
+        ServiceCommand::SetSubtitleOffset { offset_percent } => {
+            let offset_percent = offset_percent.clamp(0.0, 100.0);
+            let core_offset = if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitlePosition(
+                        player_features::subtitle_position_from_offset(offset_percent),
+                    ));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.subtitle_offset_percent = offset_percent;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                let core_active = meta.core.active;
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+                core_active.then_some(offset_percent)
+            } else {
+                None
+            };
+            if let Some(offset) = core_offset {
+                update_core_stream_state(host, &core, |stream_state| {
+                    stream_state.subtitle_offset = Some(offset);
+                });
+            }
+        }
+        ServiceCommand::SetSubtitleBold { enabled } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetSubtitleBold(enabled));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.subtitle_bold = enabled;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+            }
+        }
+        ServiceCommand::SetAudioPassthrough { enabled } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAudioPassthrough(enabled));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.audio_passthrough = enabled;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+            }
+        }
+        ServiceCommand::SetHdrMode { mode } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session.controller.send(PlaybackCommand::SetHdrMode(mode));
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.hdr_mode = mode;
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+            }
+        }
+        ServiceCommand::SetSpatialAudioMode { mode } => {
+            if mode == playback_mpv::SpatialAudioMode::OmniphonySpatial
+                && host.spatial_omniphony_unavailable()
+            {
+                host.notice(
+                    SnapshotTopic::Player,
+                    "Omniphony 3D requires the patched libmpv runtime",
+                );
+                return;
+            }
+            if let Err(error) = senzo_storage::db::set_setting(
+                player_features::SETTING_SPATIAL_AUDIO_MODE,
+                player_features::spatial_audio_mode_id(mode),
+            )
+            .await
+            {
+                logging::warn(&format!(
+                    "settings: could not persist spatial audio mode: {error:#}"
+                ));
+            }
+            host.update_extras(|extras| extras.app_settings.spatial_audio_mode = mode);
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                apply_spatial_audio_mode(host, session, mode);
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.spatial_audio_requested = mode;
+                meta.spatial_audio_status = format!(
+                    "Applying {}â€¦",
+                    player_features::spatial_audio_mode_label(mode)
+                );
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+            } else {
+                // No active session: still record preference.
+                host.notice(
+                    SnapshotTopic::Player,
+                    format!(
+                        "Spatial audio set to {}.",
+                        player_features::spatial_audio_mode_label(mode)
+                    ),
+                );
+            }
+        }
+        ServiceCommand::SetShaderPreset { preset } => {
+            let preset = player_features::ShaderPreset::try_from(preset)
+                .unwrap_or(player_features::ShaderPreset::Off);
+            if preset != player_features::ShaderPreset::Off {
+                let config_dir = senzo_storage::paths::get().mpv().to_path_buf();
+                let _ = player_features::ensure_shader_layout(&config_dir);
+                let readiness = player_features::preset_readiness(&config_dir.join("shaders"));
+                if !readiness[preset.index()] {
+                    host.notice(
+                        SnapshotTopic::Player,
+                        format!("{} is not ready on this system.", preset.display_name()),
+                    );
+                    return;
+                }
+            }
+            if let Err(error) = senzo_storage::db::set_setting(
+                player_features::SETTING_SHADER_PRESET,
+                &(preset as i32).to_string(),
+            )
+            .await
+            {
+                logging::warn(&format!(
+                    "settings: could not persist shader preset: {error:#}"
+                ));
+            }
+            host.update_extras(|extras| extras.app_settings.shader_preset = preset);
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(update) = meta.shader_tracker.select(preset) {
+                    if let Some(command) = update.command {
+                        let _ = session
+                            .controller
+                            .send(PlaybackCommand::ConfigureVideoShaders {
+                                request_id: command.request_id,
+                                paths: command.paths,
+                            });
+                    }
+                }
+                let state = session
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                publish_player_snapshot(
+                    host,
+                    player_snapshot_from_state(&state, &meta, None, false),
+                );
+            }
+        }
+        ServiceCommand::SetAbLoopA => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let state = session_state(session);
+                let a = state.time.max(0.0);
+                let b = state.ab_loop_b;
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAbLoop { a: Some(a), b });
+            }
+        }
+        ServiceCommand::SetAbLoopB => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let state = session_state(session);
+                let a = state.ab_loop_a;
+                let b = state.time.max(0.0);
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAbLoop { a, b: Some(b) });
+            }
+        }
+        ServiceCommand::ClearAbLoop => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = session
+                    .controller
+                    .send(PlaybackCommand::SetAbLoop { a: None, b: None });
+            }
+        }
+        ServiceCommand::SeekChapter { index } => {
+            if let Some(session) = host
+                .playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                let state = session_state(session);
+                if let Some(chapter) = state.chapters.iter().find(|chapter| chapter.index == index)
+                {
+                    let _ = session
+                        .controller
+                        .send(PlaybackCommand::SeekAbsolute(chapter.start.max(0.0)));
+                }
+            }
+        }
+        ServiceCommand::PlayNextEpisode => {
+            play_next_episode(host, &core).await;
+        }
         ServiceCommand::StopPlayback => {
             stop_playback(host);
         }
@@ -2342,6 +2916,271 @@ fn session_state(session: &PlaybackSession) -> PlaybackState {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone()
+}
+
+fn update_core_stream_state(
+    host: &ServiceHost,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    update: impl FnOnce(&mut stremio_core::types::streams::StreamItemState),
+) {
+    let session = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(session) = session.as_ref() else {
+        return;
+    };
+    let meta = session
+        .meta
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if !meta.core.active {
+        return;
+    }
+    drop(session);
+    let mut state = core
+        .model()
+        .ok()
+        .and_then(|model| model.player.stream_state.clone())
+        .unwrap_or_default();
+    update(&mut state);
+    dispatch(
+        core,
+        Some(AppModelField::Player),
+        Action::Player(ActionPlayer::StreamStateChanged { state }),
+    );
+}
+
+fn apply_spatial_audio_mode(
+    _host: &ServiceHost,
+    session: &PlaybackSession,
+    mode: playback_mpv::SpatialAudioMode,
+) {
+    let _ = session
+        .controller
+        .send(PlaybackCommand::SetSpatialAudioMode(mode));
+}
+
+fn restore_core_stream_state(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    controller: &playback_mpv::PlaybackController,
+) {
+    let Ok(model) = core.model() else {
+        return;
+    };
+    let settings = model.ctx.profile.settings.clone();
+    let stream_state = model.player.stream_state.clone();
+
+    if let Some(audio_lang) = settings.audio_language.as_ref() {
+        let expanded = crate::player_features::expand_language_code(audio_lang);
+        let _ = controller.send(PlaybackCommand::SetAudioLanguage(expanded));
+    }
+    if let Some(sub_lang) = settings.subtitles_language.as_ref() {
+        if sub_lang != "none" && !sub_lang.is_empty() {
+            let expanded = crate::player_features::expand_language_code(sub_lang);
+            let _ = controller.send(PlaybackCommand::SetSubtitleLanguage(expanded));
+        }
+    }
+
+    if let Some(stream_state) = stream_state {
+        if let Some(speed) = stream_state.playback_speed {
+            let _ = controller.send(PlaybackCommand::SetSpeed(f64::from(speed)));
+        }
+        if let Some(audio) = stream_state.audio_track.as_ref() {
+            let _ = controller.send(PlaybackCommand::SetAudioTrack(Some(audio.id.clone())));
+        } else {
+            let _ = controller.send(PlaybackCommand::SetAudioTrack(Some("auto".to_owned())));
+        }
+        if let Some(subtitle) = stream_state.subtitle_track.as_ref() {
+            let _ = controller.send(PlaybackCommand::SetSubtitleTrack(Some(subtitle.id.clone())));
+        } else if !settings.subtitles_auto_select
+            || settings.subtitles_language.as_deref() == Some("none")
+        {
+            let _ = controller.send(PlaybackCommand::SetSubtitleTrack(None));
+        } else {
+            let _ = controller.send(PlaybackCommand::SetSubtitleTrack(Some("auto".to_owned())));
+        }
+        if let Some(delay) = stream_state.subtitle_delay {
+            let _ = controller.send(PlaybackCommand::SetSubtitleDelay(delay));
+        }
+        if let Some(scale) = stream_state.subtitle_size {
+            let _ = controller.send(PlaybackCommand::SetSubtitleScale(f64::from(scale) / 100.0));
+        }
+        if let Some(offset) = stream_state.subtitle_offset {
+            let _ = controller.send(PlaybackCommand::SetSubtitlePosition(
+                crate::player_features::subtitle_position_from_offset(f32::from(offset)),
+            ));
+        }
+        if let Some(delay) = stream_state.audio_delay {
+            let _ = controller.send(PlaybackCommand::SetAudioDelay(delay));
+        }
+    } else {
+        let _ = controller.send(PlaybackCommand::SetAudioTrack(Some("auto".to_owned())));
+        if !settings.subtitles_auto_select || settings.subtitles_language.as_deref() == Some("none")
+        {
+            let _ = controller.send(PlaybackCommand::SetSubtitleTrack(None));
+        } else {
+            let _ = controller.send(PlaybackCommand::SetSubtitleTrack(Some("auto".to_owned())));
+        }
+    }
+}
+
+fn current_next_episode(
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+) -> Option<(
+    String,
+    stremio_core::types::resource::Stream,
+    Option<stremio_core::types::addon::ResourceRequest>,
+    Option<stremio_core::types::addon::ResourceRequest>,
+    Option<stremio_core::types::addon::ResourcePath>,
+)> {
+    let model = core.model().ok()?;
+    let current = model.player.selected.as_ref()?;
+    let next_video = model.player.next_video.as_ref()?;
+    let next_stream = model.player.next_stream.clone()?;
+    let mut stream_request = current.stream_request.clone();
+    if let Some(request) = stream_request.as_mut() {
+        request.path.id = next_video.id.clone();
+    }
+    let subtitles_path =
+        current
+            .subtitles_path
+            .as_ref()
+            .map(|path| stremio_core::types::addon::ResourcePath {
+                id: next_video.id.clone(),
+                ..path.clone()
+            });
+    let title = next_video.title.clone();
+    Some((
+        title,
+        next_stream,
+        stream_request,
+        current.meta_request.clone(),
+        subtitles_path,
+    ))
+}
+
+async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEnv, AppModel>) {
+    let Some((next_title, next_stream, stream_request, meta_request, subtitles_path)) =
+        current_next_episode(core)
+    else {
+        host.notice(SnapshotTopic::Player, "No next episode is available.");
+        return;
+    };
+
+    let direct_url = match &next_stream.source {
+        StreamSource::Url { url } => Some(url.to_string()),
+        StreamSource::YouTube { yt_id } => Some(format!("https://www.youtube.com/watch?v={yt_id}")),
+        _ => None,
+    };
+    let Some(url) = direct_url else {
+        host.notice(
+            SnapshotTopic::Player,
+            "The next episode requires the streaming server, which is not bundled in the GPUI build yet.",
+        );
+        return;
+    };
+
+    dispatch(
+        core,
+        Some(AppModelField::Player),
+        Action::Player(ActionPlayer::NextVideo),
+    );
+    dispatch(
+        core,
+        Some(AppModelField::Player),
+        Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
+            stream: next_stream.clone(),
+            stream_request: stream_request.clone(),
+            meta_request: meta_request.clone(),
+            subtitles_path: subtitles_path.clone(),
+        }))),
+    );
+
+    let has_session = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
+    let pending = PendingPlayback {
+        url,
+        start_at: None,
+        title: next_title.clone(),
+        subtitle: String::new(),
+        headers: Vec::new(),
+        core: CoreStreamContext {
+            active: true,
+            stream: Some(next_stream),
+            stream_request,
+            meta_request,
+            subtitles_path,
+        },
+        stream_source: "Addon stream".to_owned(),
+        stream_details: "Next episode".to_owned(),
+    };
+
+    publish_player_snapshot(
+        host,
+        PlayerSnapshot {
+            active: true,
+            loading: true,
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
+            volume: 1.0,
+            speed: 1.0,
+            status_message: "Loading next episodeâ€¦".to_owned(),
+            stream_source: pending.stream_source.clone(),
+            stream_details: pending.stream_details.clone(),
+            ..Default::default()
+        },
+    );
+
+    if has_session {
+        if let Some(session) = host
+            .playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            {
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.title = pending.title.clone();
+                meta.subtitle = pending.subtitle.clone();
+                meta.core = pending.core.clone();
+                meta.stream_source = pending.stream_source.clone();
+                meta.stream_details = pending.stream_details.clone();
+                meta.status_message = "Loading next episodeâ€¦".to_owned();
+                meta.next_episode_title = None;
+                meta.can_play_next = false;
+            }
+            restore_core_stream_state(core, &session.controller);
+            let _ = session.controller.send(PlaybackCommand::Load {
+                url: pending.url.clone(),
+                start_at: pending.start_at,
+            });
+        }
+        return;
+    }
+
+    let hwnd = *host
+        .player_hwnd
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    match hwnd {
+        Some(hwnd) => {
+            if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
+                logging::error(&format!("player: could not start next episode: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Player,
+                    format!("Next episode could not start: {error:#}"),
+                );
+            }
+        }
+        None => {
+            *host
+                .pending_playback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        }
+    }
 }
 
 /// Publishes a player-only snapshot update without re-projecting the whole
@@ -2377,7 +3216,7 @@ fn player_snapshot_from_state(
             .unwrap_or_default();
         if let Some(language) = language.as_ref().filter(|value| !value.is_empty()) {
             if !label.is_empty() {
-                label.push_str(" · ");
+                label.push_str(" Â· ");
             }
             label.push_str(language);
         }
@@ -2416,6 +3255,17 @@ fn player_snapshot_from_state(
         .find(|track| track.selected)
         .map(|track| track.id.clone())
         .or_else(|| state.active_subtitle_track.clone());
+    let chapters = state
+        .chapters
+        .iter()
+        .map(|chapter| PlayerChapterView {
+            index: chapter.index,
+            title: chapter.title.clone(),
+            start_ms: (chapter.start.max(0.0) * 1000.0) as u64,
+            end_ms: (chapter.end.max(0.0) * 1000.0) as u64,
+        })
+        .collect();
+    let shader_projection = meta.shader_tracker.projection();
 
     PlayerSnapshot {
         active: true,
@@ -2424,8 +3274,11 @@ fn player_snapshot_from_state(
         subtitle: meta.subtitle.clone(),
         paused: state.paused,
         buffering: state.buffering,
+        seeking: state.seeking,
         position_ms: (state.time.max(0.0) * 1000.0) as u64,
         duration_ms: (state.duration.max(0.0) * 1000.0) as u64,
+        buffered_until_ms: (state.buffered_until.max(0.0) * 1000.0) as u64,
+        cache_buffering_percent: state.cache_buffering_percent,
         volume: state.volume,
         muted: state.muted,
         speed: state.speed,
@@ -2433,6 +3286,36 @@ fn player_snapshot_from_state(
         audio_track: active_audio,
         subtitle_tracks,
         subtitle_track: active_subtitle,
+        secondary_subtitle_track: state.active_secondary_subtitle_track.clone(),
+        subtitle_delay_ms: meta.subtitle_delay_ms,
+        audio_delay_ms: meta.audio_delay_ms,
+        subtitle_scale_percent: meta.subtitle_scale_percent,
+        subtitle_offset_percent: meta.subtitle_offset_percent,
+        subtitle_bold: meta.subtitle_bold,
+        audio_passthrough: meta.audio_passthrough,
+        chapters,
+        ab_loop_a_ms: state.ab_loop_a.map(|v| (v.max(0.0) * 1000.0) as u64),
+        ab_loop_b_ms: state.ab_loop_b.map(|v| (v.max(0.0) * 1000.0) as u64),
+        hdr_mode: state.hdr_mode,
+        hdr_content: state.hdr_content,
+        hdr_passthrough_available: state.hdr_passthrough_available,
+        spatial_audio_requested: state.spatial_audio_requested,
+        spatial_audio_applied: state.spatial_audio_applied,
+        spatial_audio_status: meta.spatial_audio_status.clone(),
+        shader_preset: shader_projection.active_preset,
+        shader_status: shader_projection.status,
+        shader_availability: shader_projection.availability,
+        next_episode_title: meta.next_episode_title.clone(),
+        can_play_next: meta.can_play_next,
+        stream_source: meta.stream_source.clone(),
+        stream_details: meta.stream_details.clone(),
+        status_message: meta.status_message.clone(),
+        filename: state.filename.clone().unwrap_or_default(),
+        file_size: state.file_size,
+        file_format: state.file_format.clone().unwrap_or_default(),
+        video_format: state.video_format.clone().unwrap_or_default(),
+        audio_format: state.audio_format.clone().unwrap_or_default(),
+        hardware_decoder: state.hardware_decoder.clone().unwrap_or_default(),
         error,
         ended,
         fullscreen: false,
@@ -2502,6 +3385,115 @@ fn handle_playback_event(
         }
         PlaybackEvent::FileLoaded => {
             logging::info("player: file loaded");
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            meta_guard.status_message.clear();
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_guard, None, false),
+            );
+        }
+        PlaybackEvent::ChaptersUpdated(_chapters) => {
+            let meta_now = meta.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_now, None, false),
+            );
+        }
+        PlaybackEvent::HdrStateChanged {
+            requested,
+            applied,
+            content_hdr: _,
+            passthrough_available: _,
+        } => {
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            meta_guard.hdr_mode = applied;
+            if requested == playback_mpv::HdrMode::Passthrough && applied != requested {
+                meta_guard.status_message =
+                    "HDR passthrough unavailable; tone mapping is active".to_owned();
+            }
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_guard, None, false),
+            );
+        }
+        PlaybackEvent::SpatialAudioChanged {
+            requested,
+            applied,
+            message,
+        } => {
+            let unavailable = requested == playback_mpv::SpatialAudioMode::OmniphonySpatial
+                && applied != requested
+                && message
+                    .to_ascii_lowercase()
+                    .contains("requires the patched libmpv runtime");
+            if unavailable {
+                host.set_omniphony_unavailable(true);
+            } else if applied == playback_mpv::SpatialAudioMode::OmniphonySpatial {
+                host.set_omniphony_unavailable(false);
+            }
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            meta_guard.spatial_audio_requested = requested;
+            meta_guard.spatial_audio_applied = applied;
+            meta_guard.spatial_audio_status = message.clone();
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_guard, None, false),
+            );
+            if unavailable {
+                host.notice(
+                    SnapshotTopic::Player,
+                    "Omniphony 3D requires the patched libmpv runtime",
+                );
+            }
+        }
+        PlaybackEvent::VideoShadersConfigured { request_id } => {
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = meta_guard.shader_tracker.configured(request_id);
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_guard, None, false),
+            );
+        }
+        PlaybackEvent::VideoShadersRejected {
+            request_id,
+            message,
+        } => {
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = meta_guard
+                .shader_tracker
+                .rejected(request_id, message.clone());
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_guard, None, false),
+            );
+            host.notice(
+                SnapshotTopic::Player,
+                format!("Shader preset could not be applied: {message}"),
+            );
         }
         PlaybackEvent::Ended { reason, error } => {
             logging::info(&format!("player: playback ended ({reason:?})"));
@@ -2518,34 +3510,63 @@ fn handle_playback_event(
             snapshot.paused = true;
             snapshot.ended = true;
             publish_player_snapshot(host, snapshot);
-            if matches!(reason, EndReason::Eof | EndReason::Redirect) {
+
+            let is_core_stream = meta_now.core.active;
+            if is_core_stream && matches!(reason, EndReason::Eof | EndReason::Redirect) {
                 dispatch(
                     core,
                     Some(AppModelField::Player),
                     Action::Player(ActionPlayer::Ended),
                 );
             }
+
+            if matches!(reason, EndReason::Eof) && is_core_stream {
+                let binge = core
+                    .model()
+                    .ok()
+                    .map(|model| model.ctx.profile.settings.binge_watching)
+                    .unwrap_or(false);
+                let can_next = meta_now.can_play_next;
+                if binge && can_next {
+                    let host = Arc::clone(host);
+                    let core = core.clone();
+                    let task_host = Arc::clone(&host);
+                    host.runtime.spawn(async move {
+                        play_next_episode(&task_host, &core).await;
+                    });
+                }
+            }
         }
         PlaybackEvent::Error(message) => {
             logging::error(&format!("player: {message}"));
-            let meta_now = meta.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            meta_guard.status_message = message.clone();
             let state = state_slot
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             let snapshot =
-                player_snapshot_from_state(&state, &meta_now, Some(message.clone()), false);
+                player_snapshot_from_state(&state, &meta_guard, Some(message.clone()), false);
             publish_player_snapshot(host, snapshot);
             host.notice(SnapshotTopic::Player, format!("Playback error: {message}"));
         }
         PlaybackEvent::Warning(message) => {
             logging::warn(&format!("player: {message}"));
+            let mut meta_guard = meta.lock().unwrap_or_else(PoisonError::into_inner);
+            meta_guard.status_message = message;
+            let state = state_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            publish_player_snapshot(
+                host,
+                player_snapshot_from_state(&state, &meta_guard, None, false),
+            );
         }
         PlaybackEvent::Shutdown => {}
         _ => {}
     }
 }
-
 async fn play_local_path(
     host: &Arc<ServiceHost>,
     core: &CoreRuntime<DesktopEnv, AppModel>,
@@ -2565,6 +3586,9 @@ async fn play_local_path(
         title,
         subtitle: "Local media".to_owned(),
         headers: Vec::new(),
+        core: CoreStreamContext::default(),
+        stream_source: "Local file".to_owned(),
+        stream_details: path.display().to_string(),
     };
     publish_player_snapshot(
         host,
@@ -2575,6 +3599,8 @@ async fn play_local_path(
             subtitle: pending.subtitle.clone(),
             volume: 1.0,
             speed: 1.0,
+            stream_source: pending.stream_source.clone(),
+            stream_details: pending.stream_details.clone(),
             ..Default::default()
         },
     );
@@ -2584,10 +3610,28 @@ async fn play_local_path(
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
     {
-        *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
-            title: pending.title.clone(),
-            subtitle: pending.subtitle.clone(),
-        };
+        {
+            let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+            let preserved = meta.clone();
+            *meta = PlayerMeta {
+                title: pending.title.clone(),
+                subtitle: pending.subtitle.clone(),
+                stream_source: pending.stream_source.clone(),
+                stream_details: pending.stream_details.clone(),
+                subtitle_delay_ms: 0,
+                audio_delay_ms: 0,
+                subtitle_scale_percent: preserved.subtitle_scale_percent,
+                subtitle_offset_percent: preserved.subtitle_offset_percent,
+                subtitle_bold: preserved.subtitle_bold,
+                audio_passthrough: preserved.audio_passthrough,
+                hdr_mode: preserved.hdr_mode,
+                spatial_audio_requested: preserved.spatial_audio_requested,
+                spatial_audio_applied: preserved.spatial_audio_applied,
+                spatial_audio_status: preserved.spatial_audio_status.clone(),
+                shader_tracker: preserved.shader_tracker.clone(),
+                ..PlayerMeta::default()
+            };
+        }
         let _ = session.controller.send(PlaybackCommand::Load {
             url: pending.url.clone(),
             start_at: None,
@@ -2668,6 +3712,9 @@ async fn play_external_stream(
         },
         subtitle,
         headers: safe_headers,
+        core: CoreStreamContext::default(),
+        stream_source: "External URL".to_owned(),
+        stream_details: parsed.to_string(),
     };
     publish_player_snapshot(
         host,
@@ -2678,6 +3725,8 @@ async fn play_external_stream(
             subtitle: pending.subtitle.clone(),
             volume: 1.0,
             speed: 1.0,
+            stream_source: pending.stream_source.clone(),
+            stream_details: pending.stream_details.clone(),
             ..Default::default()
         },
     );
@@ -2687,14 +3736,32 @@ async fn play_external_stream(
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
     {
-        *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
-            title: pending.title.clone(),
-            subtitle: pending.subtitle.clone(),
-        };
+        {
+            let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+            let preserved = meta.clone();
+            *meta = PlayerMeta {
+                title: pending.title.clone(),
+                subtitle: pending.subtitle.clone(),
+                stream_source: pending.stream_source.clone(),
+                stream_details: pending.stream_details.clone(),
+                subtitle_delay_ms: 0,
+                audio_delay_ms: 0,
+                subtitle_scale_percent: preserved.subtitle_scale_percent,
+                subtitle_offset_percent: preserved.subtitle_offset_percent,
+                subtitle_bold: preserved.subtitle_bold,
+                audio_passthrough: preserved.audio_passthrough,
+                hdr_mode: preserved.hdr_mode,
+                spatial_audio_requested: preserved.spatial_audio_requested,
+                spatial_audio_applied: preserved.spatial_audio_applied,
+                spatial_audio_status: preserved.spatial_audio_status.clone(),
+                shader_tracker: preserved.shader_tracker.clone(),
+                ..PlayerMeta::default()
+            };
+        }
         if let Err(error) = session.controller.send(PlaybackCommand::LoadWithHeaders {
-            url: pending.url,
+            url: pending.url.clone(),
             start_at: None,
-            headers: pending.headers,
+            headers: pending.headers.clone(),
         }) {
             host.notice(
                 SnapshotTopic::Player,
@@ -3009,6 +4076,10 @@ async fn play_stream(
         title: String,
         subtitle: String,
         start_at: Option<f64>,
+        next_episode_title: Option<String>,
+        can_play_next: bool,
+        stream_source: String,
+        stream_details: String,
     }
 
     let resolved = core.model().ok().and_then(|model| {
@@ -3028,7 +4099,7 @@ async fn play_stream(
                 let meta = meta?;
                 let video = meta.videos.iter().find(|video| video.id == path.id)?;
                 Some(match &video.series_info {
-                    Some(info) => format!("S{}E{} · {}", info.season, info.episode, video.title),
+                    Some(info) => format!("S{}E{} - {}", info.season, info.episode, video.title),
                     None => video.title.clone(),
                 })
             })
@@ -3049,6 +4120,22 @@ async fn play_stream(
             .as_ref()
             .filter(|item| item.state.time_offset > 0)
             .map(|item| item.state.time_offset as f64);
+        let next_episode_title =
+            model
+                .player
+                .next_video
+                .as_ref()
+                .map(|video| match &video.series_info {
+                    Some(info) => format!("S{}E{} - {}", info.season, info.episode, video.title),
+                    None => video.title.clone(),
+                });
+        let can_play_next = model.player.next_video.is_some() && model.player.next_stream.is_some();
+        let stream_source = item.request.base.as_str().to_owned();
+        let stream_details = stream
+            .name
+            .clone()
+            .or_else(|| stream.description.clone())
+            .unwrap_or_else(|| "Direct stream".to_owned());
         Some(Resolved {
             stream,
             stream_request: item.request.clone(),
@@ -3056,9 +4143,12 @@ async fn play_stream(
             title,
             subtitle,
             start_at,
+            next_episode_title,
+            can_play_next,
+            stream_source,
+            stream_details,
         })
     });
-
     let Some(resolved) = resolved else {
         host.notice(
             SnapshotTopic::Player,
@@ -3087,18 +4177,29 @@ async fn play_stream(
         Some(AppModelField::Player),
         Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
             stream: resolved.stream.clone(),
-            stream_request: Some(resolved.stream_request),
-            meta_request: resolved.meta_request,
+            stream_request: Some(resolved.stream_request.clone()),
+            meta_request: resolved.meta_request.clone(),
             subtitles_path: None,
         }))),
     );
 
+    let next_episode_title = resolved.next_episode_title.clone();
+    let can_play_next = resolved.can_play_next;
     let pending = PendingPlayback {
         url,
         start_at: resolved.start_at,
         title: resolved.title,
         subtitle: resolved.subtitle,
         headers: Vec::new(),
+        core: CoreStreamContext {
+            active: true,
+            stream: Some(resolved.stream.clone()),
+            stream_request: Some(resolved.stream_request.clone()),
+            meta_request: resolved.meta_request.clone(),
+            subtitles_path: None,
+        },
+        stream_source: resolved.stream_source.clone(),
+        stream_details: resolved.stream_details.clone(),
     };
     publish_player_snapshot(
         host,
@@ -3109,6 +4210,10 @@ async fn play_stream(
             subtitle: pending.subtitle.clone(),
             volume: 1.0,
             speed: 1.0,
+            next_episode_title: next_episode_title.clone(),
+            can_play_next,
+            stream_source: pending.stream_source.clone(),
+            stream_details: pending.stream_details.clone(),
             ..Default::default()
         },
     );
@@ -3123,10 +4228,20 @@ async fn play_stream(
         // existing child surface.
         let session = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(session) = session.as_ref() {
-            *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
-                title: pending.title.clone(),
-                subtitle: pending.subtitle.clone(),
-            };
+            {
+                let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
+                meta.title = pending.title.clone();
+                meta.subtitle = pending.subtitle.clone();
+                meta.core = pending.core.clone();
+                meta.stream_source = pending.stream_source.clone();
+                meta.stream_details = pending.stream_details.clone();
+                meta.status_message.clear();
+                meta.next_episode_title = next_episode_title.clone();
+                meta.can_play_next = can_play_next;
+            }
+            if pending.core.active {
+                restore_core_stream_state(core, &session.controller);
+            }
             let _ = session.controller.send(PlaybackCommand::Load {
                 url: pending.url.clone(),
                 start_at: pending.start_at,
@@ -3174,25 +4289,72 @@ async fn start_playback_session(
     hwnd: isize,
     pending: PendingPlayback,
 ) -> anyhow::Result<()> {
-    let (hardware_decoding, subtitles_size, subtitles_bold, audio_passthrough) = core
-        .model()
-        .map(|model| {
-            let settings = &model.ctx.profile.settings;
-            (
-                settings.hardware_decoding,
-                settings.subtitles_size,
-                settings.subtitles_bold,
-                settings.audio_passthrough,
-            )
-        })
-        .unwrap_or((true, 50, false, false));
+    let (hardware_decoding, subtitles_size, subtitles_bold, audio_passthrough, _secondary_sub_size) =
+        core.model()
+            .map(|model| {
+                let settings = &model.ctx.profile.settings;
+                (
+                    settings.hardware_decoding,
+                    settings.subtitles_size,
+                    settings.subtitles_bold,
+                    settings.audio_passthrough,
+                    100u8,
+                )
+            })
+            .unwrap_or((true, 100, false, false, 100));
+    let app_settings = host.extras().app_settings;
     let config_dir = senzo_storage::paths::get().mpv().to_path_buf();
     let _ = std::fs::create_dir_all(&config_dir);
+    let _ = crate::player_features::ensure_shader_layout(&config_dir);
 
-    let meta = Arc::new(Mutex::new(PlayerMeta {
+    let mut shader_tracker = crate::player_features::ShaderTracker::from_config_dir(
+        &config_dir,
+        app_settings.shader_preset,
+    );
+    let shader_update = shader_tracker
+        .set_context_capability(crate::player_features::ShaderContextCapability::Supported);
+
+    let mut meta = PlayerMeta {
         title: pending.title.clone(),
         subtitle: pending.subtitle.clone(),
-    }));
+        core: pending.core.clone(),
+        subtitle_scale_percent: u32::from(subtitles_size),
+        subtitle_offset_percent: 5.0,
+        subtitle_bold: subtitles_bold,
+        audio_passthrough,
+        hdr_mode: playback_mpv::HdrMode::Auto,
+        spatial_audio_requested: app_settings.spatial_audio_mode,
+        spatial_audio_applied: playback_mpv::SpatialAudioMode::Disabled,
+        spatial_audio_status: String::new(),
+        shader_tracker,
+        status_message: "Starting playbackÃ¢â‚¬Â¦".to_owned(),
+        next_episode_title: None,
+        can_play_next: false,
+        stream_source: pending.stream_source.clone(),
+        stream_details: pending.stream_details.clone(),
+        ..PlayerMeta::default()
+    };
+
+    // Resolve next episode title/can_play_next from core for core-backed streams.
+    if meta.core.active {
+        if let Ok(model) = core.model() {
+            meta.next_episode_title =
+                model
+                    .player
+                    .next_video
+                    .as_ref()
+                    .map(|video| match &video.series_info {
+                        Some(info) => {
+                            format!("S{}E{} - {}", info.season, info.episode, video.title)
+                        }
+                        None => video.title.clone(),
+                    });
+            meta.can_play_next =
+                model.player.next_video.is_some() && model.player.next_stream.is_some();
+        }
+    }
+
+    let meta = Arc::new(Mutex::new(meta));
     let state_slot: Arc<Mutex<PlaybackState>> = Arc::new(Mutex::new(PlaybackState::default()));
     let progress: Arc<Mutex<ProgressTracker>> = Arc::new(Mutex::new(ProgressTracker::default()));
     let sink_host = Arc::clone(host);
@@ -3203,10 +4365,12 @@ async fn start_playback_session(
 
     let runtime = PlaybackRuntime::start(
         PlayerConfig {
-            config_dir: Some(config_dir),
+            config_dir: Some(config_dir.clone()),
             hardware_decoding,
-            spatial_audio_sofa_path: None,
-            omniphony_config_path: None,
+            spatial_audio_sofa_path: crate::player_features::resolve_spatial_audio_sofa_path(
+                &config_dir,
+            ),
+            omniphony_config_path: Some(crate::player_features::omniphony_config_path(&config_dir)),
             ytdl_path: None,
             embedded_hwnd: Some(hwnd),
         },
@@ -3227,15 +4391,44 @@ async fn start_playback_session(
     let _ = controller.send(PlaybackCommand::SetSubtitleScale(
         f64::from(subtitles_size) / 100.0,
     ));
-    let _ = subtitles_bold;
-    let _ = audio_passthrough;
+    let _ = controller.send(PlaybackCommand::SetSubtitlePosition(
+        crate::player_features::subtitle_position_from_offset(5.0),
+    ));
+    let _ = controller.send(PlaybackCommand::SetSubtitleBold(subtitles_bold));
+    let _ = controller.send(PlaybackCommand::SetAudioPassthrough(audio_passthrough));
     let _ = controller.send(PlaybackCommand::SetVolume(1.0));
     let _ = controller.send(PlaybackCommand::SetMuted(false));
-    let _ = controller.send(PlaybackCommand::LoadWithHeaders {
-        url: pending.url.clone(),
-        start_at: pending.start_at,
-        headers: pending.headers.clone(),
-    });
+    let _ = controller.send(PlaybackCommand::SetHdrMode(playback_mpv::HdrMode::Auto));
+
+    // Apply spatial audio preference.
+    let spatial = app_settings.spatial_audio_mode;
+    let _ = controller.send(PlaybackCommand::SetSpatialAudioMode(spatial));
+
+    // Apply shader preset.
+    if let Some(command) = shader_update.command {
+        let _ = controller.send(PlaybackCommand::ConfigureVideoShaders {
+            request_id: command.request_id,
+            paths: command.paths,
+        });
+    }
+
+    // Restore core stream state (tracks, delays, speed, subtitle size/offset).
+    if pending.core.active {
+        restore_core_stream_state(core, &controller);
+    }
+
+    if pending.headers.is_empty() {
+        let _ = controller.send(PlaybackCommand::Load {
+            url: pending.url.clone(),
+            start_at: pending.start_at,
+        });
+    } else {
+        let _ = controller.send(PlaybackCommand::LoadWithHeaders {
+            url: pending.url.clone(),
+            start_at: pending.start_at,
+            headers: pending.headers.clone(),
+        });
+    }
     logging::info(&format!(
         "player: started embedded MPV for {:?} ({})",
         pending.title, pending.url
@@ -3248,7 +4441,6 @@ async fn start_playback_session(
     });
     Ok(())
 }
-
 fn stop_playback(host: &ServiceHost) {
     *host
         .pending_playback
@@ -3426,7 +4618,7 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         filename: job.filename,
         destination: job.destination.to_string_lossy().into_owned(),
         status: if let Some(error) = job.error_code {
-            format!("{status} · {error}")
+            format!("{status} Ã‚Â· {error}")
         } else {
             status.to_owned()
         },
@@ -3815,6 +5007,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         playback: Mutex::new(None),
         pending_playback: Mutex::new(None),
         player_hwnd: Mutex::new(None),
+        omniphony_unavailable: AtomicBool::new(false),
     });
 
     let task = tokio::spawn(snapshot_loop(Arc::clone(&host), core.clone(), events));
@@ -4272,9 +5465,26 @@ async fn load_app_settings() -> AppSettingsView {
         .await
         .ok()
         .flatten();
+    let shader_preset = senzo_storage::db::get_setting(player_features::SETTING_SHADER_PRESET)
+        .await
+        .ok()
+        .flatten()
+        .as_deref()
+        .map(player_features::preset_from_stored)
+        .unwrap_or_default();
+    let spatial_audio_mode =
+        senzo_storage::db::get_setting(player_features::SETTING_SPATIAL_AUDIO_MODE)
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            .and_then(player_features::parse_spatial_audio_mode)
+            .unwrap_or_default();
     AppSettingsView {
         living_room_mode,
         download_bandwidth_limit_bps: parse_download_bandwidth_limit(stored_bandwidth.as_deref()),
+        shader_preset,
+        spatial_audio_mode,
     }
 }
 

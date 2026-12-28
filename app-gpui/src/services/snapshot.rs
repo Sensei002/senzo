@@ -557,6 +557,8 @@ pub struct ProfileView {
 pub struct AppSettingsView {
     pub living_room_mode: bool,
     pub download_bandwidth_limit_bps: u64,
+    pub shader_preset: crate::player_features::ShaderPreset,
+    pub spatial_audio_mode: playback_mpv::SpatialAudioMode,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -575,6 +577,14 @@ pub struct PlayerTrackView {
     pub selected: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerChapterView {
+    pub index: usize,
+    pub title: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
 /// Live state of the embedded player host. Filled by the service host from
 /// the playback runtime; stays inactive when no playback is running.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -585,8 +595,11 @@ pub struct PlayerSnapshot {
     pub subtitle: String,
     pub paused: bool,
     pub buffering: bool,
+    pub seeking: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
+    pub buffered_until_ms: u64,
+    pub cache_buffering_percent: f64,
     pub volume: f64,
     pub muted: bool,
     pub speed: f64,
@@ -594,6 +607,36 @@ pub struct PlayerSnapshot {
     pub audio_track: Option<String>,
     pub subtitle_tracks: Vec<PlayerTrackView>,
     pub subtitle_track: Option<String>,
+    pub secondary_subtitle_track: Option<String>,
+    pub subtitle_delay_ms: i64,
+    pub audio_delay_ms: i64,
+    pub subtitle_scale_percent: u32,
+    pub subtitle_offset_percent: f32,
+    pub subtitle_bold: bool,
+    pub audio_passthrough: bool,
+    pub chapters: Vec<PlayerChapterView>,
+    pub ab_loop_a_ms: Option<u64>,
+    pub ab_loop_b_ms: Option<u64>,
+    pub hdr_mode: playback_mpv::HdrMode,
+    pub hdr_content: bool,
+    pub hdr_passthrough_available: bool,
+    pub spatial_audio_requested: playback_mpv::SpatialAudioMode,
+    pub spatial_audio_applied: playback_mpv::SpatialAudioMode,
+    pub spatial_audio_status: String,
+    pub shader_preset: crate::player_features::ShaderPreset,
+    pub shader_status: String,
+    pub shader_availability: [bool; crate::player_features::SHADER_PRESET_COUNT],
+    pub next_episode_title: Option<String>,
+    pub can_play_next: bool,
+    pub stream_source: String,
+    pub stream_details: String,
+    pub status_message: String,
+    pub filename: String,
+    pub file_size: Option<u64>,
+    pub file_format: String,
+    pub video_format: String,
+    pub audio_format: String,
+    pub hardware_decoder: String,
     pub error: Option<String>,
     pub ended: bool,
     pub fullscreen: bool,

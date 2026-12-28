@@ -308,7 +308,7 @@ impl SenzoApp {
                             div()
                                 .text_size(px(11.0))
                                 .text_color(rgb(theme::TEXT_MUTED))
-                                .child("Applied to MPV subtitles (10–100)."),
+                                .child("Applied to MPV subtitles (10â€“100)."),
                         ),
                 )
                 .child(
@@ -317,7 +317,7 @@ impl SenzoApp {
                         .items_center()
                         .gap(px(8.0))
                         .child(
-                            ghost_button("setting-sub-size-down", "−").on_click(cx.listener(
+                            ghost_button("setting-sub-size-down", "âˆ’").on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.send(ServiceCommand::ApplyCoreSettings(smaller.clone()));
                                     cx.notify();
@@ -390,15 +390,92 @@ impl SenzoApp {
         seek_row = seek_row.child(presets);
         body = body.child(seek_row);
 
+        // Shader preset (GPUI-owned setting).
+        let mut shader_row = div()
+            .w_full()
+            .py(px(10.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Video shaders"))
+                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Anime4K/FSR presets for the embedded MPV player. Availability depends on shader files under the MPV config directory.")),
+            );
+        let mut shader_chips = div().flex().items_center().gap(px(6.0)).flex_wrap();
+        let selected_shader = self.snapshot.settings.app.shader_preset;
+        for preset in crate::player_features::ShaderPreset::ALL {
+            let active = selected_shader == preset;
+            shader_chips = shader_chips.child(
+                chip(
+                    format!("setting-shader-{}", preset.index()),
+                    preset.display_name().to_owned(),
+                    active,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.send(ServiceCommand::SetShaderPreset {
+                        preset: preset as i32,
+                    });
+                    cx.notify();
+                })),
+            );
+        }
+        shader_row = shader_row.child(shader_chips);
+        body = body.child(shader_row);
+
+        // Spatial audio mode (GPUI-owned setting).
+        let mut spatial_row = div()
+            .w_full()
+            .py(px(10.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Spatial audio"))
+                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Select the MPV spatial-audio mode. Omniphony 3D requires the patched libmpv runtime; unavailable modes are reported honestly at playback time.")),
+            );
+        let mut spatial_chips = div().flex().items_center().gap(px(6.0)).flex_wrap();
+        let selected_spatial = self.snapshot.settings.app.spatial_audio_mode;
+        for mode in [
+            playback_mpv::SpatialAudioMode::Disabled,
+            playback_mpv::SpatialAudioMode::OmniphonySpatial,
+            playback_mpv::SpatialAudioMode::BinauralHrtf,
+            playback_mpv::SpatialAudioMode::SurroundMatrix,
+        ] {
+            let active = selected_spatial == mode;
+            spatial_chips = spatial_chips.child(
+                chip(
+                    format!(
+                        "setting-spatial-{}",
+                        crate::player_features::spatial_audio_mode_id(mode)
+                    ),
+                    crate::player_features::spatial_audio_mode_label(mode).to_owned(),
+                    active,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.send(ServiceCommand::SetSpatialAudioMode { mode });
+                    cx.notify();
+                })),
+            );
+        }
+        spatial_row = spatial_row.child(spatial_chips);
+        body = body.child(spatial_row);
+
         body = body.child(
             div()
                 .w_full()
                 .pt(px(10.0))
                 .text_size(px(11.0))
                 .text_color(rgb(theme::TEXT_MUTED))
-                .child("Spatial audio, shaders, HDR modes, and per-title playback overrides are not exposed in GPUI yet; the embedded player applies hardware decoding, subtitle style, audio passthrough, and seek step from these settings."),
+                .child("Embedded playback applies core profile settings (hardware decoding, subtitle style, audio passthrough, seek step) and GPUI playback settings (shader preset, spatial audio). Per-title chapter/track/delay/offset/HDR controls are available in the player panels; thumbnail seek preview is not wired in the GPUI build yet."),
         );
-
         panel()
             .p(px(18.0))
             .flex()
@@ -645,16 +722,16 @@ impl SenzoApp {
 
     pub(crate) fn render_shortcuts_modal(&self, cx: &mut Context<Self>) -> Div {
         let shortcuts = [
-            ("1 – 8", "Switch primary section"),
+            ("1 â€“ 8", "Switch primary section"),
             ("Enter", "Submit header search"),
             ("Esc", "Close overlay, leave fullscreen, or go back"),
             ("Backspace", "Navigate back"),
             ("Ctrl + Backspace", "Navigate forward"),
-            ("Alt + ← / →", "Navigate back / forward"),
+            ("Alt + â† / â†’", "Navigate back / forward"),
             ("Click video", "Show or hide player controls"),
             ("Space", "Play / pause"),
-            ("← / →", "Seek backward / forward"),
-            ("↑ / ↓", "Volume up / down"),
+            ("â† / â†’", "Seek backward / forward"),
+            ("â†‘ / â†“", "Volume up / down"),
             ("M", "Mute / unmute"),
             ("F", "Toggle fullscreen"),
         ];
@@ -735,7 +812,7 @@ impl SenzoApp {
                     .text_size(px(16.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(theme::TEXT_PRIMARY))
-                    .child("SENZO for Windows — GPUI frontend"),
+                    .child("SENZO for Windows â€” GPUI frontend"),
             )
             .child(info_line("Version", version))
             .child(info_line(
@@ -805,7 +882,7 @@ fn bullet(text: &str) -> Div {
             div()
                 .text_size(px(12.0))
                 .text_color(rgb(theme::ACCENT))
-                .child("•"),
+                .child("â€¢"),
         )
         .child(
             div()
@@ -1019,7 +1096,7 @@ impl SenzoApp {
                                             .text_size(px(10.0))
                                             .text_color(rgb(theme::TEXT_MUTED))
                                             .child(format!(
-                                                "{} · {} provider(s)",
+                                                "{} Â· {} provider(s)",
                                                 repository.version, provider_count
                                             )),
                                     ),
@@ -1202,7 +1279,7 @@ impl SenzoApp {
                             .text_size(px(10.0))
                             .text_color(rgb(theme::TEXT_MUTED))
                             .child(format!(
-                                "{} · {} · {}",
+                                "{} Â· {} Â· {}",
                                 provider.supported_types.join(", "),
                                 if provider.languages.is_empty() {
                                     "languages unspecified".to_owned()
@@ -1642,7 +1719,7 @@ impl SenzoApp {
                                             .text_size(px(10.0))
                                             .text_color(rgb(theme::TEXT_MUTED))
                                             .child(format!(
-                                                "{} · {}",
+                                                "{} Â· {}",
                                                 source.kind.label(),
                                                 source.url
                                             )),
@@ -1722,7 +1799,7 @@ impl SenzoApp {
 
         content = content.child(section_heading(
             "Discover a provider",
-            "Domain-restricted · robots.txt aware",
+            "Domain-restricted Â· robots.txt aware",
         ));
         let discovery_input = text_input_shell(
             "direct-discovery-domain",
@@ -1809,7 +1886,7 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(10.0))
                                     .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(format!("{} · {}", candidate.method, candidate.status)),
+                                    .child(format!("{} Â· {}", candidate.method, candidate.status)),
                             )
                             .child(
                                 div()
@@ -1866,7 +1943,7 @@ impl SenzoApp {
                                 .text_size(px(11.0))
                                 .text_color(rgb(theme::TEXT_MUTED))
                                 .child(format!(
-                                    "{} saved job(s) · active profile",
+                                    "{} saved job(s) Â· active profile",
                                     downloads.jobs.len()
                                 )),
                         ),
@@ -2052,7 +2129,7 @@ impl SenzoApp {
                                             .text_size(px(10.0))
                                             .text_color(rgb(theme::TEXT_MUTED))
                                             .child(format!(
-                                                "{} · {}",
+                                                "{} Â· {}",
                                                 job.filename, job.destination
                                             )),
                                     ),
@@ -2091,7 +2168,7 @@ impl SenzoApp {
                                     .text_size(px(10.0))
                                     .text_color(rgb(theme::TEXT_MUTED))
                                     .child(format!(
-                                        "{:.0}% · {}/s",
+                                        "{:.0}% Â· {}/s",
                                         progress * 100.0,
                                         crate::downloads::format_bytes(job.bytes_per_second)
                                     )),
