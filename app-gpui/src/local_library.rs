@@ -127,6 +127,7 @@ impl LocalLibraryManager {
             .into_iter()
             .find(|root| root.path == path)
             .ok_or(LocalLibraryError::Database)?;
+        self.stop_root_watcher(&root.id);
         self.retain_watcher(self.watch_root(root.clone())?);
         Ok(root)
     }
@@ -230,9 +231,13 @@ impl LocalLibraryManager {
     pub async fn remove_root(&self, root_id: &str) -> Result<(), LocalLibraryError> {
         self.stop_root_watcher(root_id);
         let conn = senzo_storage::db::get_conn().await.map_err(|_| LocalLibraryError::Database)?;
-        let changed = conn.execute("DELETE FROM local_roots WHERE id = ?", [root_id])
+        let transaction = conn.transaction().await.map_err(|_| LocalLibraryError::Database)?;
+        transaction.execute("DELETE FROM local_media_items WHERE root_id = ?", [root_id])
+            .await.map_err(|_| LocalLibraryError::Database)?;
+        let changed = transaction.execute("DELETE FROM local_roots WHERE id = ?", [root_id])
             .await.map_err(|_| LocalLibraryError::Database)?;
         if changed == 0 { return Err(LocalLibraryError::InvalidRoot); }
+        transaction.commit().await.map_err(|_| LocalLibraryError::Database)?;
         Ok(())
     }
 
@@ -452,6 +457,14 @@ async fn persist_scan(root: &LocalRoot, items: &[LocalMediaItem]) -> Result<(), 
         .transaction()
         .await
         .map_err(|_| LocalLibraryError::Database)?;
+    // A successful scan is a complete picture of this root. Remove the old
+    // rows inside the same transaction so files deleted since the previous
+    // scan cannot remain as stale playable entries. A failed scan never calls
+    // this function and therefore never erases a valid index.
+    transaction.execute(
+        "DELETE FROM local_media_items WHERE root_id = ?",
+        [root.id.as_str()],
+    ).await.map_err(|_| LocalLibraryError::Database)?;
     for item in items {
         let moved = transaction
             .execute(
@@ -483,8 +496,9 @@ async fn persist_scan(root: &LocalRoot, items: &[LocalMediaItem]) -> Result<(), 
                     title, season, episode, metadata_json
                  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(path) DO UPDATE SET
-                    size_bytes = excluded.size_bytes, modified_at = excluded.modified_at,
-                    fingerprint = excluded.fingerprint, media_type = excluded.media_type,
+                    root_id = excluded.root_id, size_bytes = excluded.size_bytes,
+                    modified_at = excluded.modified_at, fingerprint = excluded.fingerprint,
+                    media_type = excluded.media_type,
                     title = excluded.title, season = excluded.season,
                     episode = excluded.episode, metadata_json = excluded.metadata_json",
                     (
