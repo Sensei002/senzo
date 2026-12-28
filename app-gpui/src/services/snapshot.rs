@@ -380,6 +380,10 @@ pub struct DetailsSnapshot {
     pub seasons: Vec<u32>,
     pub episodes: Vec<EpisodeView>,
     pub streams: Vec<StreamView>,
+    pub plugin_streams: Vec<PluginStreamView>,
+    pub direct_streams: Vec<DirectStreamView>,
+    pub external_sources_loading: bool,
+    pub external_sources_error: Option<String>,
     pub streams_loading: bool,
     pub stream_count: usize,
     pub loading: bool,
@@ -397,6 +401,32 @@ pub struct StreamView {
     pub file_idx: Option<u16>,
     pub is_torrent: bool,
     pub not_web_ready: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginStreamView {
+    pub provider_name: String,
+    pub name: String,
+    pub description: String,
+    pub url: Option<String>,
+    pub info_hash: Option<String>,
+    pub file_idx: Option<u16>,
+    pub format: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub subtitles: Vec<String>,
+    pub seeders: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DirectStreamView {
+    pub provider_name: String,
+    pub name: String,
+    pub url: String,
+    pub quality: String,
+    pub language: String,
+    pub video_format: String,
+    pub subtitles: Vec<String>,
+    pub headers: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1417,6 +1447,7 @@ fn project_details(model: &AppModel) -> Option<DetailsSnapshot> {
             id: selected.meta_path.id.clone(),
             media_type: selected.meta_path.r#type.clone(),
             name: selected.meta_path.id.clone(),
+            selected_video_id: selected.stream_path.as_ref().map(|path| path.id.clone()),
             loading,
             error,
             ..Default::default()
@@ -1528,6 +1559,10 @@ fn project_details(model: &AppModel) -> Option<DetailsSnapshot> {
         seasons,
         episodes,
         streams,
+        plugin_streams: Vec::new(),
+        direct_streams: Vec::new(),
+        external_sources_loading: false,
+        external_sources_error: None,
         streams_loading,
         stream_count,
         loading,
