@@ -135,9 +135,18 @@ impl LocalLibraryManager {
     pub async fn scan(&self, root: LocalRoot) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
         let progress = self.progress.clone();
         let root_for_scan = root.clone();
-        let scanned = tokio::task::spawn_blocking(move || scan_root(&root_for_scan, &progress))
-            .await
-            .map_err(|_| LocalLibraryError::Scan)?;
+        let scanned = match tokio::task::spawn_blocking(move || scan_root(&root_for_scan, &progress)).await {
+            Ok(result) => result,
+            Err(_) => {
+                let _ = self.progress.send(ScanProgress {
+                    root_id: root.id.clone(),
+                    complete: true,
+                    error: Some(LocalLibraryError::Scan.to_string()),
+                    ..Default::default()
+                });
+                return Err(LocalLibraryError::Scan);
+            }
+        };
         let (items, visited) = match scanned {
             Ok(result) => result,
             Err(error) => {
