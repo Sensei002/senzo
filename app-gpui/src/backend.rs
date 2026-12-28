@@ -4284,7 +4284,31 @@ async fn play_external_stream(
     title: String,
     subtitle: String,
 ) {
-    let parsed = match url::Url::parse(url.trim()) {
+    let trimmed = url.trim();
+    if trimmed.to_ascii_lowercase().starts_with("magnet:?") {
+        if let Some(info_hash) = trimmed.split('&').find_map(|part| {
+            let part = part
+                .strip_prefix("magnet:?xt=")
+                .or_else(|| part.strip_prefix("xt="));
+            let value = part?;
+            let value = value.strip_prefix("urn:btih:").unwrap_or(value);
+            let value = value.trim();
+            if value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                Some(value.to_ascii_lowercase())
+            } else {
+                None
+            }
+        }) {
+            return play_torrent_stream(host, core, info_hash, None, title, subtitle).await;
+        }
+        host.notice(
+            SnapshotTopic::Player,
+            "This magnet link is missing a supported info hash.",
+        );
+        return;
+    }
+
+    let parsed = match url::Url::parse(trimmed) {
         Ok(parsed)
             if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() =>
         {
