@@ -850,7 +850,7 @@ impl SenzoApp {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.send(ServiceCommand::PluginRefreshAll);
                         cx.notify();
-                    }))
+                    })))
         );
 
         let repo_input = text_input_shell(
