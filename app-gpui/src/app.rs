@@ -255,7 +255,7 @@ impl ShellMetrics {
             nav_gap: if narrow { 4.0 } else { 8.0 },
             tab_font_compact: width < 700.0,
             page_title_size: if narrow { 22.0 } else if compact { 25.0 } else { 28.0 },
-            show_page_subtitle: width >= 540.0,
+            show_page_subtitle: !narrow,
             toast_width: (width - horizontal_padding * 2.0 - 12.0).clamp(220.0, 360.0),
             modal_width: (width - horizontal_padding * 2.0).clamp(280.0, 720.0),
             modal_max_height: (height - horizontal_padding * 2.0).clamp(220.0, 640.0),
@@ -1292,6 +1292,10 @@ mod responsive_layout_tests {
         assert_eq!(metrics.search_width, 180.0);
         assert!(metrics.modal_width < 720.0);
         assert!(metrics.modal_max_height < 640.0);
+
+        // The compact header has no room for page subtitles below 700px.
+        assert!(!ShellMetrics::from_viewport(699.0, 480.0).show_page_subtitle);
+        assert!(ShellMetrics::from_viewport(700.0, 480.0).show_page_subtitle);
     }
 
     #[test]
