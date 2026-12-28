@@ -951,7 +951,24 @@ impl SenzoApp {
         if plugins.config.providers.is_empty() {
             content = content.child(state_panel("No plugin providers loaded", "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.", theme::TEXT_SECONDARY));
         }
-        for (index, provider) in plugins.config.providers.iter().enumerate() {
+        let mut provider_indices = (0..plugins.config.providers.len()).collect::<Vec<_>>();
+        if plugins.config.group_by_repository {
+            provider_indices.sort_by_key(|index| plugins.config.repositories.iter()
+                .position(|repository| repository.manifest_url == plugins.config.providers[*index].repository_url)
+                .unwrap_or(usize::MAX));
+        }
+        let mut active_provider_repository: Option<String> = None;
+        for index in provider_indices {
+            let provider = &plugins.config.providers[index];
+            if plugins.config.group_by_repository && active_provider_repository.as_deref() != Some(provider.repository_url.as_str()) {
+                active_provider_repository = Some(provider.repository_url.clone());
+                let repository_name = plugins.config.repositories.iter()
+                    .find(|repository| repository.manifest_url == provider.repository_url)
+                    .map(|repository| repository.name.clone())
+                    .unwrap_or_else(|| provider.repository_url.clone());
+                let count = plugins.config.providers.iter().filter(|item| item.repository_url == provider.repository_url).count();
+                content = content.child(section_heading(&repository_name, &format!("{count} provider(s)")));
+            }
             let key = provider.key.clone();
             let enabled = provider.enabled;
             let status = plugins.provider_status.iter().find(|(item, _)| item == &key).map(|(_, status)| status.clone()).unwrap_or_default();
@@ -974,6 +991,63 @@ impl SenzoApp {
                             this.send(ServiceCommand::PluginTestProvider(key.clone()));
                             cx.notify();
                         })))
+                    .child(if provider.has_settings {
+                        if self.plugin_settings_key.as_deref() == Some(provider.key.as_str()) {
+                            let settings_input = text_input_shell(
+                                format!("plugin-provider-settings-{index}"),
+                                &self.plugin_settings_input,
+                                "Provider settings as a JSON object, e.g. {\\\"apiKey\\\":\\\"...\\\"}",
+                                self.plugin_settings_focused,
+                                &self.plugin_settings_focus,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.plugin_settings_focused = true;
+                                window.focus(&this.plugin_settings_focus, cx);
+                                cx.notify();
+                            }))
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                                match event.keystroke.key.as_str() {
+                                    "backspace" => { cx.stop_propagation(); this.plugin_settings_input.pop(); cx.notify(); }
+                                    "escape" => { cx.stop_propagation(); this.plugin_settings_key = None; this.plugin_settings_focused = false; cx.notify(); }
+                                    "enter" => {
+                                        cx.stop_propagation();
+                                        if let Some(key) = this.plugin_settings_key.clone() {
+                                            this.send(ServiceCommand::PluginSetProviderSettings { key, json: this.plugin_settings_input.clone() });
+                                            this.plugin_settings_key = None;
+                                            this.plugin_settings_focused = false;
+                                        }
+                                        cx.notify();
+                                    }
+                                    _ => if let Some(ch) = event.keystroke.key_char.as_deref()
+                                        && !ch.is_empty() && !event.keystroke.modifiers.control
+                                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt {
+                                        cx.stop_propagation(); this.plugin_settings_input.push_str(ch); cx.notify();
+                                    }
+                                }
+                            }));
+                            div().flex().items_center().gap(px(8.0)).child(settings_input)
+                                .child(primary_button(format!("plugin-provider-settings-save-{index}"), "Save")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(key) = this.plugin_settings_key.clone() {
+                                            this.send(ServiceCommand::PluginSetProviderSettings { key, json: this.plugin_settings_input.clone() });
+                                            this.plugin_settings_key = None;
+                                            this.plugin_settings_focused = false;
+                                        }
+                                        cx.notify();
+                                    })))
+                        } else {
+                            secondary_button(format!("plugin-provider-settings-edit-{index}"), "Settings")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.plugin_settings_key = Some(key.clone());
+                                    this.plugin_settings_input = provider.settings.clone();
+                                    this.plugin_settings_focused = false;
+                                    cx.notify();
+                                }))
+                        }
+                    } else {
+                        div()
+                    })
             );
         }
 
@@ -1052,13 +1126,14 @@ impl SenzoApp {
                     let url = this.direct_source_url_input.trim().to_owned();
                     if !name.is_empty() && !url.is_empty() {
                         this.send(ServiceCommand::DirectSaveCustom {
-                            id: None, name, url, kind: this.direct_source_kind,
+                            id: this.direct_source_edit_id.clone(), name, url, kind: this.direct_source_kind,
                             content_types: vec!["movie".to_owned(), "series".to_owned()],
                             formats: if this.direct_source_kind == crate::direct_sources::types::CustomSourceKind::M3u { vec!["m3u8".to_owned(), "mp4".to_owned()] } else { vec!["m3u8".to_owned(), "mpd".to_owned(), "mp4".to_owned(), "mkv".to_owned(), "webm".to_owned()] },
                             enabled: true,
                         });
                         this.direct_source_name_input.clear();
                         this.direct_source_url_input.clear();
+                        this.direct_source_edit_id = None;
                     }
                     cx.notify();
                 }))
@@ -1080,6 +1155,16 @@ impl SenzoApp {
                 )
                 .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(status))
                 .child(div().flex().gap(px(8.0))
+                    .child(secondary_button(format!("direct-custom-edit-{index}"), "Edit")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(source) = this.snapshot.direct_sources.config.custom.iter().find(|source| source.id == id) {
+                                this.direct_source_edit_id = Some(source.id.clone());
+                                this.direct_source_name_input = source.name.clone();
+                                this.direct_source_url_input = source.url.clone();
+                                this.direct_source_kind = source.kind;
+                            }
+                            cx.notify();
+                        })))
                     .child(secondary_button(format!("direct-custom-check-{index}"), "Validate")
                         .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectValidate(id.clone())); cx.notify(); })))
                     .child(danger_button(format!("direct-custom-remove-{index}"), "Remove")
