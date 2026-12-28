@@ -523,6 +523,8 @@ pub struct AddonDetailsView {
     pub catalogs: Vec<String>,
     pub installed: bool,
     pub local: bool,
+    pub update_available: bool,
+    pub latest_version: Option<String>,
     pub configuration_required: bool,
     pub configurable: bool,
     pub loading: bool,
@@ -1693,6 +1695,12 @@ fn project_addon_details(model: &AppModel) -> Option<AddonDetailsView> {
         Loadable::Err(error) => Some(error.to_string()),
         _ => None,
     });
+    let update_available = local.zip(remote_descriptor).is_some_and(|(installed, latest)| {
+        installed.transport_url == latest.transport_url
+            && installed.manifest.id == latest.manifest.id
+            && latest.manifest.version > installed.manifest.version
+    });
+    let latest_version = remote_descriptor.map(|descriptor| descriptor.manifest.version.to_string());
     let descriptor = local.or(remote_descriptor);
     let Some(descriptor) = descriptor else {
         return Some(AddonDetailsView {
@@ -1734,6 +1742,8 @@ fn project_addon_details(model: &AppModel) -> Option<AddonDetailsView> {
             .collect(),
         installed,
         local: local.is_some(),
+        update_available,
+        latest_version,
         configuration_required: manifest.behavior_hints.configuration_required,
         configurable: manifest.behavior_hints.configurable,
         loading: false,

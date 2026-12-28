@@ -606,7 +606,11 @@ impl SenzoApp {
                 div()
                     .text_size(px(12.0))
                     .text_color(rgb(theme::TEXT_MUTED))
-                    .child(format!("v{} · {}", details.version, details.transport_url)),
+                    .child(if details.update_available {
+                        format!("v{} → v{} · {}", details.version, details.latest_version.as_deref().unwrap_or("new"), details.transport_url)
+                    } else {
+                        format!("v{} · {}", details.version, details.transport_url)
+                    }),
             );
         }
         if details.loading {
@@ -667,6 +671,15 @@ impl SenzoApp {
         }
         let mut actions = div().flex().items_center().gap(px(8.0));
         if details.installed {
+            if details.update_available {
+                let url = details.transport_url.clone();
+                let version = details.latest_version.clone().unwrap_or_default();
+                actions = actions.child(primary_button("addon-modal-update", format!("Update to v{version}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::UpgradeInstalledAddon { transport_url: url.clone() });
+                        cx.notify();
+                    })));
+            }
             if details.local && !details.configuration_required {
                 let url = details.transport_url.clone();
                 actions = actions.child(

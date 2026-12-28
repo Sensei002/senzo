@@ -198,6 +198,7 @@ pub enum ServiceCommand {
         transport_url: String,
     },
     CloseAddonDetails,
+    UpgradeInstalledAddon { transport_url: String },
     MoveAddon { transport_url: String, delta: i32 },
 
     // Nuvio-compatible plugins and independent Direct Sources
@@ -1525,6 +1526,33 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         }
         ServiceCommand::CloseAddonDetails => {
             dispatch(&core, Some(AppModelField::AddonDetails), Action::Unload);
+        }
+        ServiceCommand::UpgradeInstalledAddon { transport_url } => {
+            let candidate = core.model().ok().and_then(|model| {
+                let installed = model.ctx.profile.addons.iter()
+                    .find(|addon| addon.transport_url.as_str() == transport_url)?;
+                let selected = model.addon_details.selected.as_ref()?;
+                if selected.transport_url.as_str() != transport_url { return None; }
+                let latest = model.addon_details.remote_addon.as_ref()?.content.ready()?;
+                (latest.transport_url == installed.transport_url
+                    && latest.manifest.id == installed.manifest.id
+                    && latest.manifest.version > installed.manifest.version
+                    && !latest.manifest.behavior_hints.configuration_required)
+                    .then(|| latest.clone())
+            });
+            match candidate {
+                Some(descriptor) => {
+                    let name = descriptor.manifest.name.clone();
+                    let version = descriptor.manifest.version.to_string();
+                    dispatch(&core, None, Action::Ctx(ActionCtx::UpgradeAddon(descriptor)));
+                    host.notice(SnapshotTopic::Addons, format!("Updated {name} to v{version}."));
+                    host.refresh();
+                }
+                None => host.notice(
+                    SnapshotTopic::Addons,
+                    "No compatible newer manifest is loaded. Refresh the add-on details and try again.",
+                ),
+            }
         }
         ServiceCommand::MoveAddon { transport_url, delta } => {
             let mut order = host.addon_order();
