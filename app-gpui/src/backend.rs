@@ -198,6 +198,7 @@ pub enum ServiceCommand {
         transport_url: String,
     },
     CloseAddonDetails,
+    MoveAddon { transport_url: String, delta: i32 },
 
     // Nuvio-compatible plugins and independent Direct Sources
     PluginSetMaster(bool),
@@ -377,6 +378,7 @@ struct ServiceHost {
     local_library_snapshot: Mutex<LocalLibrarySnapshot>,
     external_sources: Mutex<ExternalSourceResults>,
     external_source_task: Mutex<Option<JoinHandle<()>>>,
+    addon_order: Mutex<Vec<String>>,
     snapshot_tx: watch::Sender<AppSnapshot>,
     last_snapshot: Mutex<AppSnapshot>,
     playback: Mutex<Option<PlaybackSession>>,
@@ -466,6 +468,14 @@ impl ServiceHost {
 
     fn download_snapshot(&self) -> DownloadsSnapshot {
         self.download_snapshot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn addon_order(&self) -> Vec<String> {
+        self.addon_order.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set_addon_order(&self, order: Vec<String>) {
+        *self.addon_order.lock().unwrap_or_else(PoisonError::into_inner) = order;
     }
 
     fn external_sources(&self) -> ExternalSourceResults {
@@ -1514,6 +1524,28 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         }
         ServiceCommand::CloseAddonDetails => {
             dispatch(&core, Some(AppModelField::AddonDetails), Action::Unload);
+        }
+        ServiceCommand::MoveAddon { transport_url, delta } => {
+            let mut order = host.addon_order();
+            let current_urls = core.model().ok().map(|model| model.ctx.profile.addons.into_iter()
+                .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+            order.retain(|url| current_urls.contains(url));
+            for url in &current_urls {
+                if !order.contains(url) { order.push(url.clone()); }
+            }
+            let Some(from) = order.iter().position(|url| url == &transport_url) else { return; };
+            let to = (from as i64 + i64::from(delta)).clamp(0, order.len().saturating_sub(1) as i64) as usize;
+            if from == to { return; }
+            order.swap(from, to);
+            host.set_addon_order(order.clone());
+            let key = format!("gpui.addon-order.{}", host.extras().active_profile_id);
+            match serde_json::to_string(&order) {
+                Ok(value) => if let Err(error) = senzo_storage::db::set_setting(&key, &value).await {
+                    host.notice(SnapshotTopic::Addons, format!("Could not save add-on order: {error}"));
+                },
+                Err(error) => host.notice(SnapshotTopic::Addons, format!("Could not encode add-on order: {error}")),
+            }
+            host.refresh();
         }
         ServiceCommand::PluginSetMaster(enabled) => {
             let service = host.plugins();
@@ -3075,6 +3107,10 @@ fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost
             details.external_sources_error = external.error.clone();
         }
     }
+    let order = host.addon_order();
+    let ranks = order.iter().enumerate().map(|(index, url)| (url.as_str(), index))
+        .collect::<std::collections::HashMap<_, _>>();
+    snapshot.addons.installed.sort_by_key(|addon| ranks.get(addon.transport_url.as_str()).copied().unwrap_or(usize::MAX));
     snapshot.plugins = host.plugins().snapshot();
     snapshot.direct_sources = host.direct_sources().snapshot();
     snapshot.downloads = host.download_snapshot();
@@ -3135,6 +3171,17 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let (core, events) = build_runtime_for_profile().await?;
     let plugins = PluginsService::load(profile_id.clone(), credential_store.clone()).await
         .context("could not load the active profile's plugin configuration")?;
+    let addon_order_key = format!("gpui.addon-order.{profile_id}");
+    let stored_addon_order = senzo_storage::db::get_setting(&addon_order_key).await?;
+    let mut addon_order = stored_addon_order.as_deref()
+        .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
+        .unwrap_or_default();
+    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.into_iter()
+        .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+    addon_order.retain(|url| installed_addon_urls.contains(url));
+    for url in installed_addon_urls {
+        if !addon_order.contains(&url) { addon_order.push(url); }
+    }
     let direct_sources = DirectSourcesService::load(profile_id.clone()).await
         .context("could not load the active profile's Direct Sources configuration")?;
     let extras = SnapshotExtras {
@@ -3195,6 +3242,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         local_library_snapshot: Mutex::new(local_snapshot),
         external_sources: Mutex::new(ExternalSourceResults::default()),
         external_source_task: Mutex::new(None),
+        addon_order: Mutex::new(addon_order),
         snapshot_tx,
         last_snapshot: Mutex::new(initial_snapshot),
         playback: Mutex::new(None),
