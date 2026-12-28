@@ -1196,7 +1196,8 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     selected_discover_preview: Some((id.clone(), media_type.clone())),
                 });
             }
-            dispatch_load_meta_details(&core, &id, &media_type, video_id);
+            dispatch_load_meta_details(&core, &id, &media_type, video_id.clone());
+            schedule_external_source_query(host, &core, &id, &media_type, video_id);
         }
         ServiceCommand::ToggleLibrary {
             id,
@@ -2264,7 +2265,7 @@ async fn play_external_stream(
     let safe_headers = headers.into_iter().filter(|(name, value)| {
         !name.is_empty() && name.len() <= 128
             && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            && value.len() <= 4096 && !value.contains(['\\r', '\\n', ','])
+            && value.len() <= 4096 && !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','))
     }).take(24).collect::<Vec<_>>();
     let pending = PendingPlayback {
         url: parsed.to_string(), start_at: None,
