@@ -17,6 +17,16 @@ use crate::{
     theme,
 };
 
+fn supports_direct_download(url: &str, format: Option<&str>) -> bool {
+    let normalized_format = format.unwrap_or_default().trim().to_ascii_lowercase();
+    if matches!(normalized_format.as_str(), "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" | "ts" | "flv" | "wmv") {
+        return true;
+    }
+    let path = url::Url::parse(url).ok().map(|url| url.path().to_ascii_lowercase()).unwrap_or_default();
+    [".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".flv", ".wmv"]
+        .iter().any(|extension| path.ends_with(extension))
+}
+
 impl SenzoApp {
     pub(super) fn render_details(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(details) = self.snapshot.details.clone() else {
@@ -627,14 +637,16 @@ impl SenzoApp {
                 this.navigate(crate::app::Route::Player, cx);
                 cx.notify();
             })));
-            let download_url = url.clone();
-            let download_title = play_title.clone();
-            let download_headers = stream.headers.clone();
-            actions = actions.child(secondary_button(format!("plugin-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
-                this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: download_title.clone(), headers: download_headers.clone() });
-                this.navigate(crate::app::Route::Downloads, cx);
-                cx.notify();
-            })));
+            if supports_direct_download(&url, stream.format.as_deref()) {
+                let download_url = url.clone();
+                let download_title = play_title.clone();
+                let download_headers = stream.headers.clone();
+                actions = actions.child(secondary_button(format!("plugin-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
+                    this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: download_title.clone(), headers: download_headers.clone() });
+                    this.navigate(crate::app::Route::Downloads, cx);
+                    cx.notify();
+                })));
+            }
         } else if stream.info_hash.is_some() {
             actions = actions.child(badge("Torrent · M10", theme::WARNING));
         }
@@ -668,12 +680,14 @@ impl SenzoApp {
             this.navigate(crate::app::Route::Player, cx);
             cx.notify();
         })));
-        let download_url = url;
-        actions = actions.child(secondary_button(format!("direct-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
-            this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: play_title.clone(), headers: headers.clone() });
-            this.navigate(crate::app::Route::Downloads, cx);
-            cx.notify();
-        })));
+        if supports_direct_download(&url, Some(&stream.video_format)) {
+            let download_url = url;
+            actions = actions.child(secondary_button(format!("direct-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
+                this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: play_title.clone(), headers: headers.clone() });
+                this.navigate(crate::app::Route::Downloads, cx);
+                cx.notify();
+            })));
+        }
         panel().p(px(12.0)).flex().items_center().justify_between().gap(px(12.0)).child(info).child(actions)
     }
 
@@ -744,8 +758,8 @@ impl SenzoApp {
                 },
             )),
         );
-        if direct {
-            if let Some(download_url) = stream.url.clone() {
+        if direct && !stream.is_youtube {
+            if let Some(download_url) = stream.url.clone().filter(|url| supports_direct_download(url, None)) {
                 let download_title = if stream.name.is_empty() { "SENZO download".to_owned() } else { stream.name.clone() };
                 actions = actions.child(secondary_button(format!("stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
                     this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: download_title.clone(), headers: Vec::new() });
