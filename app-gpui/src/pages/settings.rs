@@ -1073,6 +1073,8 @@ impl SenzoApp {
         content = content.child(section_heading("Built-in providers", "Open-license sources only"));
         for definition in crate::direct_sources::types::builtin_definitions() {
             let id = definition.id.to_owned();
+            let toggle_id = id.clone();
+            let validate_id = id.clone();
             let enabled = direct.config.builtin_enabled(definition.id);
             let health = direct.health.iter().find(|(key, _)| key == &id).map(|(_, health)| health.status.clone()).unwrap_or_else(|| "Not checked".to_owned());
             content = content.child(
