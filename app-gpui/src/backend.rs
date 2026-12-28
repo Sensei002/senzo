@@ -2333,7 +2333,9 @@ fn schedule_external_source_query(
     media_type: &str,
     video_id: Option<String>,
 ) {
-    let query_key = details_source_key(id, media_type, video_id.as_deref());
+    let id = id.to_owned();
+    let media_type = media_type.to_owned();
+    let query_key = details_source_key(&id, &media_type, video_id.as_deref());
     host.set_external_sources(ExternalSourceResults {
         query_key: query_key.clone(),
         loading: true,
