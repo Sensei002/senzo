@@ -24,7 +24,7 @@ fn supports_direct_download(url: &str, format: Option<&str>) -> bool {
     }
     let path = url::Url::parse(url).ok().map(|url| url.path().to_ascii_lowercase()).unwrap_or_default();
     [".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".flv", ".wmv"]
-        .iter().any(|extension| path.ends_with(extension))
+        .iter().any(|extension| path.ends_with(*extension))
 }
 
 impl SenzoApp {
@@ -680,7 +680,7 @@ impl SenzoApp {
             this.navigate(crate::app::Route::Player, cx);
             cx.notify();
         })));
-        if supports_direct_download(&url, Some(&stream.video_format)) {
+        if supports_direct_download(&url, Some(stream.video_format.as_str())) {
             let download_url = url;
             actions = actions.child(secondary_button(format!("direct-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
                 this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: play_title.clone(), headers: headers.clone() });
@@ -778,5 +778,19 @@ impl SenzoApp {
             .gap(px(12.0))
             .child(info)
             .child(actions)
+    }
+}
+
+
+#[cfg(test)]
+mod external_download_tests {
+    use super::supports_direct_download;
+
+    #[test]
+    fn direct_downloads_only_accept_known_media_files() {
+        assert!(supports_direct_download("https://cdn.example/video.mkv?token=secret", None));
+        assert!(supports_direct_download("https://cdn.example/media", Some("mp4")));
+        assert!(!supports_direct_download("https://cdn.example/master.m3u8", None));
+        assert!(!supports_direct_download("https://www.youtube.com/watch?v=abc", None));
     }
 }
