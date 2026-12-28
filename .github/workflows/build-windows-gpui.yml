@@ -24,6 +24,10 @@ concurrency:
   group: senzo-windows-gpui
   cancel-in-progress: true
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 jobs:
   windows-gpui:
     name: Windows x64 · GPUI
@@ -49,10 +53,7 @@ jobs:
         with:
           workspaces: |
             app-gpui -> app-gpui/target
-
-      - name: Format GPUI source
-        working-directory: ${{ runner.temp }}
-        run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml"
+          cache-on-failure: true
 
       - name: Verify GPUI formatting
         working-directory: ${{ runner.temp }}
@@ -62,9 +63,10 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo +1.100.0 fmt --manifest-path "${{ github.workspace }}/senzo-storage/Cargo.toml" -- --check
 
+      # Test in release + same target so compiled artifacts are reused by the build step.
       - name: Test GPUI service projection
         working-directory: ${{ runner.temp }}
-        run: cargo +1.100.0 test --bin senzo-gpui --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml"
+        run: cargo +1.100.0 test --release --bin senzo-gpui --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc
 
       # GPUI uses senzo-storage's core-env bridge for the shared database and
       # pure-Rust Stremio core environment. The native stream-server/libtorrent

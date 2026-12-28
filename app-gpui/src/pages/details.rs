@@ -732,8 +732,32 @@ impl SenzoApp {
                         })),
                 );
             }
-        } else if stream.info_hash.is_some() {
-            actions = actions.child(badge("Torrent · M10", theme::WARNING));
+        } else if let Some(info_hash) = stream.info_hash.clone() {
+            let play_title = if stream.name.is_empty() {
+                title.to_owned()
+            } else {
+                stream.name.clone()
+            };
+            let subtitle = if stream.description.is_empty() {
+                String::new()
+            } else {
+                stream.description.clone()
+            };
+            actions = actions.child(
+                primary_button(format!("plugin-stream-play-torrent-{index}"), "Play").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::PlayTorrentStream {
+                            info_hash: info_hash.clone(),
+                            file_idx: None,
+                            title: play_title.clone(),
+                            subtitle: subtitle.clone(),
+                        });
+                        this.navigate(crate::app::Route::Player, cx);
+                        cx.notify();
+                    }),
+                ),
+            );
+            actions = actions.child(badge("Torrent · needs streaming server", theme::WARNING));
         }
         panel()
             .p(px(12.0))

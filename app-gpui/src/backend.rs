@@ -329,6 +329,12 @@ pub enum ServiceCommand {
         title: String,
         subtitle: String,
     },
+    PlayTorrentStream {
+        info_hash: String,
+        file_idx: Option<u16>,
+        title: String,
+        subtitle: String,
+    },
     AttachPlayerSurface {
         hwnd: isize,
     },
@@ -2181,7 +2187,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     host.notice(
                         SnapshotTopic::LocalLibrary,
                         format!(
-                            "Added media folder {}. ScanningÃ¢â‚¬Â¦",
+                            "Added media folder {}. ScanningÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦",
                             root.path.display()
                         ),
                     );
@@ -2427,6 +2433,14 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             subtitle,
         } => {
             play_external_stream(host, &core, url, headers, title, subtitle).await;
+        }
+        ServiceCommand::PlayTorrentStream {
+            info_hash,
+            file_idx,
+            title,
+            subtitle,
+        } => {
+            play_torrent_stream(host, &core, info_hash, file_idx, title, subtitle).await;
         }
         ServiceCommand::AttachPlayerSurface { hwnd } => {
             *host
@@ -2880,7 +2894,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
                 meta.spatial_audio_requested = mode;
                 meta.spatial_audio_status = format!(
-                    "Applying {}â€¦",
+                    "Applying {}Ã¢â‚¬Â¦",
                     player_features::spatial_audio_mode_label(mode)
                 );
                 let state = session
@@ -3438,7 +3452,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
                 meta.core = pending.core.clone();
                 meta.stream_source = pending.stream_source.clone();
                 meta.stream_details = pending.stream_details.clone();
-                meta.status_message = "Loading next episodeâ€¦".to_owned();
+                meta.status_message = "Loading next episodeÃ¢â‚¬Â¦".to_owned();
                 meta.next_episode_title = None;
                 meta.can_play_next = false;
             }
@@ -3720,7 +3734,7 @@ fn player_snapshot_from_state_with_thumb(
             .unwrap_or_default();
         if let Some(language) = language.as_ref().filter(|value| !value.is_empty()) {
             if !label.is_empty() {
-                label.push_str(" Â· ");
+                label.push_str(" Ã‚Â· ");
             }
             label.push_str(language);
         }
@@ -4173,6 +4187,95 @@ async fn play_local_path(
     }
 }
 
+async fn play_torrent_stream(
+    host: &Arc<ServiceHost>,
+    core: &CoreRuntime<DesktopEnv, AppModel>,
+    info_hash: String,
+    file_idx: Option<u16>,
+    title: String,
+    subtitle: String,
+) {
+    let info_hash = info_hash.trim().to_ascii_lowercase();
+    if info_hash.len() != 40 || !info_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        host.notice(
+            SnapshotTopic::Player,
+            "This torrent stream is missing a valid info hash.",
+        );
+        return;
+    }
+    let bytes = match hex::decode(&info_hash) {
+        Ok(bytes) if bytes.len() == 20 => bytes,
+        _ => {
+            host.notice(
+                SnapshotTopic::Player,
+                "This torrent stream has an invalid info hash.",
+            );
+            return;
+        }
+    };
+    let mut info_hash_arr = [0u8; 20];
+    info_hash_arr.copy_from_slice(&bytes);
+
+    let stream = stremio_core::types::resource::Stream {
+        source: stremio_core::types::resource::StreamSource::Torrent {
+            info_hash: info_hash_arr,
+            file_idx,
+            announce: Vec::new(),
+            file_must_include: Vec::new(),
+        },
+        name: Some(title.clone()),
+        description: Some(subtitle.clone()),
+        thumbnail: None,
+        subtitles: Vec::new(),
+        behavior_hints: Default::default(),
+    };
+
+    dispatch(
+        core,
+        Some(AppModelField::Player),
+        Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
+            stream,
+            stream_request: None,
+            meta_request: None,
+            subtitles_path: None,
+        }))),
+    );
+
+    let pending = PendingPlayback {
+        url: String::new(),
+        start_at: None,
+        title: if title.trim().is_empty() {
+            "SENZO".to_owned()
+        } else {
+            title
+        },
+        subtitle,
+        headers: Vec::new(),
+        core: CoreStreamContext::default(),
+        stream_source: "Plugin torrent".to_owned(),
+        stream_details: "Waiting for streaming server".to_owned(),
+        awaiting_streaming_server: true,
+    };
+    publish_player_snapshot(
+        host,
+        PlayerSnapshot {
+            active: true,
+            loading: true,
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
+            volume: 1.0,
+            speed: 1.0,
+            stream_source: pending.stream_source.clone(),
+            stream_details: pending.stream_details.clone(),
+            ..Default::default()
+        },
+    );
+    *host
+        .pending_playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(pending);
+    resolve_pending_streaming_playback(host, core);
+}
 async fn play_external_stream(
     host: &Arc<ServiceHost>,
     core: &CoreRuntime<DesktopEnv, AppModel>,
@@ -5023,7 +5126,7 @@ async fn start_playback_session(
         spatial_audio_applied: playback_mpv::SpatialAudioMode::Disabled,
         spatial_audio_status: String::new(),
         shader_tracker,
-        status_message: "Starting playbackÃ¢â‚¬Â¦".to_owned(),
+        status_message: "Starting playbackÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦".to_owned(),
         next_episode_title: None,
         can_play_next: false,
         stream_source: pending.stream_source.clone(),
@@ -5316,7 +5419,7 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         filename: job.filename,
         destination: job.destination.to_string_lossy().into_owned(),
         status: if let Some(error) = job.error_code {
-            format!("{status} Ã‚Â· {error}")
+            format!("{status} Ãƒâ€šÃ‚Â· {error}")
         } else {
             status.to_owned()
         },
