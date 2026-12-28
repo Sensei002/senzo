@@ -3497,7 +3497,6 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
         logging::warn(&format!("downloads: could not resume selected profile: {error}"));
     }
     refresh_download_snapshot(host).await;
-    refresh_local_library_snapshot(host, host.local_library.subscribe().borrow().clone()).await;
     *host
         .profile_name
         .lock()
@@ -3512,6 +3511,33 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
         extras.profiles = profile_views(&rows, &profile.id);
         extras.player = Default::default();
     });
+    let local_manager = host.local_library.clone();
+    if let Err(error) = local_manager.watch_enabled_roots().await {
+        logging::warn(&format!("local library: could not restore the selected profile's folder watchers: {error}"));
+    }
+    let roots = match local_library::list_roots().await {
+        Ok(roots) => roots,
+        Err(error) => {
+            logging::warn(&format!("local library: could not enumerate the selected profile's folders: {error}"));
+            Vec::new()
+        }
+    };
+    // Rescan the newly selected profile in the background. Root records are
+    // captured while that profile is active, so a rapid subsequent profile
+    // switch cannot redirect this scan into a different profile's index.
+    let scan_manager = local_manager.clone();
+    let scan_host = Arc::clone(host);
+    tokio::spawn(async move {
+        for root in roots.into_iter().filter(|root| root.enabled) {
+            if let Err(error) = scan_manager.scan(root).await {
+                logging::warn(&format!("local library: profile-switch scan failed: {error}"));
+            }
+            if scan_host.is_closed() { return; }
+        }
+        let progress = scan_manager.subscribe().borrow().clone();
+        refresh_local_library_snapshot(&scan_host, progress).await;
+    });
+    refresh_local_library_snapshot(host, local_manager.subscribe().borrow().clone()).await;
     for scope in [
         PaginationScope::Discover,
         PaginationScope::Library,
