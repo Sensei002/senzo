@@ -3496,7 +3496,6 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     if let Err(error) = host.downloads.resume_profile(&profile.id).await {
         logging::warn(&format!("downloads: could not resume selected profile: {error}"));
     }
-    refresh_download_snapshot(host).await;
     *host
         .profile_name
         .lock()
@@ -3511,6 +3510,7 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
         extras.profiles = profile_views(&rows, &profile.id);
         extras.player = Default::default();
     });
+    refresh_download_snapshot(host).await;
     let local_manager = host.local_library.clone();
     if let Err(error) = local_manager.watch_enabled_roots().await {
         logging::warn(&format!("local library: could not restore the selected profile's folder watchers: {error}"));
