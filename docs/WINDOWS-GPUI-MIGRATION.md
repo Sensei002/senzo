@@ -2,7 +2,7 @@
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
-> **Implementation snapshot reviewed:** `dev-gpui` code commit `561fc36ac8a48d55d23bf29ea39fb5944d82d748` (M4 responsive/focus implementation); documentation reflects the live milestone statuses at that snapshot.
+> **Implementation snapshot reviewed:** `dev-gpui` code commit `0baf12624ebe3d754c7d2f3eece086e4ccfeb145` (M8/M9 code implementation, green Windows GPUI CI run `52252644898`); documentation reflects the live milestone statuses at that snapshot.
 > **Scope:** Replace the Windows Slint presentation layer with a complete native GPUI frontend. Linux and macOS stay on Slint; Android stays on Kotlin/Jetpack Compose.
 
 Companion documents:
@@ -102,11 +102,13 @@ Run links:
 - https://github.com/Sensei002/senzo/actions/runs/52110645186
 - https://github.com/Sensei002/senzo/actions/runs/52112040814
 
-**Historical baseline limitation:** the green runs above validated the foundation and the Home/runtime slice at their respective commits. They do not validate the complete implementation now present at `41405f6`. CI compiles/tests code but cannot prove interactive desktop rendering or playback; those still require the documented manual Windows checks.
+**Historical baseline limitation:** the green runs above validated the foundation and the Home/runtime slice at their respective commits. They do not validate the complete implementation now present at `0baf126`. CI compiles/tests code but cannot prove interactive desktop rendering or playback; those still require the documented manual Windows checks.
 
-**Latest branch-head CI (`41405f6`):** run `52170854828` failed in the `Test GPUI service projection` step after all 39 binary unit tests passed. Cargo then launched the ignored `embedded_surface` integration-test harness, whose process exited with Windows `STATUS_DLL_NOT_FOUND` (`0xC0000135`). Formatting passed; the native release build and artifact upload were skipped. The workflow must select the `senzo-gpui` binary test target explicitly so this headless run does not start the manual desktop harness.
+**Resolved headless-test failure (`41405f6`):** run `52170854828` failed in the `Test GPUI service projection` step because Cargo also launched the ignored `embedded_surface` integration-test harness on the headless runner (`STATUS_DLL_NOT_FOUND`, `0xC0000135`). The workflow now selects the `senzo-gpui` binary test target explicitly (`cargo test --bin senzo-gpui`), so the manual desktop harness is not started in CI.
 
-### Implemented in the current slice (M2–M7 + M3/M10 embedded playback)
+**Latest branch-head CI (`0baf126`):** run `52252644898` completed with **success** in 20m14s. GPUI and shared-storage formatting checks passed; `cargo test --bin senzo-gpui` ran **96 unit tests (96 passed, 0 failed)**; and the x86_64-pc-windows-msvc release build (including the MPV runtime/license sidecars) plus artifact upload succeeded. An earlier run on `07bb735` (`52251525954`) had failed three unit tests (bracketed IPv6 loopback host blocking and a download-header test literal); both were fixed in `0baf126`. Run link: https://github.com/Sensei002/senzo/actions/runs/52252644898
+
+### Implemented in the current slice (M2–M9 + M3/M10 embedded playback)
 
 - [x] Complete typed `ServiceCommand` / `EventHub` / `AppSnapshot` facade over the real `Runtime<DesktopEnv, AppModel>` with topic-filtered snapshot and notice events, debounced local search, and request-identity pagination gates.
 - [x] Startup stages: single-instance named mutex, shared SENZO paths, append-only file logging and panic capture, streaming-server stage reporting, and `on_app_quit` shutdown with WAL checkpoint.
@@ -119,16 +121,19 @@ Run links:
 - [x] Add-ons: installed list, remote catalog, install-by-URL (manifest fetch through the shared core environment), uninstall, details modal, and protected badges.
 - [x] Settings: General, Player, Profiles, Shortcuts, About; core settings persistence, profile switch/create/delete, and clear search history.
 - [x] Embedded MPV playback via native child HWND (`vo=gpu` + `wid`) in `playback-mpv` and `app-gpui/src/platform/win32.rs`, with docked GPUI controls strip, play/pause, seek, skip, speed, mute, volume, audio/subtitle tracks, fullscreen, shortcuts, and watch-progress sync.
-- [x] Desktop verification: 39 unit tests passing, manual `embedded_surface` integration test passing (3 cycles), and full end-to-end UI playback verified on Windows with a local HTTP test add-on (video render, audio track, seek bar, fullscreen, close/HWND cleanup).
+- [x] Desktop verification: 39 unit tests passing at the time of that slice (the suite now has 96 passing unit tests at `0baf126`), manual `embedded_surface` integration test passing (3 cycles), and full end-to-end UI playback verified on Windows with a local HTTP test add-on (video render, audio track, seek bar, fullscreen, close/HWND cleanup).
+- [x] M8 add-ons: installed add-on upgrade and per-profile reorder controls added on top of install/uninstall/details/feedback.
+- [x] M8 plugins: repository and provider management (add/refresh/remove/enable, grouping/filter, enable/disable, test, refresh), provider settings stored through the OS credential vault (redacted from database settings), and the Nuvio-compatible QuickJS plugin runtime (`plugin_runtime/*`) wired into Details lookup; plugin code executes on the service runtime, not the render path.
+- [x] M8 Direct Sources: built-in open-license provider toggles/validation, custom M3U/JSON source CRUD and validation, domain-restricted robots.txt-aware discovery, HTTPS/private-host guards, and Direct Sources result rows in Details with Copy/Play (headers forwarded to MPV) and Download actions.
+- [x] M9 downloads: persistent per-profile download queue (`downloads.rs`) with queued/resolving/downloading/paused/completed/failed/cancelled states, restart resume/recovery, progress and live transfer rate, Pause/Resume/Cancel/Delete/Play (Resume also retries failed/cancelled jobs), safe redirect/range handling, validated headers, credential-reference storage, and Download actions from Stremio, plugin, and Direct Sources streams.
+- [x] M9 local media: per-profile root folders with scan/watcher/index (`local_library.rs`), filename episode parsing, NFO metadata, subtitle discovery, indexed-media playback, and UI under the Downloads tab.
 
 ### Remaining
 
-- [ ] M8 Plugins runtime, Nuvio-compatible plugins, and Direct Sources (Settings/Plugins and Downloads remain honest placeholders).
-- [ ] M9 Downloads manager and local media library.
-- [ ] M10 advanced playback features: video shaders/presets, thumbnail previews, playback statistics, spatial audio UI, torrent/embedded-server playback, DPI 100/125/150% matrix, and explicit device-loss simulation.
-- [ ] M11 Windows integrations: tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting/diagnostics, deep links, custom window style, PIN-protected profiles, Theme Studio, and full shortcut editor.
+- [ ] M8/M9 desktop QA and definition-of-done sign-off: code is present, but manual Windows desktop validation and edge-case checks (malformed manifests, unavailable providers, invalid plugin responses, cancellation, disk full/permissions/invalid destinations/interrupted transfers) are still required. Known small gaps: failed/cancelled download retry uses the Resume action (no separately labeled Retry button), the download manager's bandwidth-limit API is not exposed in the UI, and local media is managed under the Downloads tab rather than projected into the Library page.
+- [ ] M10 advanced playback features: chapters, playback statistics/server diagnostics, video shaders/presets, thumbnail preview timeline, spatial audio UI/hookup, next-episode control and stream-details drawer, torrent/embedded-server playback, HDR mode validation, DPI 100/125/150% matrix, and explicit device-loss simulation. Subtitle bold and audio-passthrough settings are read from profile settings but not yet applied to MPV (only subtitle scale is sent).
+- [ ] M11 Windows integrations: appearance/Theme Studio, secure settings/credential management/backup-restore/diagnostics, shortcut editor, profile role/PIN/parental controls, command palette/onboarding/update banners, deep links and forwarded startup commands, tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting, custom window style, and clean-shutdown validation.
 - [ ] M12 motion/performance polish and M13 visual parity comparison, packaging/cutover, and owner approval.
-- [ ] Restore a green MSVC CI run for current HEAD using the binary-only unit-test selection described in §11; local desktop verification used the Windows GNU toolchain workaround because the Visual Studio linker/SDK were absent on that machine.
 
 ## 4. Where to look in the existing implementation
 
@@ -376,50 +381,50 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 ### M8 — Add-ons, plugin runtime, and Direct Sources
 
-**Status: PARTIAL — add-on management complete; plugin runtime and Direct Sources pending**
+**Status: IMPLEMENTATION PRESENT — manual desktop QA and definition-of-done sign-off pending**
 
 - [x] Port the Add-ons page and installed add-on list.
-- [x] Support remote add-on discovery, manifest URL validation, install, uninstall, and install feedback. *(Update/reorder remain.)*
+- [x] Support remote add-on discovery, manifest URL validation, install, uninstall, upgrade, per-profile reorder, and install feedback.
 - [x] Port add-on detail inspection and resource/catalog information.
-- [ ] Port plugin management and the existing Nuvio-compatible plugin workflows.
-- [ ] Reuse the existing plugin runtime and its security/validation boundaries; do not run plugin code inside the UI render path.
-- [ ] Port Direct Sources search, provider results, source selection, and error handling.
-- [ ] Preserve secure storage of credentials and provider headers.
-- [ ] Test malformed manifests, unavailable providers, invalid plugin responses, timeouts, and cancellation.
-- [ ] Keep add-on, plugin, and Direct Sources concepts distinct where the existing app distinguishes them.
+- [x] Port plugin management and the existing Nuvio-compatible plugin workflows. *(Repositories, providers, enable/disable, grouping/filter, test, refresh, and provider settings.)*
+- [x] Reuse the existing plugin runtime and its security/validation boundaries; do not run plugin code inside the UI render path. *(QuickJS runtime runs on the service runtime in `plugin_runtime/*`.)*
+- [x] Port Direct Sources search, provider results, source selection, and error handling. *(Built-ins, custom M3U/JSON CRUD, discovery, validation, and Details source rows are implemented.)*
+- [x] Preserve secure storage of credentials and provider headers. *(Provider settings and download source headers are referenced through the OS credential vault; database config is redacted.)*
+- [ ] Test malformed manifests, unavailable providers, invalid plugin responses, timeouts, and cancellation. *(Unit tests cover manifest/URL validation, host guards, invalid plugin results, provider timeout behavior, header validation, and credential redaction; full desktop/manual timeout, cancellation, and unavailable-provider QA remains.)*
+- [x] Keep add-on, plugin, and Direct Sources concepts distinct where the existing app distinguishes them. *(Add-ons tab; Plugins tab with separate Plugins and Direct Sources sections; Direct Sources copy states they do not install add-ons or execute remote scripts.)*
 
-**Definition of done:** users can manage the same provider/add-on/plugin capabilities as the existing app, and source results can reach the playback selection flow securely.
+**Definition of done:** users can manage the same provider/add-on/plugin capabilities as the existing app, and source results can reach the playback selection flow securely. Code paths are implemented; desktop QA sign-off is still required before marking this complete.
 
 ### M9 — Downloads and local media
 
-**Status: NOT STARTED**
+**Status: IMPLEMENTATION PRESENT — manual QA and definition-of-done sign-off pending**
 
-- [ ] Port the Downloads page and download-job list.
-- [ ] Support queued, resolving, downloading, paused, completed, failed, and cancelled states.
-- [ ] Recreate progress, transfer rate, file size, destination, retry, pause/resume, and cancel interactions where supported by the existing manager.
-- [ ] Preserve credential references and never expose stored secrets.
-- [ ] Port local media roots, scans, library projection, and playback entry points.
-- [ ] Preserve background work and ensure the UI remains responsive during large transfers/scans.
-- [ ] Test application restart with queued, interrupted, completed, and failed jobs.
-- [ ] Validate filesystem permissions, disk-full handling, invalid destinations, and interrupted network transfers.
+- [x] Port the Downloads page and download-job list.
+- [x] Support queued, resolving, downloading, paused, completed, failed, and cancelled states.
+- [ ] Recreate progress, transfer rate, file size, destination, retry, pause/resume, and cancel interactions where supported by the existing manager. *(Progress, live speed, size, destination, pause/resume/cancel/delete/play are implemented; failed/cancelled job retry is done through the Resume action rather than a separate Retry control, and the bandwidth-limit API is not exposed in the UI.)*
+- [x] Preserve credential references and never expose stored secrets. *(Download source URL/headers are stored in the OS credential vault via a per-job credential reference; tests verify headers and credentials are not leaked into database settings.)*
+- [ ] Port local media roots, scans, library projection, and playback entry points. *(Per-profile roots, scan/watcher/index, NFO/subtitle handling, and playback entry points exist in the Downloads tab; local media is not yet projected into the Library page as in Slint.)*
+- [x] Preserve background work and ensure the UI remains responsive during large transfers/scans. *(Transfers and scans run on the Tokio runtime with watch-channel progress updates.)*
+- [x] Test application restart with queued, interrupted, completed, and failed jobs. *(Startup resume/recovery and completed-file recovery are unit tested.)*
+- [ ] Validate filesystem permissions, disk-full handling, invalid destinations, and interrupted network transfers. *(URL/header/redirect/range validation and local-target rejection are unit tested; physical disk/permission/disk-full QA remains manual.)*
 
-**Definition of done:** download and local-media workflows are real, persistent, and recover correctly across application restarts.
+**Definition of done:** download and local-media workflows are real, persistent, and recover correctly across application restarts. Implementation and unit tests are present; manual edge-case QA and the local-media Library projection remain before sign-off.
 
 ### M10 — Complete native player and playback UX
 
 **Status: PARTIAL — embedded MPV surface, direct streams, essential controls, tracks and watch progress implemented; advanced playback features pending**
 
 - [x] Integrate the existing playback controller/runtime with the proven GPUI video-surface approach (M3 child HWND).
-- [x] Port stream selection from Details (provider/source distinctions, Direct/Torrent badges, Copy link, Play). *(Stream-details drawer remains.)*
+- [x] Port stream selection from Details (provider/source distinctions, Direct/Torrent badges, Copy link, Play). *(Plugin and Direct Sources results have their own labelled rows with Copy/Play/Download and header forwarding; stream-details drawer remains.)*
 - [x] Port play/pause, seek, skip, resume, playback speed, volume, mute, and fullscreen controls. *(Next episode control remains.)*
-- [x] Port audio-track and subtitle-track selection. *(Subtitle styling/position and loading remain.)*
+- [x] Port audio-track and subtitle-track selection. *(Subtitle styling/position, subtitle loading/search, and applying bold/audio-passthrough profile settings remain.)*
 - [ ] Port chapter navigation, playback statistics, and stream/server diagnostics where the existing app exposes them.
 - [ ] Port video shader/preset selection and its status feedback.
 - [x] Validate hardware decoding (`h264-d3d11va`, `vd-lavc-dr`) on supported hardware; HDR mode validation remains.
 - [ ] Port thumbnail preview generation and timeline interaction.
 - [x] Preserve watch-progress updates (`PausedChanged`, `TimeChanged` in seconds), resume position, episode state, and playback-end actions.
-- [ ] Preserve torrent/embedded-server playback and Direct Sources/plugin stream playback. *(Torrent/server streams show an honest notice that the streaming server is not bundled.)*
-- [ ] Preserve audio output/spatial audio features that are currently supported by the playback engine and UI.
+- [ ] Preserve torrent/embedded-server playback and Direct Sources/plugin stream playback. *(Direct HTTP playback of plugin and Direct Sources streams is wired through Details with headers; torrent/embedded-server streams show an honest notice that the streaming server is not bundled.)*
+- [ ] Preserve audio output/spatial audio features that are currently supported by the playback engine and UI. *(Spatial audio/SOFA path is not wired in GPUI; audio-passthrough setting is read but not applied yet.)*
 - [x] Ensure the player view handles loading, buffering, stream failure, audio-only, unsupported format, and retry states. *(DPI matrix and explicit device-loss simulation remain.)*
 - [x] Ensure MPV and any native surface are destroyed correctly when leaving playback or closing the application.
 
@@ -429,7 +434,7 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Status: PARTIAL — core Settings, profiles, shortcuts list, toasts, logging and single-instance implemented; Windows integrations and advanced settings pending**
 
-- [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About with honest limitations; secure settings, backup/restore and diagnostics remain.)*
+- [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About with honest limitations; plugin/Direct Sources and downloads/local-media management live in their own Plugins and Downloads tabs as in Slint; appearance/Theme Studio, secure settings, backup/restore and diagnostics remain.)*
 - [x] Port profile creation, editing, switching. *(Role handling, PIN protection, parental restrictions remain.)*
 - [x] Preserve profile-scoped settings and per-profile library/progress behavior.
 - [ ] Port appearance/theme customization and any persisted layout preferences.
@@ -473,7 +478,7 @@ The goal is to make SENZO feel smoother and more polished than the current front
 - [ ] Complete the full feature parity checklist from M1.
 - [ ] Run all existing tests relevant to shared services and storage.
 - [ ] Add tests for new GPUI adapters, service commands/events, routing, and critical interactions.
-- [ ] Run formatting, compilation, clippy where supported, and the dedicated Windows GPUI CI build.
+- [ ] Run formatting, compilation, clippy where supported, and the dedicated Windows GPUI CI build. *(Formatting, 96 unit tests, and the release MSVC build are green at `0baf126` (run `52252644898`); clippy and the remaining M13 validation are still outstanding.)*
 - [ ] Test fresh install and upgrade over an existing Slint-based SENZO installation without losing profiles, settings, library, history, credentials, downloads, or application data.
 - [ ] Validate data path, database schema migration, backup/restore, and safe concurrent access assumptions.
 - [ ] Validate Windows installer/package contents, MPV runtime distribution, resources, icons, version information, and update flow.
@@ -623,6 +628,8 @@ The workflow currently:
 6. Builds the standalone GPUI executable for x86_64-pc-windows-msvc (including the shared `senzo-storage` / `core-env` / `credential-store` crates; the native stream-server stack stays excluded because `core-env/in-process` is not enabled).
 7. Uploads the executable and its MPV runtime/license sidecars as a workflow artifact.
 
+Current workflow status: run `52252644898` at `0baf126` is green — formatting passed, `cargo test --bin senzo-gpui` reported 96 passed / 0 failed, and the release MSVC build and artifact upload succeeded.
+
 Because the existing root rust-toolchain.toml and .cargo/config.toml are tailored to the Slint workspace, run GPUI commands from a working directory outside the repository and pass the absolute GPUI manifest path. In CI, `cargo test --bin senzo-gpui --manifest-path <repo>/app-gpui/Cargo.toml` selects the unit tests in `src/main.rs` and does not launch `app-gpui/tests/embedded_surface.rs`. That integration test remains an opt-in manual desktop check; run it with `--test embedded_surface -- --ignored --nocapture` and `SENZO_MPV_SAMPLE_VIDEO` set. Keep the commands in `app-gpui/README.md` and the test's module comment synchronized.
 
 The GPUI workflow is path-filtered. It runs on pushes to dev-gpui only when one of the listed application, storage, core-env, credential-store, manifest, lockfile, or workflow paths changes. A documentation-only change under docs/ does not match those paths. The standard Linux/macOS/Windows and Android workflows also exclude documentation-only changes or do not target dev-gpui.
@@ -651,11 +658,9 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 
 ## 13. Current next actions
 
-1. Fix the headless Windows GPUI workflow so it runs the binary's unit tests without launching the desktop-only `embedded_surface` integration harness; then get a green MSVC release build and artifact upload.
-2. Complete M8 Plugins runtime and Direct Sources, including Nuvio-compatible workflows and security boundaries.
-3. Complete M9 Downloads manager and local media library.
-4. Complete M10 advanced playback features (video shaders, thumbnail previews, playback statistics, spatial audio UI, torrent/server playback, DPI matrix, explicit device-loss simulation).
-5. Complete M11 Windows integrations (tray, taskbar/SMTC media controls, Discord RPC, updater, deep links, crash reporting, PIN-protected profiles, Theme Studio, shortcut editor).
-6. Complete M12 motion/performance polish, then run M13 full feature-parity, packaging, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval.
+1. Run manual Windows desktop QA and sign off M8 and M9 (CI is already green at `0baf126` with 96 passing unit tests and an uploaded MSVC release artifact). Close the small gaps found during review: retry labeling/behavior for failed downloads, exposing the bandwidth limit if desired, local-media Library projection, and the subtitle bold/audio-passthrough settings that the Playback settings copy says are applied but are currently discarded.
+2. Complete M10 advanced playback features (chapters, playback statistics/diagnostics, video shaders/presets, thumbnail previews, spatial audio wiring, next-episode control and stream-details drawer, torrent/embedded-server playback, HDR mode validation, DPI matrix, explicit device-loss simulation).
+3. Complete M11 Windows integrations and missing settings (tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting, deep links and forwarded startup commands, secure settings/backup/restore/diagnostics, PIN/role profiles, Theme Studio, shortcut editor, command palette/onboarding).
+4. Complete M12 motion/performance polish, then run M13 full feature-parity, packaging, upgrade, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval.
 
 **The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.

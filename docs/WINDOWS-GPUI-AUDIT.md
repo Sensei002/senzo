@@ -1,6 +1,6 @@
 # SENZO Windows GPUI Migration — M1 Feature & UX Audit
 
-> **Status:** Complete — this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `561fc36` (M4 responsive/focus implementation); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
+> **Status:** Complete — this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `0baf126` (M8/M9 code implementation, green Windows GPUI CI run `52252644898`); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
 > **Original audit baseline:** `dev-gpui` at `a3b4d28` (code snapshot equivalent to the green CI baseline `4066f6997b6bfabe52c918160634210be0315fa5`, run `52079040405`); this is a historical audit baseline, not the current implementation snapshot.
 > **Reference implementation:** the existing Slint desktop app (`app/`) remains the behavioral and visual source of truth until the GPUI cutover is approved.
 
@@ -45,10 +45,10 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 ### GPUI navigation status
 
-- Responsive horizontal tab rail exposes Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, and Settings; compact windows abbreviate visible labels while preserving full accessible names. Plugins and Downloads are navigation destinations but their full workflows remain placeholders.
+- Responsive horizontal tab rail exposes Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, and Settings; compact windows abbreviate visible labels while preserving full accessible names. The Plugins tab hosts Nuvio-compatible plugin repository/provider management and Direct Sources management; the Downloads tab hosts the download queue and local media library.
 - Tab and Shift-Tab keyboard navigation, focus-visible outlines, keyboard activation for focusable controls, and route history Back/Forward are implemented. Discover category chips cover All, Movies, Shows, Anime, and Kids. Search, Details, Player, and Add-on Details are implemented routes.
 - The shell includes toasts, modals, profile controls, fullscreen/close-player shortcuts, and keyboard shortcuts.
-- Direct Sources remains unported. Theme Studio is not implemented. Plugins and Downloads remain honest placeholders.
+- Theme Studio, full secure-settings management, backup/restore, diagnostics export, tray/taskbar/Discord/updater integrations, and the full shortcut editor remain unported. Deep links are rejected with a logged notice instead of being handled.
 
 ## 3. Page inventory
 
@@ -90,7 +90,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 - Type filter (All/Movie/Series), sort (Last Watched/Name/Added), search, continue-watching mode, paged poster grid, remove item, watched toggle, play item, dismiss notification, open Discover.
 - Local media section: add root folder, rescan, local rows, play local file, root path/scan status.
 - State: `app/src/models/library.rs`, `library_with_filters.rs`, `local_library.rs`.
-- **GPUI status:** Library and Calendar are implemented with real profile-scoped data, type/sort filters, watched/remove actions, paging, month navigation, and details navigation. Local media roots/scanning are a separate unfinished M9 item.
+- **GPUI status:** Library and Calendar are implemented with real profile-scoped data, type/sort filters, watched/remove actions, paging, month navigation, and details navigation. Local media roots/scanning/indexing/playback are implemented in GPUI but are managed from the Downloads tab (`pages/settings.rs::render_downloads`); projecting local media into the Library page like Slint remains.
 
 ### 3.6 Calendar (`pages/calendar.slint`, 256 lines)
 
@@ -105,38 +105,38 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 - Community add-ons catalog: sort, category, adult unlock via owner PIN, paging, install.
 - Share/social actions.
 - State: `app/src/models/addons.rs`, `community_addons.rs`, `installed_addons_with_filters.rs`, `addon_details.rs`.
-- **GPUI status:** core Add-ons workflow is implemented: installed/remote catalog views, install by URL, uninstall, add-on details/resource information, and protected-add-on badges. Update/reorder and full parity with every Slint configuration/community flow remain to be checked.
+- **GPUI status:** Add-ons workflow is implemented: installed/remote catalog views, install by URL, uninstall, upgrade, per-profile reorder controls, add-on details/resource information, and protected-add-on badges. Full parity with every Slint configuration/community flow still needs desktop QA.
 
 ### 3.8 Plugins (`pages/plugins.slint`, 799 lines)
 
 - Repository management (add/refresh/remove/enable), provider list per repository, provider filter/query, group toggles, enable/disable, test provider, provider settings edit/save, refresh all, remove, error/feedback states.
 - State: `app/src/plugins.rs`, `plugin_runtime/*`, `nuvio_plugins.rs`.
-- **GPUI status:** placeholder; plugin repository/provider management and Nuvio-compatible runtime workflows are not yet ported (M8).
+- **GPUI status:** implemented in the Plugins tab: repository add/refresh/remove/enable, provider list/grouping/filter, provider enable/disable, test, refresh, and provider settings persisted through the OS credential vault. The Nuvio-compatible QuickJS plugin runtime (`app-gpui/src/plugin_runtime/*`) runs on the service runtime and feeds plugin stream rows into Details with Copy/Play/Download. Manual QA of malformed responses/timeouts/cancellation remains (M8).
 
 ### 3.9 Direct Sources (`pages/direct_sources.slint`, 659 lines)
 
 - Master enable toggle, built-in provider cards (toggle/validate), custom source CRUD form (id, name, URL, type, content types, formats, enabled, validation error), discovery by domain, add discovered source.
 - State: `app/src/direct_sources/*` (archive, commons, custom, discover, matching, net, types).
-- **GPUI status:** not yet ported (M8). Direct Sources provider discovery, custom-source management, validation, secure headers, and stream integration remain outstanding.
+- **GPUI status:** implemented under Plugins → Direct Sources: master toggle, built-in provider cards with toggle/validate, custom M3U/JSON source CRUD and validation, domain-restricted robots.txt-aware discovery, HTTPS/private-host guards, and Direct Sources result rows in Details with Copy/Play (headers forwarded to MPV) and Download. Manual desktop QA remains (M8).
 
 ### 3.10 Downloads (`pages/downloads.slint`, 208 lines)
 
 - Job list with states: queued, resolving, downloading, paused, completed, failed, cancelled.
 - Per-job progress, speed, size, destination; pause/resume/cancel/delete/play/reveal; retry; restart persistence.
 - State: `app/src/downloads.rs` (DownloadManager, 2 concurrent workers, bandwidth limit).
-- **GPUI status:** placeholder; the download manager, persisted job lifecycle, and local media roots/scanning are not yet ported (M9).
+- **GPUI status:** implemented in the Downloads tab: persistent per-profile queue, all job states, progress/live speed/size/destination, Pause/Resume/Cancel/Delete/Play (retry of failed/cancelled jobs uses Resume), restart recovery, and credential-vault-backed source headers; bandwidth limiting is not exposed in UI. Local media roots, scan/watcher, indexing (filename episodes, NFO, subtitles), indexed media list, and playback are also implemented here rather than on the Library page. Manual disk/permission/interruption QA remains (M9).
 
 ### 3.11 Player (`pages/player.slint`, 3369 lines)
 
 - Full player surface: video area, loading/buffering/error overlays, auto-hiding chrome, play/pause, seek bar with hover time preview/thumbnail timeline, skip, volume/mute, speed, fullscreen, next episode, audio track selection, primary + secondary subtitle tracks, subtitle delay/size/offset, audio delay, chapters, stats for nerds/diagnostics, shader/preset selection, HDR/hardware-decoding indicators, spatial audio/Omniphony settings, cast devices, stream info, subtitles search/loading, binge-watching popup, keyboard shortcuts overlay.
 - State: `app/src/playback.rs`, `mpv_integration.rs`, `player_features.rs`, `shaders.rs`, `thumbnail_preview.rs`, `watch_progress.rs`, `playback-mpv/*`.
-- **GPUI status:** native in-window MPV playback is implemented using a Win32 child HWND and MPV `vo=gpu`/`wid`; the video surface is docked above a GPUI controls strip because child-window z-order prevents GPUI controls from overlaying it. Implemented controls include play/pause, seek/skip, speed, volume/mute, audio/subtitle track selection, fullscreen, shortcuts, and watch-progress sync. Shaders, thumbnail previews, chapters, advanced diagnostics, spatial audio, torrent/server sources, DPI matrix, and explicit device-loss testing remain (M10).
+- **GPUI status:** native in-window MPV playback is implemented using a Win32 child HWND and MPV `vo=gpu`/`wid`; the video surface is docked above a GPUI controls strip because child-window z-order prevents GPUI controls from overlaying it. Implemented controls include play/pause, seek/skip, speed, volume/mute, audio/subtitle track selection, fullscreen, shortcuts, and watch-progress sync. Direct HTTP streams from add-ons, plugin providers, and Direct Sources play with forwarded headers; torrent/embedded streaming-server streams show a not-bundled notice. Shaders, thumbnail previews, chapters, statistics/diagnostics, spatial audio, next-episode/stream-details drawer, subtitle bold/loading/position, audio passthrough, DPI matrix, and explicit device-loss testing remain (M10).
 
 ### 3.12 Settings (`pages/settings.slint`, 1912 lines)
 
 - Sections and controls: application/build versions, hardware acceleration, thumbnail previews, living-room mode, ESC exits fullscreen, motion enabled, pause on minimize, quit on close, play in background, interface/subtitle/audio languages, subtitles (auto-select, font, size, bold, offset, ASS styling, colors), seek durations, next-video popup duration, external player, binge watching, hide spoilers, gamepad support, Discord RPC, TIDB API key + intro/recap/credits/preview toggles, streaming server URLs (add/delete/copy/remote HTTPS/transcode profile), torrent settings (port, seeding, DHT, PEX, LSD, cache size, profile), spatial audio/Omniphony options, profile management, appearance/Theme Studio, backup/restore, diagnostics, logs, updates, shortcuts editor, onboarding.
 - State: `config.rs`, `models/settings.rs`, `secure_settings.rs`, `backup.rs`, `diagnostics.rs`, `updater.rs`, `customization.rs`, `theme_studio.rs`.
-- **GPUI status:** core General, Player, Profiles, Shortcuts, and About settings are present; core settings persist, profile create/switch/delete are wired to shared storage, and search-history clearing is supported. Secure settings, backup/restore, diagnostics export, full shortcut editing, advanced profile/PIN/role behavior, and Windows integrations remain (M11).
+- **GPUI status:** core General, Player, Profiles, Shortcuts, and About settings are present; core settings persist, profile create/switch/delete are wired to shared storage, and search-history clearing is supported. Plugins/Direct Sources and Downloads/local media have their own tabs with real controls. Appearance/Theme Studio, secure settings, backup/restore, diagnostics export, full shortcut editing, advanced profile/PIN/role behavior, and Windows integrations remain (M11). Note: the Playback settings copy says subtitle style and audio passthrough are applied, but the player currently applies subtitle scale only (bold and audio passthrough are read and discarded).
 
 ### 3.13 Theme Studio (`pages/theme.slint`, 1580 lines)
 
@@ -190,7 +190,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 | Settings | Version/log loading | N/A | Update/log errors | Refresh/action |
 | App startup | Boot screen | N/A | Error banner | Restart/fix |
 
-GPUI now covers loading/empty/error and retry states across the completed Board, Discover, Search, Details and core playback flows; Add-ons and Settings also have their own feedback. Plugins, Direct Sources and Downloads remain placeholders, and the full Slint edge-case matrix has not yet been exercised page by page. Use M13's acceptance matrix before claiming full state parity.
+GPUI now covers loading/empty/error and retry states across the completed Board, Discover, Search, Details and core playback flows; Add-ons, Plugins/Direct Sources, Downloads/local media and Settings also have their own feedback and status states. The implementation is present for M8/M9, but the full Slint edge-case matrix has not yet been exercised page by page (download retry is labeled Resume and the bandwidth limit is not exposed). Use M13's acceptance matrix before claiming full state parity.
 
 ## 7. Input, window, and platform behavior
 
@@ -221,25 +221,25 @@ GPUI now covers loading/empty/error and retry states across the completed Board,
 - `media_session.rs`, `taskbar_media.rs`, `tray/*` — Slint window/UI types in current signatures; the OS APIs (SMTC, tray) are reusable with a neutral callback/window-handle abstraction.
 - `image_cache.rs` — Slint image callbacks; GPUI uses its own `img` + `HttpClient` path (implemented).
 
-**Extraction status:** core runtime and typed services are implemented; the M3 embedded MPV child-HWND path is implemented and manually validated; core Add-ons and Settings/profile flows are present. Remaining extraction/port work is plugins and Direct Sources, downloads/local media, advanced player features, secure settings/backup, and Windows integrations.
+**Extraction status:** core runtime and typed services are implemented; the M3 embedded MPV child-HWND path is implemented and manually validated; Add-ons, Plugins (QuickJS runtime + OS-vault provider settings), Direct Sources, downloads, local media, and Settings/profile flows are present in GPUI. Remaining port work is advanced player features (M10), appearance/secure settings/backup/diagnostics and Windows integrations (M11), motion/performance polish (M12), and packaging/cutover (M13).
 
 ## 9. Feature parity checklist
 
-| Capability | Slint source | GPUI status at `41405f6` | Milestone |
+| Capability | Slint source | GPUI status at `0baf126` | Milestone |
 |---|---|---|---|
 | Shared DB + application paths + active profile | `senzo-storage`, `profiles.rs` | Implemented; opens existing SENZO data | M0/M2 |
-| Real core runtime + typed service/event facade | `app_model.rs`, `main.rs`, `backend.rs` | Implemented; 39 unit tests pass in the latest CI attempt | M2 |
+| Real core runtime + typed service/event facade | `app_model.rs`, `main.rs`, `backend.rs` | Implemented; 96 unit tests pass in green CI run `52252644898` | M2 |
 | Home / Board catalogs, hero and shelves | `models/board.rs`, `pages/board.slint` | Implemented with lazy ranges, hero rotation, shelf actions and loading/error states; large-catalog performance validation pending | M5 |
 | Discover, categories and global/local search | `models/discover.rs`, `models/search.rs` | Implemented with filters, pagination, debounce, suggestions and real catalog results | M6 |
 | Details, episodes, library and calendar | `models/details.rs`, `models/library.rs`, `models/calendar.rs` | Implemented core workflows, including episode selection, library/watched actions and calendar navigation | M7 |
-| Add-ons | `models/addons.rs` | Core installed/remote browsing, install, uninstall and details implemented; update/reorder/full parity remain | M8 |
-| Plugins and Direct Sources | `plugins.rs`, `direct_sources/*` | Not ported; placeholders or absent UI | M8 |
-| Downloads and local media | `downloads.rs`, `local_library.rs` | Not ported; placeholder | M9 |
-| Embedded MPV direct-stream playback | `mpv_integration.rs`, `playback-mpv` | Native child HWND + `vo=gpu` manually verified; essential controls/tracks/progress implemented; advanced features and DPI/device-loss validation remain | M3/M10 |
-| Settings and profiles | `pages/settings.slint`, `profiles.rs` | Core settings sections and profile create/switch/delete implemented; secure settings, role/PIN behavior, backup/restore, Theme Studio pending | M11 |
-| Windows integrations | `tray/*`, `media_session.rs`, `discord.rs`, etc. | Partial: single-instance, file logging and panic capture; tray, taskbar/SMTC, Discord RPC, updater and full deep-link forwarding pending | M11 |
+| Add-ons | `models/addons.rs` | Installed/remote browsing, install, uninstall, upgrade, per-profile reorder, details and feedback implemented; desktop QA/full community parity pending | M8 |
+| Plugins and Direct Sources | `plugins.rs`, `direct_sources/*` | Plugin repos/providers, OS-vault settings, QuickJS runtime, built-in/custom Direct Sources, discovery and Details Play/Download implemented; manual QA pending | M8 |
+| Downloads and local media | `downloads.rs`, `local_library.rs` | Persistent queue with restart recovery, live speed, Resume (also retries failed/cancelled), Pause/Cancel/Delete/Play; local roots/scan/index/playback in Downloads tab; bandwidth-limit UI and Library projection pending; manual QA pending | M9 |
+| Embedded MPV direct-stream playback | `mpv_integration.rs`, `playback-mpv` | Native child HWND + `vo=gpu` manually verified; essential controls/tracks/progress implemented; add-on/plugin/Direct Sources HTTP streams play with headers; torrent/server playback, advanced features, and DPI/device-loss validation remain | M3/M10 |
+| Settings and profiles | `pages/settings.slint`, `profiles.rs` | Core settings sections, profile create/switch/delete, Plugins/Direct Sources and Downloads/local-media tabs implemented; appearance/Theme Studio, secure settings, role/PIN behavior, backup/restore, diagnostics and shortcut editor pending | M11 |
+| Windows integrations | `tray/*`, `media_session.rs`, `discord.rs`, etc. | Partial: single-instance, file logging and panic capture, OS-vault credential storage; tray, taskbar/SMTC, Discord RPC, updater, crash reporting and full deep-link forwarding pending | M11 |
 | Motion/performance polish | `theme.slint` motion tokens | Lazy loading, debounce and image caching present; motion system, profiling and low-end hardware validation pending | M12 |
-| Packaging/cutover | `setup/`, workflows | Not started; latest MSVC CI attempt currently fails before release build | M13 |
+| Packaging/cutover | `setup/`, workflows | Not started; MSVC CI build is green at `0baf126` (run `52252644898`); packaging, upgrade, full-device QA and cutover remain | M13 |
 
 ## 10. Verification plan
 
