@@ -549,12 +549,17 @@ impl SenzoApp {
                                             profile.role.to_uppercase(),
                                             if profile.role == "owner" {
                                                 theme::ACCENT
+                                            } else if profile.role == "kids" {
+                                                theme::WARNING
                                             } else {
                                                 theme::TEXT_SECONDARY
                                             },
                                         ))
                                         .when(profile.active, |row| {
                                             row.child(badge("ACTIVE", theme::SUCCESS))
+                                        })
+                                        .when(profile.has_pin, |row| {
+                                            row.child(badge("PIN", theme::TEXT_MUTED))
                                         }),
                                 )
                                 .child(
@@ -565,18 +570,52 @@ impl SenzoApp {
                                 ),
                         ),
                 );
-            let mut actions = div().flex().items_center().gap(px(6.0));
+            let mut actions = div().flex().items_center().gap(px(6.0)).flex_wrap();
             if !profile.active {
                 let id = profile.id.clone();
+                let has_pin = profile.has_pin;
                 actions = actions.child(
                     secondary_button(format!("profile-switch-{}", profile.id), "Switch").on_click(
                         cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::SwitchProfile {
-                                profile_id: id.clone(),
-                            });
+                            if has_pin {
+                                this.begin_profile_pin_prompt(
+                                    id.clone(),
+                                    crate::app::ProfilePinAction::Switch,
+                                );
+                            } else {
+                                this.send(ServiceCommand::SwitchProfile {
+                                    profile_id: id.clone(),
+                                    pin: None,
+                                });
+                            }
                             cx.notify();
                         }),
                     ),
+                );
+            }
+            if !profile.has_pin {
+                let id = profile.id.clone();
+                actions = actions.child(
+                    secondary_button(format!("profile-pin-set-{}", profile.id), "Set PIN")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.begin_profile_pin_prompt(
+                                id.clone(),
+                                crate::app::ProfilePinAction::Set,
+                            );
+                            cx.notify();
+                        })),
+                );
+            } else {
+                let id = profile.id.clone();
+                actions = actions.child(
+                    secondary_button(format!("profile-pin-clear-{}", profile.id), "Remove PIN")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.begin_profile_pin_prompt(
+                                id.clone(),
+                                crate::app::ProfilePinAction::Clear,
+                            );
+                            cx.notify();
+                        })),
                 );
             }
             if profile.role != "owner" && !profile.active {
@@ -688,7 +727,7 @@ impl SenzoApp {
                     div()
                         .text_size(px(11.0))
                         .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Profiles are stored in the shared SENZO database. Switching profiles rebuilds the core runtime with that profile's add-ons, library, and settings. PIN protection is not ported yet."),
+                        .child("Profiles are stored in the shared SENZO database. Switching profiles rebuilds the core runtime with that profile's add-ons, library, and settings. PIN-protected profiles require the PIN before switching."),
                 )
                 .child(create_row),
         );
@@ -721,23 +760,224 @@ impl SenzoApp {
     }
 
     pub(crate) fn render_shortcuts_modal(&self, cx: &mut Context<Self>) -> Div {
-        let shortcuts = [
-            ("1 â€“ 8", "Switch primary section"),
-            ("Ctrl + K / Ctrl + P", "Open command palette"),
+        let fixed = [
+            ("1-8", "Switch primary section"),
             ("Enter", "Submit header search"),
             ("Esc", "Close overlay, leave fullscreen, or go back"),
             ("Backspace", "Navigate back"),
             ("Ctrl + Backspace", "Navigate forward"),
-            ("Alt + â† / â†’", "Navigate back / forward"),
+            ("Alt + Left / Alt + Right", "Navigate back / forward"),
             ("Click video", "Show or hide player controls"),
-            ("Space", "Play / pause"),
-            ("â† / â†’", "Seek backward / forward"),
-            ("â†‘ / â†“", "Volume up / down"),
-            ("M", "Mute / unmute"),
-            ("F", "Toggle fullscreen"),
+            ("Left / Right", "Seek backward / forward"),
+            ("Up / Down", "Volume up / down"),
         ];
-        let mut rows = div().flex().flex_col().gap(px(6.0));
-        for (keys, action) in shortcuts {
+
+        let app = &self.snapshot.settings.app;
+        let editable: [(&str, &str, String); 4] = [
+            (
+                "palette",
+                "Open command palette",
+                app.shortcut_palette.clone(),
+            ),
+            (
+                "play_pause",
+                "Play / pause",
+                app.shortcut_play_pause.clone(),
+            ),
+            ("mute", "Mute / unmute", app.shortcut_mute.clone()),
+            (
+                "fullscreen",
+                "Toggle fullscreen",
+                app.shortcut_fullscreen.clone(),
+            ),
+        ];
+
+        let mut rows = div().flex().flex_col().gap(px(8.0));
+        rows = rows.child(
+            div()
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT_PRIMARY))
+                .child("Rebindable shortcuts"),
+        );
+
+        for (action, label, current) in editable {
+            let action_id = action.to_owned();
+            let action_save = action.to_owned();
+            let is_editing = self.shortcut_edit_action.as_deref() == Some(action);
+            let mut row = div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .py(px(4.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(rgb(theme::TEXT_SECONDARY))
+                                .child(label.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.0))
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!("Current: {current}")),
+                        ),
+                );
+
+            if is_editing {
+                row = row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            text_input_shell(
+                                format!("shortcut-input-{action}"),
+                                &self.shortcut_input,
+                                "e.g. ctrl+k or f",
+                                self.shortcut_input_focused,
+                                &self.shortcut_input_focus,
+                            )
+                            .w(px(180.0))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.shortcut_input_focused = true;
+                                window.focus(&this.shortcut_input_focus, cx);
+                                cx.notify();
+                            }))
+                            .on_key_down(cx.listener(
+                                |this, event: &KeyDownEvent, _, cx| {
+                                    let key = event.keystroke.key.as_str();
+                                    match key {
+                                        "enter" => {
+                                            cx.stop_propagation();
+                                            if let Some(action) = this.shortcut_edit_action.clone()
+                                            {
+                                                let value =
+                                                    this.shortcut_input.trim().to_ascii_lowercase();
+                                                if !value.is_empty() {
+                                                    this.send(ServiceCommand::SetShortcut {
+                                                        action,
+                                                        value,
+                                                    });
+                                                }
+                                            }
+                                            this.shortcut_edit_action = None;
+                                            this.shortcut_input.clear();
+                                            this.shortcut_input_focused = false;
+                                            cx.notify();
+                                        }
+                                        "escape" => {
+                                            cx.stop_propagation();
+                                            this.shortcut_edit_action = None;
+                                            this.shortcut_input.clear();
+                                            this.shortcut_input_focused = false;
+                                            cx.notify();
+                                        }
+                                        "backspace" => {
+                                            cx.stop_propagation();
+                                            this.shortcut_input.pop();
+                                            cx.notify();
+                                        }
+                                        _ => {
+                                            if let Some(ch) = event.keystroke.key_char.as_deref()
+                                                && !ch.is_empty()
+                                                && !event.keystroke.modifiers.control
+                                                && !event.keystroke.modifiers.platform
+                                                && !event.keystroke.modifiers.alt
+                                                && this.shortcut_input.chars().count() < 40
+                                            {
+                                                cx.stop_propagation();
+                                                this.shortcut_input.push_str(ch);
+                                                cx.notify();
+                                            } else if (event.keystroke.modifiers.control
+                                                || event.keystroke.modifiers.platform
+                                                || event.keystroke.modifiers.alt)
+                                                && !key.is_empty()
+                                            {
+                                                cx.stop_propagation();
+                                                let mut parts: Vec<String> = Vec::new();
+                                                if event.keystroke.modifiers.control
+                                                    || event.keystroke.modifiers.platform
+                                                {
+                                                    parts.push("ctrl".to_owned());
+                                                }
+                                                if event.keystroke.modifiers.alt {
+                                                    parts.push("alt".to_owned());
+                                                }
+                                                if event.keystroke.modifiers.shift {
+                                                    parts.push("shift".to_owned());
+                                                }
+                                                parts.push(key.to_ascii_lowercase());
+                                                this.shortcut_input = parts.join("+");
+                                                cx.notify();
+                                            }
+                                        }
+                                    }
+                                },
+                            )),
+                        )
+                        .child(
+                            primary_button(format!("shortcut-save-{action_save}"), "Save")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(action) = this.shortcut_edit_action.clone() {
+                                        let value = this.shortcut_input.trim().to_ascii_lowercase();
+                                        if !value.is_empty() {
+                                            this.send(ServiceCommand::SetShortcut {
+                                                action,
+                                                value,
+                                            });
+                                        }
+                                    }
+                                    this.shortcut_edit_action = None;
+                                    this.shortcut_input.clear();
+                                    this.shortcut_input_focused = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            ghost_button(format!("shortcut-cancel-{action}"), "Cancel").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.shortcut_edit_action = None;
+                                    this.shortcut_input.clear();
+                                    this.shortcut_input_focused = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                );
+            } else {
+                row = row.child(
+                    secondary_button(format!("shortcut-edit-{action_id}"), "Edit").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.shortcut_edit_action = Some(action_id.clone());
+                            this.shortcut_input = current.clone();
+                            this.shortcut_input_focused = true;
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+            rows = rows.child(row);
+        }
+
+        rows = rows.child(
+            div()
+                .mt(px(8.0))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT_PRIMARY))
+                .child("Fixed shortcuts"),
+        );
+        for (keys, action) in fixed {
             rows = rows.child(
                 div()
                     .w_full()
@@ -766,6 +1006,7 @@ impl SenzoApp {
                     ),
             );
         }
+
         div()
             .flex()
             .flex_col()
@@ -792,11 +1033,10 @@ impl SenzoApp {
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(theme::TEXT_MUTED))
-                    .child("Fixed GPUI shortcuts for this milestone. The full rebindable shortcut editor from the Slint client is tracked in M11."),
+                    .child("Core navigation shortcuts are fixed. The shortcuts below are saved per profile and applied to the GPUI player/command palette."),
             )
             .child(rows)
     }
-
     fn render_settings_about(&self, cx: &mut Context<Self>) -> Div {
         let version = if self.snapshot.settings.version.is_empty() {
             env!("CARGO_PKG_VERSION").to_owned()
@@ -813,7 +1053,7 @@ impl SenzoApp {
                     .text_size(px(16.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(theme::TEXT_PRIMARY))
-                    .child("SENZO for Windows â€” GPUI frontend"),
+                    .child("SENZO for Windows — GPUI frontend"),
             )
             .child(info_line("Version", version))
             .child(info_line(
@@ -854,6 +1094,47 @@ impl SenzoApp {
                         }
                         cx.notify();
                     })))
+                    .child(secondary_button("settings-export-backup", "Export backup").on_click(cx.listener(|this, _, _, cx| {
+                        let backend = this.backend.clone();
+                        std::thread::spawn(move || {
+                            let Some(path) = rfd::FileDialog::new()
+                                .add_filter("SENZO backup", &["senzo-backup"])
+                                .set_file_name("senzo-backup.senzo-backup")
+                                .save_file() else { return; };
+                            if let Some(backend) = backend {
+                                backend.send(ServiceCommand::ExportBackup {
+                                    path: path.to_string_lossy().into_owned(),
+                                    include_secrets: false,
+                                    passphrase: None,
+                                });
+                            }
+                        });
+                        this.push_notice("Choose a backup destination...".to_owned());
+                        cx.notify();
+                    })))
+                    .child(secondary_button("settings-restore-backup", "Restore backup").on_click(cx.listener(|this, _, _, cx| {
+                        let backend = this.backend.clone();
+                        std::thread::spawn(move || {
+                            let Some(path) = rfd::FileDialog::new()
+                                .add_filter("SENZO backup", &["senzo-backup"])
+                                .pick_file() else { return; };
+                            if let Some(backend) = backend {
+                                backend.send(ServiceCommand::RestoreBackup {
+                                    path: path.to_string_lossy().into_owned(),
+                                    passphrase: None,
+                                });
+                            }
+                        });
+                        this.push_notice("Choose a backup to restore...".to_owned());
+                        cx.notify();
+                    })))
+                    .child(secondary_button("settings-check-updates", "Check for updates").on_click(cx.listener(|this, _, _, cx| {
+                        this.check_for_updates(cx);
+                    })))
+                    .child(secondary_button("settings-restart-app", "Restart app").on_click(cx.listener(|_this, _, _, cx| {
+                        restart_app();
+                        cx.notify();
+                    })))
             )
             .child(
                 div()
@@ -863,9 +1144,9 @@ impl SenzoApp {
                     .child("Known limitations in this GPUI build"),
             )
             .child(bullet("Torrent and streaming-server playback require the bundled streaming server, which is not linked into the GPUI package yet (M10)."))
-            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, and forwarded stremio deep links."))
-            .child(bullet("Tray, taskbar media controls, Discord Rich Presence, updater, crash-report upload, backup/restore, and a rebindable shortcut editor are still pending (M11). Diagnostics export is available below."))
-            .child(bullet("PIN-protected profiles, Theme Studio customization, and custom window style controls are still pending (M11)."))
+            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, and local backup/restore/diagnostics export."))
+            .child(bullet("Tray/taskbar media controls, Discord Rich Presence, automatic in-app updater install, crash-report upload, and a full Theme Studio editor remain partial or pending (M11)."))
+            .child(bullet("Thumbnail seek preview and physical Windows QA (HDR/DPI/device-loss/low-end perf) remain pending."))
     }
 }
 
@@ -2212,6 +2493,14 @@ fn open_logs_folder() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| error.to_string())
+}
+
+fn restart_app() {
+    if let Ok(exe) = std::env::current_exe() {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        let _ = std::process::Command::new(exe).args(args).spawn();
+    }
+    std::process::exit(0);
 }
 
 fn export_diagnostics_bundle() -> Result<String, String> {

@@ -464,8 +464,29 @@ impl SenzoApp {
         cx: &mut Context<Self>,
     ) {
         let seek_step = self.snapshot.settings.core.seek_time_duration.max(1000) as i64;
+        let fullscreen_key = self
+            .snapshot
+            .settings
+            .app
+            .shortcut_fullscreen
+            .trim()
+            .to_ascii_lowercase();
+        let mute_key = self
+            .snapshot
+            .settings
+            .app
+            .shortcut_mute
+            .trim()
+            .to_ascii_lowercase();
+        let play_pause_key = self
+            .snapshot
+            .settings
+            .app
+            .shortcut_play_pause
+            .trim()
+            .to_ascii_lowercase();
         match key {
-            "space" | "k" => {
+            _ if key == play_pause_key || key == "space" || key == "k" => {
                 self.send(ServiceCommand::TogglePause);
                 cx.notify();
             }
@@ -491,11 +512,11 @@ impl SenzoApp {
                 self.send(ServiceCommand::SetVolume { volume });
                 cx.notify();
             }
-            "m" => {
+            _ if key == mute_key || key == "m" => {
                 self.send(ServiceCommand::ToggleMute);
                 cx.notify();
             }
-            "f" => {
+            _ if key == fullscreen_key || key == "f" => {
                 self.toggle_player_fullscreen(window, cx);
             }
             "s" => {

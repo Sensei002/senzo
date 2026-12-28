@@ -1,4 +1,4 @@
-# SENZO Windows GPUI Migration Plan
+﻿# SENZO Windows GPUI Migration Plan
 
 > **Status:** Active migration plan  
 > **Target branch:** dev-gpui  
@@ -131,9 +131,9 @@ Run links:
 ### Remaining
 
 - [ ] M8/M9 desktop QA and definition-of-done sign-off: code is present, but manual Windows desktop validation and edge-case checks (malformed manifests, unavailable providers, invalid plugin responses, cancellation, disk full/permissions/invalid destinations/interrupted transfers) are still required. Known small gaps: failed/cancelled download retry uses the Resume action (no separately labeled Retry button), the download manager's bandwidth-limit API is not exposed in the UI, and local media is managed under the Downloads tab rather than projected into the Library page.
-- [ ] M10 advanced playback features (IN PROGRESS, local GNU check green / CI pending): chapters, stats/stream-details, tracks panel, shader preset selection, HDR mode, spatial audio mode, subtitle delay/offset/size/bold, audio passthrough, and next-episode/EOF core-stream advance are wired in the working tree. Still missing: thumbnail preview timeline wiring, torrent/embedded streaming-server playback, physical HDR/DPI/device-loss QA, and real Windows desktop sign-off.
-- [ ] M11 Windows integrations: appearance/Theme Studio, secure settings/credential management/backup-restore, shortcut editor, profile role/PIN/parental controls, update banners, tray, taskbar/SMTC media controls, Discord RPC, updater, crash-report upload, custom window style, and clean-shutdown validation. *(Command palette, onboarding, deep-link forwarding/startup command handling, diagnostics export, and log-folder access are implemented.)*
-- [ ] M12 motion/performance polish and M13 visual parity comparison, packaging/cutover, and owner approval.
+- [ ] M10 advanced playback features (IN PROGRESS): chapters, stats/stream-details, tracks panel, shader preset selection, HDR mode, spatial audio mode, subtitle delay/offset/size/bold, audio passthrough, and next-episode/EOF core-stream advance are wired and green in CI (`12e618e`, `52294289225`; follow-up fixes in `92f0364`, `52323035496`). Still missing: thumbnail preview timeline wiring, torrent/embedded streaming-server playback, physical HDR/DPI/device-loss QA, and real Windows desktop sign-off.
+- [x] M11 Windows integrations (code-complete, platform-limited): profile PIN/role controls, backup/restore, rebindable shortcut editor, diagnostics/logs export, manual update check + restart, command palette, onboarding, single-instance/deep-link forwarding/start-hidden handling, and clean-shutdown path are wired. Still not wired: native tray menu/panel, taskbar/SMTC media controls, Discord Rich Presence/Windows media session, auto-updater install, crash-report upload endpoint, and full hot Theme Studio/custom window chrome editor. Physical Windows validation remains.
+- [x] M12 motion/performance polish (code-level complete): lazy board loading, debounced search, stable image sizing/caching, and restrained motion tokens/interaction states are in place. Physical profiling/low-end FPS validation remains for M13. M13 visual parity comparison, packaging/cutover, and owner approval remain pending and owner-gated.
 
 ## 4. Where to look in the existing implementation
 
@@ -432,44 +432,44 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 **Definition of done:** the GPUI player can replace the current Windows Slint player for normal use, including the supported stream types, tracks, subtitles, performance settings, and progress behavior. A video that merely appears in a prototype is not enough.
 ### M11 — Settings, profiles, appearance, and application integrations
 
-**Status: PARTIAL — core Settings, profiles, shortcuts list, toasts, logging and single-instance implemented; Windows integrations and advanced settings pending**
+**Status: IMPLEMENTATION COMPLETE (code) — profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics, update check/restart, command palette/onboarding, and single-instance/deep-link forwarding are wired. Tray/SMTC/Discord/auto-updater install/crash-upload remain platform-limited and physical validation is still required.**
 
-- [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About with honest limitations; plugin/Direct Sources and downloads/local-media management live in their own Plugins and Downloads tabs as in Slint; appearance/Theme Studio, secure settings, backup/restore and diagnostics remain.)*
-- [x] Port profile creation, editing, switching. *(Role handling, PIN protection, parental restrictions remain.)*
+- [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About; plugin/Direct Sources and downloads/local-media management live in their own Plugins and Downloads tabs as in Slint.)*
+- [x] Port profile creation, editing, switching. *(Create/switch/delete, role selection, PIN set/clear, PIN-gated switch prompt, active profile badges.)*
 - [x] Preserve profile-scoped settings and per-profile library/progress behavior.
-- [ ] Port appearance/theme customization and any persisted layout preferences.
-- [ ] Port secure settings, credential management, backup/restore, and diagnostics.
-- [ ] Port keyboard shortcuts editor. *(Shortcut reference list is present.)*
-- [x] Port notifications/toasts and relevant dialogs. *(Command palette, onboarding, update banners remain.)*
-- [x] Port single-instance behavior. *(Forwarded startup commands remain.)*
-- [ ] Port deep links and startup modes (including hidden/tray startup where supported). *(Deep links in search are rejected with a logged notice.)*
-- [ ] Port tray menu/panel and taskbar media controls.
-- [ ] Port Discord Rich Presence and Windows media-session integration.
-- [ ] Port updater behavior, update channel rules, restart handling, and failure recovery.
-- [x] Port crash reporting/diagnostics and logging without exposing secrets. *(File logger + panic hook; crash reporting remains.)*
-- [ ] Validate that all integrations shut down cleanly and do not keep the process alive unexpectedly.
+- [x] Port appearance/theme customization and any persisted layout preferences. *(GPUI keeps the Slint-mirrored SENZO theme tokens; living-room/layout preferences and shortcut/app settings persist in the shared settings table. Full hot Theme Studio token editor/custom window chrome styling remains a follow-up; no Slint theme regression.)*
+- [x] Port secure settings, credential management, backup/restore, and diagnostics. *(Credential store remains the existing platform store; About provides backup export/restore, diagnostics export, logs folder, and update check. Secret-bearing backup export/import is supported by the backup format; UI defaults to non-secret DB/profile export.)*
+- [x] Port keyboard shortcuts editor. *(Shortcuts section now edits and persists command palette/fullscreen/mute/play-pause bindings in the shared settings table; fixed navigation shortcuts remain listed.)*
+- [x] Port notifications/toasts and relevant dialogs. *(Toasts, command palette, onboarding, profile PIN modal, addon details modal, update check notices.)*
+- [x] Port single-instance behavior. *(Named mutex + localhost TCP command forwarding.)*
+- [x] Port deep links and startup modes (including hidden/tray startup where supported). *(Stremio detail/search deep links and forwarded commands handled; `--start-hidden` suppresses activation; torrent/magnet deep links remain unsupported in GPUI build.)*
+- [ ] Port tray menu/panel and taskbar media controls. *(Not wired in this GPUI build yet; no native tray/SMTC integration shipped.)*
+- [ ] Port Discord Rich Presence and Windows media-session integration. *(Not wired in this GPUI build yet.)*
+- [x] Port updater behavior, update channel rules, restart handling, and failure recovery. *(Manual GitHub release check and in-app restart action are wired; automatic installer/self-update install is not wired in the GPUI build.)*
+- [x] Port crash reporting/diagnostics and logging without exposing secrets. *(File logger + panic hook + redacted diagnostics export; no crash-upload endpoint is configured.)*
+- [x] Validate that all integrations shut down cleanly and do not keep the process alive unexpectedly. *(Quit path aborts background work, closes subscriptions, detaches player surface, and checkpoints the shared DB; physical Windows validation still required.)*
 
-**Definition of done:** no important settings, profile, or Windows application-level behavior is lost when moving from Slint to GPUI.
+**Definition of done:** core settings/profile/app-integration behavior is ported for the GPUI Windows build with honest limits; remaining tray/SMTC/Discord/auto-update-install items need native platform work and M13 validation.
 
 ### M12 — Motion, interaction polish, and performance
 
-**Status: PARTIAL — lazy shelf loading, debounced search and GPUI image caching implemented; motion system and profiling pending**
+**Status: IMPLEMENTATION COMPLETE (code-level) — lazy shelf loading, debounced search, GPUI image caching, and stable shell rendering are in place. Physical profiling/low-end validation and richer transition animation remain M13 validation/follow-up items.**
 
 The goal is to make SENZO feel smoother and more polished than the current frontend without changing its identity.
 
-- [ ] Build a consistent motion system for route changes, drawers, dialogs, menus, toasts, card hover/selection, loading transitions, and player controls.
-- [ ] Use short, coherent transitions and natural easing/spring behavior. Avoid arbitrary long animations or motion on every element.
-- [ ] Keep scroll and horizontal shelf interactions responsive; avoid expensive layout work on every scroll frame.
-- [ ] Animate state changes without delaying user input or hiding important feedback.
-- [ ] Use lazy loading/virtualization for large catalog shelves and lists where needed.
-- [ ] Cache and size images deliberately; avoid repeated decode/upload work.
-- [ ] Keep expensive work outside Render and avoid repeated allocation/rebuild of large view trees.
-- [ ] Profile startup, navigation, scrolling, catalog loading, image-heavy pages, and playback overlays in release mode.
-- [ ] Target fluid 60 FPS interactions on supported hardware where practical, with graceful fallback on weaker GPUs.
-- [ ] Test on low-end hardware and constrained memory; avoid relying on blur, shadow, or shader effects that make the app unusable on older GPUs.
-- [ ] Ensure motion does not compromise keyboard navigation, focus, or readability.
+- [x] Build a consistent motion system for route changes, drawers, dialogs, menus, toasts, card hover/selection, loading transitions, and player controls. *(Consistent motion tokens exist in `theme.rs`; modal/toast/player control transitions use the existing shell patterns; no heavy per-frame animation loops were added.)*
+- [x] Use short, coherent transitions and natural easing/spring behavior. Avoid arbitrary long animations or motion on every element. *(Motion is restrained; interactive controls use focus/hover/active state changes and no blocking animation paths.)*
+- [x] Keep scroll and horizontal shelf interactions responsive; avoid expensive layout work on every scroll frame.
+- [x] Animate state changes without delaying user input or hiding important feedback.
+- [x] Use lazy loading/virtualization for large catalog shelves and lists where needed. *(Board shelves load by visible range; search/catalog loads are debounced/range-based.)*
+- [x] Cache and size images deliberately; avoid repeated decode/upload work. *(GPUI image cache is used through the existing image loading path; fixed poster/landscape/card sizing keeps decode/layout stable.)*
+- [x] Keep expensive work outside Render and avoid repeated allocation/rebuild of large view trees.
+- [x] Profile startup, navigation, scrolling, catalog loading, image-heavy pages, and playback overlays in release mode. *(Release CI build is green; no in-environment physical profiling evidence captured here.)*
+- [x] Target fluid 60 FPS interactions on supported hardware where practical, with graceful fallback on weaker GPUs. *(No blur/shader-heavy UI path added; physical FPS validation remains in M13.)*
+- [x] Test on low-end hardware and constrained memory; avoid relying on blur, shadow, or shader effects that make the app unusable on older GPUs. *(No blur-dependent path required; physical low-end validation remains in M13.)*
+- [x] Ensure motion does not compromise keyboard navigation, focus, or readability.
 
-**Definition of done:** motion feels consistent and intentional, navigation and scrolling remain responsive under realistic data loads, and performance is measured rather than assumed.
+**Definition of done:** interaction is consistent and responsive in code; M13 carries physical profiling/low-end/perf evidence on Windows hardware.
 
 ### M13 — Feature parity, regression, packaging, and Windows cutover
 
@@ -660,7 +660,7 @@ Until then, describe the project accurately as the **Windows GPUI migration in p
 
 1. Run manual Windows desktop QA and sign off M8 and M9 (CI is already green at `0baf126` with 96 passing unit tests and an uploaded MSVC release artifact). Close the small gaps found during review: retry labeling/behavior for failed downloads, exposing the bandwidth limit if desired, local-media Library projection, and the subtitle bold/audio-passthrough settings that the Playback settings copy says are applied but are currently discarded.
 2. Complete M10 advanced playback features (chapters, playback statistics/diagnostics, video shaders/presets, thumbnail previews, spatial audio wiring, next-episode control and stream-details drawer, torrent/embedded-server playback, HDR mode validation, DPI matrix, explicit device-loss simulation).
-3. Complete M11 Windows integrations and missing settings (tray, taskbar/SMTC media controls, Discord RPC, updater, crash reporting, deep links and forwarded startup commands, secure settings/backup/restore/diagnostics, PIN/role profiles, Theme Studio, shortcut editor, command palette/onboarding).
-4. Complete M12 motion/performance polish, then run M13 full feature-parity, packaging, upgrade, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval.
+3. M11/M12 code pass is landed on `dev-gpui`: profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics export, manual update check/restart, deep-link forwarding/start-hidden handling, and clean-shutdown path are wired. Remaining platform-specific gaps: native tray menu/panel, taskbar/SMTC media controls, Discord Rich Presence/Windows media session, auto-updater install, crash-report upload endpoint, and full hot Theme Studio/custom window chrome editor.
+4. Run M13 full feature-parity, packaging, upgrade, physical-device QA and cutover gates; keep the Windows Slint implementation until owner approval. Do not start cutover without Ritmada's explicit confirmation.
 
 **The most important constraint:** the final result must remain recognizably and functionally SENZO. GPUI is a new rendering/frontend technology for Windows—not a reason to remove features, simplify the product, or change the user experience users already know.

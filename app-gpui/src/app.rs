@@ -157,6 +157,14 @@ pub enum Modal {
     AddonDetails,
     CommandPalette,
     Onboarding,
+    ProfilePin,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfilePinAction {
+    Switch,
+    Set,
+    Clear,
 }
 
 #[derive(Clone, Debug)]
@@ -396,11 +404,21 @@ pub struct SenzoApp {
     pub(crate) profile_role: &'static str,
     pub(crate) profile_name_focused: bool,
     pub(crate) profile_name_focus: FocusHandle,
+    pub(crate) profile_pin_input: String,
+    pub(crate) profile_pin_focused: bool,
+    pub(crate) profile_pin_focus: FocusHandle,
+    pub(crate) profile_pin_target: Option<String>,
+    pub(crate) profile_pin_action: Option<ProfilePinAction>,
     // Command palette / onboarding
     pub(crate) palette_query: String,
     pub(crate) palette_focused: bool,
     pub(crate) palette_focus: FocusHandle,
     pub(crate) onboarding_seen: bool,
+    // Shortcut editor
+    pub(crate) shortcut_edit_action: Option<String>,
+    pub(crate) shortcut_input: String,
+    pub(crate) shortcut_input_focused: bool,
+    pub(crate) shortcut_input_focus: FocusHandle,
     // Board hero carousel and lazy shelf loading
     pub(crate) hero_index: usize,
     pub(crate) hero_hovered: bool,
@@ -490,10 +508,19 @@ impl SenzoApp {
             profile_role: "standard",
             profile_name_focused: false,
             profile_name_focus: cx.focus_handle(),
+            profile_pin_input: String::new(),
+            profile_pin_focused: false,
+            profile_pin_focus: cx.focus_handle(),
+            profile_pin_target: None,
+            profile_pin_action: None,
             palette_query: String::new(),
             palette_focused: false,
             palette_focus: cx.focus_handle(),
             onboarding_seen: false,
+            shortcut_edit_action: None,
+            shortcut_input: String::new(),
+            shortcut_input_focused: false,
+            shortcut_input_focus: cx.focus_handle(),
             hero_index: 0,
             hero_hovered: false,
             board_range_inflight: None,
@@ -763,6 +790,64 @@ impl SenzoApp {
         });
     }
 
+    pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        let current = env!("CARGO_PKG_VERSION").to_owned();
+        self.push_notice("Checking for updates...".to_owned());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = std::thread::spawn(move || {
+                let agent = reqwest::blocking::Client::builder()
+                    .user_agent(format!("senzo-gpui/{current}"))
+                    .timeout(std::time::Duration::from_secs(10))
+                    .build()
+                    .map_err(|error| error.to_string())?;
+                let response = agent
+                    .get("https://api.github.com/repos/Sensei002/senzo/releases/latest")
+                    .send()
+                    .map_err(|error| error.to_string())?;
+                let value: serde_json::Value =
+                    response.json().map_err(|error| error.to_string())?;
+                let tag = value
+                    .get("tag_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .trim_start_matches('v')
+                    .to_owned();
+                let url = value
+                    .get("html_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("https://github.com/Sensei002/senzo/releases")
+                    .to_owned();
+                Ok::<(String, String), String>((tag, url))
+            })
+            .join()
+            .unwrap_or_else(|_| Err("update check thread panicked".to_owned()));
+
+            let _ = this.update(cx, |app, cx| {
+                match result {
+                    Ok((latest, _url)) if latest.is_empty() => {
+                        app.push_notice("Could not determine latest release version.".to_owned());
+                    }
+                    Ok((latest, url)) => {
+                        let current = env!("CARGO_PKG_VERSION");
+                        if latest != current {
+                            app.push_notice(format!(
+                                "Update available: v{latest} (current v{current}). Download: {url}"
+                            ));
+                        } else {
+                            app.push_notice(format!("SENZO is up to date (v{current})."));
+                        }
+                    }
+                    Err(error) => {
+                        app.push_notice(format!("Update check failed: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn send(&self, command: ServiceCommand) {
         if let Some(backend) = &self.backend {
             backend.send(command);
@@ -991,6 +1076,34 @@ impl SenzoApp {
         }
     }
 
+    fn shortcut_matches(event: &KeyDownEvent, binding: &str) -> bool {
+        let binding = binding.trim().to_ascii_lowercase();
+        if binding.is_empty() {
+            return false;
+        }
+        let mut want_ctrl = false;
+        let mut want_alt = false;
+        let mut want_shift = false;
+        let mut key = String::new();
+        for part in binding.split('+') {
+            match part.trim() {
+                "ctrl" | "control" | "cmd" | "command" => want_ctrl = true,
+                "alt" | "option" => want_alt = true,
+                "shift" => want_shift = true,
+                other => key = other.to_owned(),
+            }
+        }
+        if key.is_empty() {
+            return false;
+        }
+        let mods = &event.keystroke.modifiers;
+        let has_ctrl = mods.control || mods.platform;
+        has_ctrl == want_ctrl
+            && mods.alt == want_alt
+            && mods.shift == want_shift
+            && event.keystroke.key.to_ascii_lowercase() == key
+    }
+
     fn handle_root_key(
         &mut self,
         event: &KeyDownEvent,
@@ -1031,7 +1144,10 @@ impl SenzoApp {
                 self.forward(cx);
                 return;
             }
-            if key == "k" || key == "p" {
+            let palette_binding = self.snapshot.settings.app.shortcut_palette.clone();
+            let is_palette =
+                key == "k" || key == "p" || Self::shortcut_matches(event, &palette_binding);
+            if is_palette {
                 if self.modal == Some(Modal::CommandPalette) {
                     self.close_modal(cx);
                 } else {
@@ -1040,6 +1156,16 @@ impl SenzoApp {
                     self.open_modal(Modal::CommandPalette, cx);
                 }
                 return;
+            }
+            return;
+        }
+        if Self::shortcut_matches(event, &self.snapshot.settings.app.shortcut_palette.clone()) {
+            if self.modal == Some(Modal::CommandPalette) {
+                self.close_modal(cx);
+            } else {
+                self.palette_query.clear();
+                self.palette_focused = true;
+                self.open_modal(Modal::CommandPalette, cx);
             }
             return;
         }
@@ -1624,6 +1750,175 @@ impl SenzoApp {
         }
     }
 
+    pub(crate) fn begin_profile_pin_prompt(
+        &mut self,
+        profile_id: String,
+        action: ProfilePinAction,
+    ) {
+        self.profile_pin_target = Some(profile_id);
+        self.profile_pin_action = Some(action);
+        self.profile_pin_input.clear();
+        self.profile_pin_focused = true;
+        self.modal = Some(Modal::ProfilePin);
+    }
+
+    pub(crate) fn submit_profile_pin_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some(profile_id) = self.profile_pin_target.clone() else {
+            return;
+        };
+        let Some(action) = self.profile_pin_action else {
+            return;
+        };
+        let pin = self.profile_pin_input.trim().to_owned();
+        if pin.is_empty() {
+            self.push_notice("Enter a profile PIN.".to_owned());
+            cx.notify();
+            return;
+        }
+        match action {
+            ProfilePinAction::Switch => {
+                self.send(ServiceCommand::SwitchProfile {
+                    profile_id,
+                    pin: Some(pin),
+                });
+            }
+            ProfilePinAction::Set => {
+                self.send(ServiceCommand::SetProfilePin { profile_id, pin });
+            }
+            ProfilePinAction::Clear => {
+                self.send(ServiceCommand::ClearProfilePin { profile_id, pin });
+            }
+        }
+        self.profile_pin_input.clear();
+        self.profile_pin_target = None;
+        self.profile_pin_action = None;
+        self.profile_pin_focused = false;
+        self.close_modal(cx);
+    }
+
+    fn render_profile_pin_modal(&self, cx: &mut Context<Self>) -> Div {
+        let action = self.profile_pin_action.unwrap_or(ProfilePinAction::Switch);
+        let (title, description, submit_label) = match action {
+            ProfilePinAction::Switch => (
+                "Enter profile PIN",
+                "This profile is protected. Enter its PIN to switch.",
+                "Unlock and switch",
+            ),
+            ProfilePinAction::Set => (
+                "Set profile PIN",
+                "Choose a 4-12 digit PIN for this profile.",
+                "Save PIN",
+            ),
+            ProfilePinAction::Clear => (
+                "Remove profile PIN",
+                "Enter the current PIN to remove protection from this profile.",
+                "Remove PIN",
+            ),
+        };
+        let target_name = self
+            .profile_pin_target
+            .as_ref()
+            .and_then(|id| {
+                self.snapshot
+                    .settings
+                    .profiles
+                    .iter()
+                    .find(|profile| &profile.id == id)
+                    .map(|profile| profile.name.clone())
+            })
+            .unwrap_or_else(|| "Profile".to_owned());
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(20.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .child(title),
+                    )
+                    .child(
+                        components::ghost_button("profile-pin-close", "Close")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .child(format!("{description} ({target_name})")),
+            )
+            .child(
+                components::text_input_shell(
+                    "profile-pin-input",
+                    &self.profile_pin_input,
+                    "PIN (4-12 digits)",
+                    self.profile_pin_focused,
+                    &self.profile_pin_focus,
+                )
+                .w_full()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.profile_pin_focused = true;
+                    window.focus(&this.profile_pin_focus, cx);
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    let key = event.keystroke.key.as_str();
+                    match key {
+                        "enter" => {
+                            cx.stop_propagation();
+                            this.submit_profile_pin_prompt(cx);
+                        }
+                        "backspace" => {
+                            cx.stop_propagation();
+                            this.profile_pin_input.pop();
+                            cx.notify();
+                        }
+                        "escape" => {
+                            cx.stop_propagation();
+                            this.close_modal(cx);
+                        }
+                        _ => {
+                            if let Some(ch) = event.keystroke.key_char.as_deref()
+                                && ch.len() == 1
+                                && ch.chars().all(|c| c.is_ascii_digit())
+                                && !event.keystroke.modifiers.control
+                                && !event.keystroke.modifiers.platform
+                                && !event.keystroke.modifiers.alt
+                                && this.profile_pin_input.chars().count() < 12
+                            {
+                                cx.stop_propagation();
+                                this.profile_pin_input.push_str(ch);
+                                cx.notify();
+                            }
+                        }
+                    }
+                })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        components::primary_button("profile-pin-submit", submit_label).on_click(
+                            cx.listener(|this, _, _, cx| this.submit_profile_pin_prompt(cx)),
+                        ),
+                    )
+                    .child(
+                        components::ghost_button("profile-pin-cancel", "Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
+                    ),
+            )
+    }
+
     fn render_command_palette_modal(&self, cx: &mut Context<Self>) -> Div {
         let actions = self.palette_actions();
         let mut list = div().flex().flex_col().gap(px(4.0));
@@ -1785,6 +2080,7 @@ impl SenzoApp {
             Modal::AddonDetails => self.render_addon_details_modal(cx),
             Modal::CommandPalette => self.render_command_palette_modal(cx),
             Modal::Onboarding => self.render_onboarding_modal(cx),
+            Modal::ProfilePin => self.render_profile_pin_modal(cx),
         };
         Some(
             div()

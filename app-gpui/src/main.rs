@@ -8,6 +8,7 @@ use gpui_platform::application;
 
 mod app;
 mod backend;
+mod backup;
 mod components;
 mod direct_sources;
 mod downloads;

@@ -278,8 +278,13 @@ pub enum ServiceCommand {
     ApplyCoreSettings(ProfileSettings),
     ClearSearchHistory,
     SetLivingRoomMode(bool),
+    SetShortcut {
+        action: String,
+        value: String,
+    },
     SwitchProfile {
         profile_id: String,
+        pin: Option<String>,
     },
     CreateProfile {
         name: String,
@@ -288,7 +293,24 @@ pub enum ServiceCommand {
     DeleteProfile {
         profile_id: String,
     },
+    SetProfilePin {
+        profile_id: String,
+        pin: String,
+    },
+    ClearProfilePin {
+        profile_id: String,
+        pin: String,
+    },
     LoadProfiles,
+    ExportBackup {
+        path: String,
+        include_secrets: bool,
+        passphrase: Option<String>,
+    },
+    RestoreBackup {
+        path: String,
+        passphrase: Option<String>,
+    },
 
     // Playback
     PlayStream {
@@ -367,6 +389,10 @@ pub enum ServiceCommand {
 /// GPUI-owned preference keys stored in the shared `settings` table.
 pub const SETTING_LIVING_ROOM: &str = "gpui.living_room_mode";
 pub const SETTING_DOWNLOAD_BANDWIDTH: &str = "gpui.download_bandwidth_limit_bps";
+pub const SETTING_SHORTCUT_PALETTE: &str = "gpui.shortcut.palette";
+pub const SETTING_SHORTCUT_FULLSCREEN: &str = "gpui.shortcut.fullscreen";
+pub const SETTING_SHORTCUT_MUTE: &str = "gpui.shortcut.mute";
+pub const SETTING_SHORTCUT_PLAY_PAUSE: &str = "gpui.shortcut.play_pause";
 
 /// Parses a stored download bandwidth limit (`0` means unlimited).
 pub fn parse_download_bandwidth_limit(raw: Option<&str>) -> u64 {
@@ -2272,13 +2298,53 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             host.update_extras(|extras| extras.app_settings.living_room_mode = enabled);
             host.refresh();
         }
-        ServiceCommand::SwitchProfile { profile_id } => {
-            if let Err(error) = switch_profile(host, &profile_id).await {
-                logging::warn(&format!("profile switch failed: {error:#}"));
+        ServiceCommand::SetShortcut { action, value } => {
+            let key = match action.as_str() {
+                "palette" => SETTING_SHORTCUT_PALETTE,
+                "fullscreen" => SETTING_SHORTCUT_FULLSCREEN,
+                "mute" => SETTING_SHORTCUT_MUTE,
+                "play_pause" => SETTING_SHORTCUT_PLAY_PAUSE,
+                _ => {
+                    host.notice(
+                        SnapshotTopic::Settings,
+                        "Unknown shortcut action.".to_owned(),
+                    );
+                    return;
+                }
+            };
+            let normalized = value.trim().to_ascii_lowercase();
+            if normalized.is_empty() || normalized.len() > 40 {
                 host.notice(
                     SnapshotTopic::Settings,
-                    format!("Could not switch profile: {error:#}"),
+                    "Shortcut cannot be empty.".to_owned(),
                 );
+                return;
+            }
+            if let Err(error) = senzo_storage::db::set_setting(key, &normalized).await {
+                host.notice(
+                    SnapshotTopic::Settings,
+                    format!("Could not save shortcut: {error}"),
+                );
+                return;
+            }
+            host.update_extras(|extras| match action.as_str() {
+                "palette" => extras.app_settings.shortcut_palette = normalized.clone(),
+                "fullscreen" => extras.app_settings.shortcut_fullscreen = normalized.clone(),
+                "mute" => extras.app_settings.shortcut_mute = normalized.clone(),
+                "play_pause" => extras.app_settings.shortcut_play_pause = normalized.clone(),
+                _ => {}
+            });
+            host.refresh();
+        }
+        ServiceCommand::SwitchProfile { profile_id, pin } => {
+            if let Err(error) = switch_profile(host, &profile_id, pin.as_deref()).await {
+                logging::warn(&format!("profile switch failed: {error:#}"));
+                let message = if error.to_string().contains("PIN_REQUIRED") {
+                    "This profile is PIN-protected. Enter the PIN to switch.".to_owned()
+                } else {
+                    format!("Could not switch profile: {error:#}")
+                };
+                host.notice(SnapshotTopic::Settings, message);
             }
         }
         ServiceCommand::CreateProfile { name, role } => match create_profile(&name, &role).await {
@@ -2905,6 +2971,151 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     SnapshotTopic::Settings,
                     format!("Could not delete profile: {error:#}"),
                 ),
+            }
+        }
+        ServiceCommand::SetProfilePin { profile_id, pin } => {
+            match set_profile_pin(&profile_id, &pin).await {
+                Ok(()) => {
+                    refresh_profiles(host).await;
+                    host.notice(SnapshotTopic::Settings, "Profile PIN updated.".to_owned());
+                }
+                Err(error) => host.notice(
+                    SnapshotTopic::Settings,
+                    format!("Could not set profile PIN: {error:#}"),
+                ),
+            }
+        }
+        ServiceCommand::ClearProfilePin { profile_id, pin } => {
+            match clear_profile_pin(&profile_id, &pin).await {
+                Ok(()) => {
+                    refresh_profiles(host).await;
+                    host.notice(SnapshotTopic::Settings, "Profile PIN removed.".to_owned());
+                }
+                Err(error) => host.notice(
+                    SnapshotTopic::Settings,
+                    format!("Could not remove profile PIN: {error:#}"),
+                ),
+            }
+        }
+        ServiceCommand::ExportBackup {
+            path,
+            include_secrets,
+            passphrase,
+        } => {
+            if let Err(error) = ensure_not_kids(host, "export backups").await {
+                host.notice(SnapshotTopic::Settings, format!("{error:#}"));
+            } else {
+                let destination = std::path::PathBuf::from(path);
+                let secrets = if include_secrets {
+                    match passphrase {
+                        Some(passphrase) if passphrase.trim().len() >= 8 => {
+                            match export_secret_entries(host).await {
+                                Ok(entries) => Some(crate::backup::SecretExport {
+                                    passphrase,
+                                    entries,
+                                }),
+                                Err(error) => {
+                                    host.notice(
+                                        SnapshotTopic::Settings,
+                                        format!("Could not read secrets for backup: {error:#}"),
+                                    );
+                                    None
+                                }
+                            }
+                        }
+                        _ => {
+                            host.notice(
+                                SnapshotTopic::Settings,
+                                "Secret export requires a passphrase of at least 8 characters."
+                                    .to_owned(),
+                            );
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                match crate::backup::create_backup(&destination, secrets).await {
+                    Ok(manifest) => host.notice(
+                        SnapshotTopic::Settings,
+                        format!(
+                            "Backup exported ({} profiles, {} tables).",
+                            manifest
+                                .table_rows
+                                .get("local_profiles")
+                                .copied()
+                                .unwrap_or_default(),
+                            manifest.table_rows.len()
+                        ),
+                    ),
+                    Err(error) => host.notice(
+                        SnapshotTopic::Settings,
+                        format!("Could not export backup: {error}"),
+                    ),
+                }
+            }
+        }
+        ServiceCommand::RestoreBackup { path, passphrase } => {
+            if let Err(error) = ensure_not_kids(host, "restore backups").await {
+                host.notice(SnapshotTopic::Settings, format!("{error:#}"));
+            } else {
+                let source = std::path::PathBuf::from(path);
+                match crate::backup::preview_restore(&source).await {
+                    Ok(preview) => {
+                        let expected = preview.manifest.payload_checksum.clone();
+                        match crate::backup::restore(&source, &expected).await {
+                            Ok(result) => {
+                                if preview.manifest.includes_secrets {
+                                    if let Some(passphrase) =
+                                        passphrase.filter(|p| !p.trim().is_empty())
+                                    {
+                                        match crate::backup::read_secret_export(
+                                            &source,
+                                            &passphrase,
+                                        )
+                                        .await
+                                        {
+                                            Ok(entries) => {
+                                                if let Err(error) =
+                                                    import_secret_entries(host, entries).await
+                                                {
+                                                    logging::warn(&format!(
+                                                        "backup restore: secrets import failed: {error:#}"
+                                                    ));
+                                                    host.notice(SnapshotTopic::Settings, format!("Backup restored, but secrets import failed: {error:#}"));
+                                                }
+                                            }
+                                            Err(error) => {
+                                                logging::warn(&format!(
+                                                    "backup restore: could not decrypt secrets: {error}"
+                                                ));
+                                                host.notice(SnapshotTopic::Settings, format!("Backup restored, but encrypted secrets could not be imported: {error}"));
+                                            }
+                                        }
+                                    } else {
+                                        host.notice(SnapshotTopic::Settings, "Backup restored. Encrypted secrets were not imported because no passphrase was provided.".to_owned());
+                                    }
+                                }
+                                refresh_profiles(host).await;
+                                host.notice(
+                                    SnapshotTopic::Settings,
+                                    format!(
+                                        "Backup restored ({} profiles, {} downloads, {} local media items). Restart SENZO if any integration behaves stale.",
+                                        result.profile_count, result.download_count, result.local_media_count
+                                    ),
+                                );
+                            }
+                            Err(error) => host.notice(
+                                SnapshotTopic::Settings,
+                                format!("Could not restore backup: {error}"),
+                            ),
+                        }
+                    }
+                    Err(error) => host.notice(
+                        SnapshotTopic::Settings,
+                        format!("Could not read backup: {error}"),
+                    ),
+                }
             }
         }
     }
@@ -5165,13 +5376,26 @@ async fn build_runtime_for_profile() -> anyhow::Result<(
     ))
 }
 
-async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Result<()> {
+async fn switch_profile(
+    host: &Arc<ServiceHost>,
+    profile_id: &str,
+    pin: Option<&str>,
+) -> anyhow::Result<()> {
     let rows = load_profile_rows().await?;
     let Some(profile) = rows.iter().find(|row| row.id == profile_id).cloned() else {
         anyhow::bail!("profile no longer exists");
     };
     if host.profile_name() == profile.name && host.extras().active_profile_id == profile_id {
         return Ok(());
+    }
+    let pin_hash = load_profile_pin_hash(profile_id).await?;
+    if let Some(hash) = pin_hash {
+        let Some(pin) = pin.filter(|value| !value.is_empty()) else {
+            anyhow::bail!("PIN_REQUIRED");
+        };
+        if !verify_profile_pin(pin, &hash) {
+            anyhow::bail!("Incorrect profile PIN.");
+        }
     }
 
     {
@@ -5354,6 +5578,72 @@ fn profile_views(rows: &[ProfileRow], active_id: &str) -> Vec<ProfileView> {
         .collect()
 }
 
+async fn export_secret_entries(
+    host: &ServiceHost,
+) -> anyhow::Result<Vec<crate::backup::SecretExportEntry>> {
+    let mut entries = Vec::new();
+    let rows = load_profile_rows().await.unwrap_or_default();
+    for profile in rows {
+        let reference = match credential_store::CredentialRef::stremio_auth(&profile.id) {
+            Ok(reference) => reference,
+            Err(_) => continue,
+        };
+        match host.credentials.get(&reference).await {
+            Ok(value) => entries.push(crate::backup::SecretExportEntry {
+                credential_ref: reference.expose_id().to_owned(),
+                kind: credential_store::SecretKind::StremioAuth,
+                value: value.into_bytes(),
+            }),
+            Err(credential_store::CredentialError::Missing) => {}
+            Err(error) => {
+                logging::warn(&format!(
+                    "backup: could not export credential {}: {error}",
+                    reference.expose_id()
+                ));
+            }
+        }
+    }
+    Ok(entries)
+}
+
+async fn import_secret_entries(
+    host: &ServiceHost,
+    entries: Vec<crate::backup::SecretExportEntry>,
+) -> anyhow::Result<()> {
+    for entry in entries {
+        let reference = credential_store::CredentialRef::new(entry.credential_ref)
+            .map_err(|error| anyhow::anyhow!("invalid credential reference in backup: {error}"))?;
+        host.credentials
+            .put(
+                &reference,
+                entry.kind,
+                credential_store::SecretValue::new(entry.value),
+            )
+            .await
+            .map_err(|error| anyhow::anyhow!("could not restore credential: {error}"))?;
+    }
+    Ok(())
+}
+
+async fn active_profile_role(host: &ServiceHost) -> String {
+    let active = host.extras().active_profile_id.clone();
+    match load_profile_rows().await {
+        Ok(rows) => rows
+            .into_iter()
+            .find(|row| row.id == active)
+            .map(|row| row.role)
+            .unwrap_or_else(|| "standard".to_owned()),
+        Err(_) => "standard".to_owned(),
+    }
+}
+
+async fn ensure_not_kids(host: &ServiceHost, action: &str) -> anyhow::Result<()> {
+    if active_profile_role(host).await == "kids" {
+        anyhow::bail!("Kids profiles cannot {action}.");
+    }
+    Ok(())
+}
+
 async fn load_profile_rows() -> anyhow::Result<Vec<ProfileRow>> {
     let connection = senzo_storage::db::get_conn()
         .await
@@ -5455,6 +5745,96 @@ async fn delete_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     Ok(row.name.clone())
 }
 
+async fn load_profile_pin_hash(profile_id: &str) -> anyhow::Result<Option<String>> {
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    let mut rows = connection
+        .query(
+            "SELECT pin_hash FROM local_profiles WHERE id = ?1 LIMIT 1",
+            (profile_id.to_owned(),),
+        )
+        .await
+        .context("could not read profile PIN state")?;
+    let Some(row) = rows
+        .next()
+        .await
+        .context("could not read profile PIN row")?
+    else {
+        return Ok(None);
+    };
+    let hash = row
+        .get::<String>(0)
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    Ok(hash)
+}
+
+fn hash_profile_pin(pin: &str) -> anyhow::Result<String> {
+    use argon2::PasswordHasher as _;
+    let trimmed = pin.trim();
+    if trimmed.len() < 4 || trimmed.len() > 12 || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        anyhow::bail!("PIN must be 4-12 digits.");
+    }
+    let salt =
+        argon2::password_hash::SaltString::generate(&mut argon2::password_hash::rand_core::OsRng);
+    let hash = argon2::Argon2::default()
+        .hash_password(trimmed.as_bytes(), &salt)
+        .map_err(|error| anyhow::anyhow!("could not hash profile PIN: {error}"))?
+        .to_string();
+    Ok(hash)
+}
+
+fn verify_profile_pin(pin: &str, stored: &str) -> bool {
+    use argon2::PasswordVerifier as _;
+    let Ok(parsed) = argon2::PasswordHash::new(stored) else {
+        return false;
+    };
+    argon2::PasswordVerifier::verify_password(
+        &argon2::Argon2::default(),
+        pin.trim().as_bytes(),
+        &parsed,
+    )
+    .is_ok()
+}
+
+async fn set_profile_pin(profile_id: &str, pin: &str) -> anyhow::Result<()> {
+    let hash = hash_profile_pin(pin)?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    connection
+        .execute(
+            "UPDATE local_profiles SET pin_hash = ?1, updated_at = ?2 WHERE id = ?3",
+            (hash, now, profile_id.to_owned()),
+        )
+        .await
+        .context("could not store profile PIN")?;
+    Ok(())
+}
+
+async fn clear_profile_pin(profile_id: &str, pin: &str) -> anyhow::Result<()> {
+    let Some(existing) = load_profile_pin_hash(profile_id).await? else {
+        return Ok(());
+    };
+    if !verify_profile_pin(pin, &existing) {
+        anyhow::bail!("Incorrect profile PIN.");
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    connection
+        .execute(
+            "UPDATE local_profiles SET pin_hash = NULL, updated_at = ?1 WHERE id = ?2",
+            (now, profile_id.to_owned()),
+        )
+        .await
+        .context("could not clear profile PIN")?;
+    Ok(())
+}
+
 async fn load_app_settings() -> AppSettingsView {
     let living_room_mode = senzo_storage::db::get_setting(SETTING_LIVING_ROOM)
         .await
@@ -5480,11 +5860,35 @@ async fn load_app_settings() -> AppSettingsView {
             .as_deref()
             .and_then(player_features::parse_spatial_audio_mode)
             .unwrap_or_default();
+    let shortcut_palette = senzo_storage::db::get_setting(SETTING_SHORTCUT_PALETTE)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "ctrl+k".to_owned());
+    let shortcut_fullscreen = senzo_storage::db::get_setting(SETTING_SHORTCUT_FULLSCREEN)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "f".to_owned());
+    let shortcut_mute = senzo_storage::db::get_setting(SETTING_SHORTCUT_MUTE)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "m".to_owned());
+    let shortcut_play_pause = senzo_storage::db::get_setting(SETTING_SHORTCUT_PLAY_PAUSE)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "space".to_owned());
     AppSettingsView {
         living_room_mode,
         download_bandwidth_limit_bps: parse_download_bandwidth_limit(stored_bandwidth.as_deref()),
         shader_preset,
         spatial_audio_mode,
+        shortcut_palette,
+        shortcut_fullscreen,
+        shortcut_mute,
+        shortcut_play_pause,
     }
 }
 

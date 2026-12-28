@@ -553,12 +553,31 @@ pub struct ProfileView {
 }
 
 /// GPUI-owned preferences stored in the shared SENZO settings table.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AppSettingsView {
     pub living_room_mode: bool,
     pub download_bandwidth_limit_bps: u64,
     pub shader_preset: crate::player_features::ShaderPreset,
     pub spatial_audio_mode: playback_mpv::SpatialAudioMode,
+    pub shortcut_palette: String,
+    pub shortcut_fullscreen: String,
+    pub shortcut_mute: String,
+    pub shortcut_play_pause: String,
+}
+
+impl Default for AppSettingsView {
+    fn default() -> Self {
+        Self {
+            living_room_mode: false,
+            download_bandwidth_limit_bps: 0,
+            shader_preset: crate::player_features::ShaderPreset::default(),
+            spatial_audio_mode: playback_mpv::SpatialAudioMode::default(),
+            shortcut_palette: "ctrl+k".to_owned(),
+            shortcut_fullscreen: "f".to_owned(),
+            shortcut_mute: "m".to_owned(),
+            shortcut_play_pause: "space".to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
