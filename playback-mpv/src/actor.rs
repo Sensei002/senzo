@@ -468,22 +468,32 @@ fn load_media_file(
     headers: &[(String, String)],
 ) -> Result<(), MpvError> {
     let fields = headers.iter().filter_map(|(name, value)| {
-        let valid_name = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+        let valid_name = !name.is_empty()
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
         let valid_value = !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','));
         (valid_name && valid_value).then(|| format!("{name}: {value}"))
     }).collect::<Vec<_>>().join(",");
+
+    // Per-file load options prevent clearing a global MPV property while
+    // asynchronous demuxer requests may still be starting.
+    let mut options = load_file_options(url, start_at).unwrap_or_default();
     if !fields.is_empty() {
-        client.set_string("http-header-fields", &fields)?;
+        if !options.is_empty() {
+            options.push(',');
+        }
+        options.push_str("http-header-fields=");
+        options.push_str(&fields);
     }
-    let file_options = load_file_options(url, start_at);
-    let loaded = set_optional_double(client, "ab-loop-a", None)
+
+    set_optional_double(client, "ab-loop-a", None)
         .and_then(|()| set_optional_double(client, "ab-loop-b", None))
-        .and_then(|()| match file_options {
-            Some(options) => client.command(&["loadfile", url, "replace", "-1", &options]),
-            None => client.command(&["loadfile", url, "replace"]),
-        });
-    let reset = client.set_string("http-header-fields", "");
-    loaded.and(reset)
+        .and_then(|()| {
+            if options.is_empty() {
+                client.command(&["loadfile", url, "replace"])
+            } else {
+                client.command(&["loadfile", url, "replace", "-1", &options])
+            }
+        })
 }
 
 /// Formats an explicit extractor path as an MPV `script-opts` entry.
