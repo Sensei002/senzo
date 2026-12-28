@@ -469,7 +469,7 @@ fn load_media_file(
 ) -> Result<(), MpvError> {
     let fields = headers.iter().filter_map(|(name, value)| {
         let valid_name = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-        let valid_value = !value.contains(['\\r', '\\n']) && !value.contains(',');
+        let valid_value = !value.contains(['\r', '\n']) && !value.contains(',');
         (valid_name && valid_value).then(|| format!("{name}: {value}"))
     }).collect::<Vec<_>>().join(",");
     if !fields.is_empty() {
