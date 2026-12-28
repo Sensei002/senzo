@@ -873,6 +873,9 @@ impl SenzoApp {
                 panel = panel.child(
                     div()
                         .id(SharedString::from(format!("header-suggestion-{index}")))
+                        .tab_index(0)
+                        .aria_label(format!("Search suggestion: {title}"))
+                        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
                         .px(px(10.0))
                         .py(px(7.0))
                         .rounded(px(6.0))
