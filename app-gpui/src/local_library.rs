@@ -135,18 +135,19 @@ impl LocalLibraryManager {
     pub async fn scan(&self, root: LocalRoot) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
         let progress = self.progress.clone();
         let root_for_scan = root.clone();
-        let scanned = match tokio::task::spawn_blocking(move || scan_root(&root_for_scan, &progress)).await {
-            Ok(result) => result,
-            Err(_) => {
-                let _ = self.progress.send(ScanProgress {
-                    root_id: root.id.clone(),
-                    complete: true,
-                    error: Some(LocalLibraryError::Scan.to_string()),
-                    ..Default::default()
-                });
-                return Err(LocalLibraryError::Scan);
-            }
-        };
+        let scanned =
+            match tokio::task::spawn_blocking(move || scan_root(&root_for_scan, &progress)).await {
+                Ok(result) => result,
+                Err(_) => {
+                    let _ = self.progress.send(ScanProgress {
+                        root_id: root.id.clone(),
+                        complete: true,
+                        error: Some(LocalLibraryError::Scan.to_string()),
+                        ..Default::default()
+                    });
+                    return Err(LocalLibraryError::Scan);
+                }
+            };
         let (items, visited) = match scanned {
             Ok(result) => result,
             Err(error) => {
@@ -202,7 +203,6 @@ impl LocalLibraryManager {
         let task_cancellation = cancellation.clone();
         let manager = self.clone();
         let root_id = root.id.clone();
-        let root_id = root.id.clone();
         let task = tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -227,28 +227,50 @@ impl LocalLibraryManager {
     }
 
     pub async fn watch_enabled_roots(&self) -> Result<(), LocalLibraryError> {
-        self.watchers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        self.watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
         for root in list_roots().await?.into_iter().filter(|root| root.enabled) {
             self.retain_watcher(self.watch_root(root)?);
         }
         Ok(())
     }
-    pub async fn scan_by_id(&self, root_id: &str) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
-        let root = list_roots().await?.into_iter()
+    pub async fn scan_by_id(
+        &self,
+        root_id: &str,
+    ) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
+        let root = list_roots()
+            .await?
+            .into_iter()
             .find(|root| root.id == root_id)
             .ok_or(LocalLibraryError::InvalidRoot)?;
         self.scan(root).await
     }
 
-    pub async fn set_root_enabled(&self, root_id: &str, enabled: bool) -> Result<(), LocalLibraryError> {
-        let conn = senzo_storage::db::get_conn().await.map_err(|_| LocalLibraryError::Database)?;
-        let changed = conn.execute(
-            "UPDATE local_roots SET enabled = ? WHERE id = ?",
-            (if enabled { 1_i64 } else { 0_i64 }, root_id),
-        ).await.map_err(|_| LocalLibraryError::Database)?;
-        if changed == 0 { return Err(LocalLibraryError::InvalidRoot); }
+    pub async fn set_root_enabled(
+        &self,
+        root_id: &str,
+        enabled: bool,
+    ) -> Result<(), LocalLibraryError> {
+        let conn = senzo_storage::db::get_conn()
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        let changed = conn
+            .execute(
+                "UPDATE local_roots SET enabled = ? WHERE id = ?",
+                (if enabled { 1_i64 } else { 0_i64 }, root_id),
+            )
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        if changed == 0 {
+            return Err(LocalLibraryError::InvalidRoot);
+        }
         if enabled {
-            let root = list_roots().await?.into_iter().find(|root| root.id == root_id)
+            let root = list_roots()
+                .await?
+                .into_iter()
+                .find(|root| root.id == root_id)
                 .ok_or(LocalLibraryError::InvalidRoot)?;
             self.stop_root_watcher(root_id);
             self.retain_watcher(self.watch_root(root)?);
@@ -260,22 +282,37 @@ impl LocalLibraryManager {
 
     pub async fn remove_root(&self, root_id: &str) -> Result<(), LocalLibraryError> {
         self.stop_root_watcher(root_id);
-        let mut conn = senzo_storage::db::get_conn().await.map_err(|_| LocalLibraryError::Database)?;
-        let transaction = conn.transaction().await.map_err(|_| LocalLibraryError::Database)?;
-        transaction.execute("DELETE FROM local_media_items WHERE root_id = ?", [root_id])
-            .await.map_err(|_| LocalLibraryError::Database)?;
-        let changed = transaction.execute("DELETE FROM local_roots WHERE id = ?", [root_id])
-            .await.map_err(|_| LocalLibraryError::Database)?;
-        if changed == 0 { return Err(LocalLibraryError::InvalidRoot); }
-        transaction.commit().await.map_err(|_| LocalLibraryError::Database)?;
+        let mut conn = senzo_storage::db::get_conn()
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        let transaction = conn
+            .transaction()
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        transaction
+            .execute("DELETE FROM local_media_items WHERE root_id = ?", [root_id])
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        let changed = transaction
+            .execute("DELETE FROM local_roots WHERE id = ?", [root_id])
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        if changed == 0 {
+            return Err(LocalLibraryError::InvalidRoot);
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
         Ok(())
     }
 
     fn stop_root_watcher(&self, root_id: &str) {
-        self.watchers.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|watcher| watcher.root_id != root_id);
     }
-
 
     fn retain_watcher(&self, watcher: LocalWatcher) {
         self.watchers
@@ -491,10 +528,13 @@ async fn persist_scan(root: &LocalRoot, items: &[LocalMediaItem]) -> Result<(), 
     // rows inside the same transaction so files deleted since the previous
     // scan cannot remain as stale playable entries. A failed scan never calls
     // this function and therefore never erases a valid index.
-    transaction.execute(
-        "DELETE FROM local_media_items WHERE root_id = ?",
-        [root.id.as_str()],
-    ).await.map_err(|_| LocalLibraryError::Database)?;
+    transaction
+        .execute(
+            "DELETE FROM local_media_items WHERE root_id = ?",
+            [root.id.as_str()],
+        )
+        .await
+        .map_err(|_| LocalLibraryError::Database)?;
     for item in items {
         let moved = transaction
             .execute(

@@ -78,21 +78,25 @@ use tokio::{
 };
 
 use crate::{
+    direct_sources::{
+        DirectSourcesService,
+        net::SafeHttp,
+        types::{CustomSourceKind, DirectRequest, DirectStream},
+    },
     downloads::{self, DownloadManager, DownloadSource, DownloadSourceKind, DownloadState},
     local_library::{self, LocalLibraryManager, LocalMediaType, ScanProgress},
-    direct_sources::{DirectSourcesService, net::SafeHttp, types::{CustomSourceKind, DirectRequest, DirectStream}},
+    logging,
     plugin_runtime::{PluginStream, ProviderQuery},
     plugins::PluginsService,
-    logging,
     services::{
         debounce::DebouncedTask,
         events::{EventHub, SnapshotTopic, Subscription, TopicFilter, changed_topics},
         model::{AppModel, AppModelField},
         pagination::{PaginationIdentity, PaginationScope, gate},
         snapshot::{
-            AppSettingsView, AppSnapshot, DownloadsSnapshot, DownloadJobView, LocalLibrarySnapshot,
-            LocalMediaView, LocalRootView, LocalScanView, PlayerSnapshot, PlayerTrackView, ProfileView,
-            SnapshotExtras, SnapshotView, build_snapshot_full,
+            AppSettingsView, AppSnapshot, DownloadJobView, DownloadsSnapshot, LocalLibrarySnapshot,
+            LocalMediaView, LocalRootView, LocalScanView, PlayerSnapshot, PlayerTrackView,
+            ProfileView, SnapshotExtras, SnapshotView, build_snapshot_full,
         },
     },
     startup,
@@ -198,8 +202,13 @@ pub enum ServiceCommand {
         transport_url: String,
     },
     CloseAddonDetails,
-    UpgradeInstalledAddon { transport_url: String },
-    MoveAddon { transport_url: String, delta: i32 },
+    UpgradeInstalledAddon {
+        transport_url: String,
+    },
+    MoveAddon {
+        transport_url: String,
+        delta: i32,
+    },
 
     // Nuvio-compatible plugins and independent Direct Sources
     PluginSetMaster(bool),
@@ -208,15 +217,32 @@ pub enum ServiceCommand {
     PluginRefreshRepository(String),
     PluginRefreshAll,
     PluginRemoveRepository(String),
-    PluginSetRepositoryEnabled { url: String, enabled: bool },
-    PluginSetProviderEnabled { key: String, enabled: bool },
-    PluginSetProviderSettings { key: String, json: String },
+    PluginSetRepositoryEnabled {
+        url: String,
+        enabled: bool,
+    },
+    PluginSetProviderEnabled {
+        key: String,
+        enabled: bool,
+    },
+    PluginSetProviderSettings {
+        key: String,
+        json: String,
+    },
     PluginTestProvider(String),
     DirectSetMaster(bool),
-    DirectToggleProvider { id: String, enabled: bool },
+    DirectToggleProvider {
+        id: String,
+        enabled: bool,
+    },
     DirectSaveCustom {
-        id: Option<String>, name: String, url: String, kind: CustomSourceKind,
-        content_types: Vec<String>, formats: Vec<String>, enabled: bool,
+        id: Option<String>,
+        name: String,
+        url: String,
+        kind: CustomSourceKind,
+        content_types: Vec<String>,
+        formats: Vec<String>,
+        enabled: bool,
     },
     DirectRemoveCustom(String),
     DirectValidate(String),
@@ -229,11 +255,18 @@ pub enum ServiceCommand {
     DownloadResume(String),
     DownloadCancel(String),
     DownloadDelete(String),
-    DownloadEnqueue { url: String, title: String, headers: Vec<(String, String)> },
+    DownloadEnqueue {
+        url: String,
+        title: String,
+        headers: Vec<(String, String)>,
+    },
     DownloadPlay(String),
     LocalAddRoot(String),
     LocalScanRoot(String),
-    LocalSetRootEnabled { id: String, enabled: bool },
+    LocalSetRootEnabled {
+        id: String,
+        enabled: bool,
+    },
     LocalRemoveRoot(String),
     LocalPlay(String),
 
@@ -461,43 +494,73 @@ impl ServiceHost {
     }
 
     fn plugins(&self) -> PluginsService {
-        self.plugins.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.plugins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn direct_sources(&self) -> DirectSourcesService {
-        self.direct_sources.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.direct_sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn download_snapshot(&self) -> DownloadsSnapshot {
-        self.download_snapshot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.download_snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn addon_order(&self) -> Vec<String> {
-        self.addon_order.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.addon_order
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn set_addon_order(&self, order: Vec<String>) {
-        *self.addon_order.lock().unwrap_or_else(PoisonError::into_inner) = order;
+        *self
+            .addon_order
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = order;
     }
 
     fn external_sources(&self) -> ExternalSourceResults {
-        self.external_sources.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.external_sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn set_external_sources(&self, snapshot: ExternalSourceResults) {
-        *self.external_sources.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+        *self
+            .external_sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = snapshot;
     }
 
     fn local_library_snapshot(&self) -> LocalLibrarySnapshot {
-        self.local_library_snapshot.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.local_library_snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn set_download_snapshot(&self, snapshot: DownloadsSnapshot) {
-        *self.download_snapshot.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+        *self
+            .download_snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = snapshot;
     }
 
     fn set_local_library_snapshot(&self, snapshot: LocalLibrarySnapshot) {
-        *self.local_library_snapshot.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
+        *self
+            .local_library_snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = snapshot;
     }
 
     fn update_extras(&self, update: impl FnOnce(&mut SnapshotExtras)) {
@@ -558,13 +621,20 @@ impl ServiceHost {
         if !self.shutdown.begin() {
             return;
         }
-        if let Some(task) = self.external_source_task.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        if let Some(task) = self
+            .external_source_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
             task.abort();
         }
         logging::info("services: shutdown requested");
         let active_profile = self.extras().active_profile_id;
         if let Err(error) = self.downloads.pause_profile(&active_profile).await {
-            logging::warn(&format!("downloads: could not pause active profile during shutdown: {error}"));
+            logging::warn(&format!(
+                "downloads: could not pause active profile during shutdown: {error}"
+            ));
         }
         self.shutdown.cancel_local();
         // Drop the core runtime handle so no further effects are scheduled.
@@ -1033,11 +1103,21 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 |(current_id, current_type)| current_id == &id && current_type == &media_type,
             );
             let meta_loaded = core.model().ok().is_some_and(|model| {
-                model.meta_details.selected.as_ref().is_some_and(|selected| {
-                    selected.meta_path.id == id
-                        && selected.meta_path.r#type == media_type
-                        && selected.stream_path.as_ref().map(|path| path.id.as_str()) == video_id.as_deref()
-                }) && model.meta_details.meta_items.iter().any(|item| item.content.is_some())
+                model
+                    .meta_details
+                    .selected
+                    .as_ref()
+                    .is_some_and(|selected| {
+                        selected.meta_path.id == id
+                            && selected.meta_path.r#type == media_type
+                            && selected.stream_path.as_ref().map(|path| path.id.as_str())
+                                == video_id.as_deref()
+                    })
+                    && model
+                        .meta_details
+                        .meta_items
+                        .iter()
+                        .any(|item| item.content.is_some())
             });
             if already_selected && meta_loaded {
                 let expected_key = details_source_key(&id, &media_type, video_id.as_deref());
@@ -1529,10 +1609,16 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         }
         ServiceCommand::UpgradeInstalledAddon { transport_url } => {
             let candidate = core.model().ok().and_then(|model| {
-                let installed = model.ctx.profile.addons.iter()
+                let installed = model
+                    .ctx
+                    .profile
+                    .addons
+                    .iter()
                     .find(|addon| addon.transport_url.as_str() == transport_url)?;
                 let selected = model.addon_details.selected.as_ref()?;
-                if selected.transport_url.as_str() != transport_url { return None; }
+                if selected.transport_url.as_str() != transport_url {
+                    return None;
+                }
                 let latest = model.addon_details.remote_addon.as_ref()?.content.ready()?;
                 (latest.transport_url == installed.transport_url
                     && latest.manifest.id == installed.manifest.id
@@ -1554,144 +1640,243 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 ),
             }
         }
-        ServiceCommand::MoveAddon { transport_url, delta } => {
+        ServiceCommand::MoveAddon {
+            transport_url,
+            delta,
+        } => {
             let mut order = host.addon_order();
-            let current_urls = core.model().ok().map(|model| model.ctx.profile.addons.iter()
-                .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+            let current_urls = core
+                .model()
+                .ok()
+                .map(|model| {
+                    model
+                        .ctx
+                        .profile
+                        .addons
+                        .iter()
+                        .map(|addon| addon.transport_url.to_string())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
             order.retain(|url| current_urls.contains(url));
             for url in &current_urls {
-                if !order.contains(url) { order.push(url.clone()); }
+                if !order.contains(url) {
+                    order.push(url.clone());
+                }
             }
-            let Some(from) = order.iter().position(|url| url == &transport_url) else { return; };
-            let to = (from as i64 + i64::from(delta)).clamp(0, order.len().saturating_sub(1) as i64) as usize;
-            if from == to { return; }
+            let Some(from) = order.iter().position(|url| url == &transport_url) else {
+                return;
+            };
+            let to = (from as i64 + i64::from(delta)).clamp(0, order.len().saturating_sub(1) as i64)
+                as usize;
+            if from == to {
+                return;
+            }
             order.swap(from, to);
             host.set_addon_order(order.clone());
             let key = format!("gpui.addon-order.{}", host.extras().active_profile_id);
             match serde_json::to_string(&order) {
-                Ok(value) => if let Err(error) = senzo_storage::db::set_setting(&key, &value).await {
-                    host.notice(SnapshotTopic::Addons, format!("Could not save add-on order: {error}"));
-                },
-                Err(error) => host.notice(SnapshotTopic::Addons, format!("Could not encode add-on order: {error}")),
+                Ok(value) => {
+                    if let Err(error) = senzo_storage::db::set_setting(&key, &value).await {
+                        host.notice(
+                            SnapshotTopic::Addons,
+                            format!("Could not save add-on order: {error}"),
+                        );
+                    }
+                }
+                Err(error) => host.notice(
+                    SnapshotTopic::Addons,
+                    format!("Could not encode add-on order: {error}"),
+                ),
             }
             host.refresh();
         }
         ServiceCommand::PluginSetMaster(enabled) => {
             let service = host.plugins();
             if let Err(error) = service.set_master(enabled).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not update plugins: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not update plugins: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginSetGrouped(grouped) => {
             let service = host.plugins();
             if let Err(error) = service.set_grouped(grouped).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not update plugin grouping: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not update plugin grouping: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginAddRepository(url) => {
             let service = host.plugins();
             if let Err(error) = service.add_repository(&url).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not add repository: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not add repository: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginRefreshRepository(url) => {
             let service = host.plugins();
             if let Err(error) = service.refresh_repository(&url).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not refresh repository: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not refresh repository: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginRefreshAll => {
             let service = host.plugins();
             if let Err(error) = service.refresh_all().await {
-                host.notice(SnapshotTopic::Plugins, format!("Some plugin repositories failed: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Some plugin repositories failed: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginRemoveRepository(url) => {
             let service = host.plugins();
             if let Err(error) = service.remove_repository(&url).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not remove repository: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not remove repository: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginSetRepositoryEnabled { url, enabled } => {
             let service = host.plugins();
             if let Err(error) = service.set_repository_enabled(&url, enabled).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not update repository: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not update repository: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginSetProviderEnabled { key, enabled } => {
             let service = host.plugins();
             if let Err(error) = service.set_provider_enabled(&key, enabled).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not update provider: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not update provider: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginSetProviderSettings { key, json } => {
             let service = host.plugins();
             if let Err(error) = service.update_provider_settings(&key, &json).await {
-                host.notice(SnapshotTopic::Plugins, format!("Could not save provider settings: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not save provider settings: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::PluginTestProvider(key) => {
             let service = host.plugins();
             if let Err(error) = service.test_provider(&key).await {
-                host.notice(SnapshotTopic::Plugins, format!("Plugin test failed: {error:#}"));
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Plugin test failed: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::DirectSetMaster(enabled) => {
             let service = host.direct_sources();
             if let Err(error) = service.set_master(enabled).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Could not update Direct Sources: {error:#}"));
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Could not update Direct Sources: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::DirectToggleProvider { id, enabled } => {
             let service = host.direct_sources();
             if let Err(error) = service.toggle_provider(&id, enabled).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Could not update provider: {error:#}"));
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Could not update provider: {error:#}"),
+                );
             }
             host.refresh();
         }
-        ServiceCommand::DirectSaveCustom { id, name, url, kind, content_types, formats, enabled } => {
+        ServiceCommand::DirectSaveCustom {
+            id,
+            name,
+            url,
+            kind,
+            content_types,
+            formats,
+            enabled,
+        } => {
             let service = host.direct_sources();
-            if let Err(error) = service.save_custom(id.as_deref(), &name, &url, kind, content_types, formats, enabled).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Could not save custom source: {error:#}"));
+            if let Err(error) = service
+                .save_custom(
+                    id.as_deref(),
+                    &name,
+                    &url,
+                    kind,
+                    content_types,
+                    formats,
+                    enabled,
+                )
+                .await
+            {
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Could not save custom source: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::DirectRemoveCustom(id) => {
             let service = host.direct_sources();
             if let Err(error) = service.remove_custom(&id).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Could not remove custom source: {error:#}"));
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Could not remove custom source: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::DirectValidate(id) => {
             let service = host.direct_sources();
             if let Err(error) = service.validate_provider(&id).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Source validation failed: {error:#}"));
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Source validation failed: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::DirectDiscover(domain) => {
             let service = host.direct_sources();
             if let Err(error) = service.discover_domain(&domain).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Provider discovery failed: {error:#}"));
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Provider discovery failed: {error:#}"),
+                );
             }
             host.refresh();
         }
         ServiceCommand::DirectAddDiscovery(id) => {
             let service = host.direct_sources();
             if let Err(error) = service.add_discovery(&id).await {
-                host.notice(SnapshotTopic::DirectSources, format!("Could not add discovery: {error:#}"));
+                host.notice(
+                    SnapshotTopic::DirectSources,
+                    format!("Could not add discovery: {error:#}"),
+                );
             }
             host.refresh();
         }
@@ -1700,108 +1885,178 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         }
         ServiceCommand::DownloadPause(id) => {
             if let Err(error) = host.downloads.pause(&id).await {
-                host.notice(SnapshotTopic::Downloads, format!("Could not pause download: {error}"));
+                host.notice(
+                    SnapshotTopic::Downloads,
+                    format!("Could not pause download: {error}"),
+                );
             }
             refresh_download_snapshot(host).await;
         }
         ServiceCommand::DownloadResume(id) => {
             if let Err(error) = host.downloads.resume(&id).await {
-                host.notice(SnapshotTopic::Downloads, format!("Could not resume download: {error}"));
+                host.notice(
+                    SnapshotTopic::Downloads,
+                    format!("Could not resume download: {error}"),
+                );
             }
             refresh_download_snapshot(host).await;
         }
         ServiceCommand::DownloadCancel(id) => {
             if let Err(error) = host.downloads.cancel(&id).await {
-                host.notice(SnapshotTopic::Downloads, format!("Could not cancel download: {error}"));
+                host.notice(
+                    SnapshotTopic::Downloads,
+                    format!("Could not cancel download: {error}"),
+                );
             }
             refresh_download_snapshot(host).await;
         }
         ServiceCommand::DownloadDelete(id) => {
             if let Err(error) = host.downloads.delete(&id).await {
-                host.notice(SnapshotTopic::Downloads, format!("Could not delete download: {error}"));
+                host.notice(
+                    SnapshotTopic::Downloads,
+                    format!("Could not delete download: {error}"),
+                );
             }
             refresh_download_snapshot(host).await;
         }
-        ServiceCommand::DownloadEnqueue { url, title, headers } => {
-            let filename = url::Url::parse(&url).ok()
-                .and_then(|parsed| parsed.path_segments().and_then(|mut segments| segments.rfind(|segment| !segment.is_empty()).map(str::to_owned)))
+        ServiceCommand::DownloadEnqueue {
+            url,
+            title,
+            headers,
+        } => {
+            let filename = url::Url::parse(&url)
+                .ok()
+                .and_then(|parsed| {
+                    parsed.path_segments().and_then(|mut segments| {
+                        segments
+                            .rfind(|segment| !segment.is_empty())
+                            .map(str::to_owned)
+                    })
+                })
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| format!("{}.mp4", title.chars().take(80).collect::<String>()));
             let profile_id = host.extras().active_profile_id;
-            let source = DownloadSource { url, headers, kind: DownloadSourceKind::DirectHttp };
-            match host.downloads.enqueue(
-                &profile_id,
-                &title,
-                &filename,
-                senzo_storage::paths::get().downloads(),
-                source,
-            ).await {
-                Ok(job) => host.notice(SnapshotTopic::Downloads, format!("Queued {} for download.", job.title)),
-                Err(error) => host.notice(SnapshotTopic::Downloads, format!("Could not queue download: {error}")),
+            let source = DownloadSource {
+                url,
+                headers,
+                kind: DownloadSourceKind::DirectHttp,
+            };
+            match host
+                .downloads
+                .enqueue(
+                    &profile_id,
+                    &title,
+                    &filename,
+                    senzo_storage::paths::get().downloads(),
+                    source,
+                )
+                .await
+            {
+                Ok(job) => host.notice(
+                    SnapshotTopic::Downloads,
+                    format!("Queued {} for download.", job.title),
+                ),
+                Err(error) => host.notice(
+                    SnapshotTopic::Downloads,
+                    format!("Could not queue download: {error}"),
+                ),
             }
             refresh_download_snapshot(host).await;
         }
-        ServiceCommand::DownloadPlay(id) => {
-            match downloads::job(&id).await {
-                Ok(job) if job.state == DownloadState::Completed && job.destination.is_file() => {
-                    play_local_path(host, &core, job.destination, job.title).await;
-                }
-                Ok(_) => host.notice(SnapshotTopic::Downloads, "This download is not complete yet."),
-                Err(error) => host.notice(SnapshotTopic::Downloads, format!("Could not open downloaded file: {error}")),
+        ServiceCommand::DownloadPlay(id) => match downloads::job(&id).await {
+            Ok(job) if job.state == DownloadState::Completed && job.destination.is_file() => {
+                play_local_path(host, &core, job.destination, job.title).await;
             }
-        }
+            Ok(_) => host.notice(
+                SnapshotTopic::Downloads,
+                "This download is not complete yet.",
+            ),
+            Err(error) => host.notice(
+                SnapshotTopic::Downloads,
+                format!("Could not open downloaded file: {error}"),
+            ),
+        },
         ServiceCommand::LocalAddRoot(path) => {
             let manager = host.local_library.clone();
             let path = PathBuf::from(path);
             match manager.add_root(&path).await {
                 Ok(root) => {
-                    host.notice(SnapshotTopic::LocalLibrary, format!("Added media folder {}. Scanning…", root.path.display()));
+                    host.notice(
+                        SnapshotTopic::LocalLibrary,
+                        format!("Added media folder {}. Scanning…", root.path.display()),
+                    );
                     if let Err(error) = manager.scan(root).await {
-                        host.notice(SnapshotTopic::LocalLibrary, format!("Folder scan failed: {error}"));
+                        host.notice(
+                            SnapshotTopic::LocalLibrary,
+                            format!("Folder scan failed: {error}"),
+                        );
                     } else {
                         host.notice(SnapshotTopic::LocalLibrary, "Local media scan completed.");
                     }
-                    refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+                    let progress = manager.subscribe().borrow().clone();
+                    refresh_local_library_snapshot(host, progress).await;
                 }
-                Err(error) => host.notice(SnapshotTopic::LocalLibrary, format!("Could not add media folder: {error}")),
+                Err(error) => host.notice(
+                    SnapshotTopic::LocalLibrary,
+                    format!("Could not add media folder: {error}"),
+                ),
             }
         }
         ServiceCommand::LocalScanRoot(id) => {
             let manager = host.local_library.clone();
             if let Err(error) = manager.scan_by_id(&id).await {
-                host.notice(SnapshotTopic::LocalLibrary, format!("Folder scan failed: {error}"));
+                host.notice(
+                    SnapshotTopic::LocalLibrary,
+                    format!("Folder scan failed: {error}"),
+                );
             } else {
                 host.notice(SnapshotTopic::LocalLibrary, "Folder scan completed.");
             }
-            refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+            let progress = manager.subscribe().borrow().clone();
+            refresh_local_library_snapshot(host, progress).await;
         }
         ServiceCommand::LocalSetRootEnabled { id, enabled } => {
             let manager = host.local_library.clone();
             if let Err(error) = manager.set_root_enabled(&id, enabled).await {
-                host.notice(SnapshotTopic::LocalLibrary, format!("Could not update folder: {error}"));
+                host.notice(
+                    SnapshotTopic::LocalLibrary,
+                    format!("Could not update folder: {error}"),
+                );
             } else if enabled {
                 if let Err(error) = manager.scan_by_id(&id).await {
-                    host.notice(SnapshotTopic::LocalLibrary, format!("Folder re-scan failed: {error}"));
+                    host.notice(
+                        SnapshotTopic::LocalLibrary,
+                        format!("Folder re-scan failed: {error}"),
+                    );
                 }
             }
-            refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+            let progress = manager.subscribe().borrow().clone();
+            refresh_local_library_snapshot(host, progress).await;
         }
         ServiceCommand::LocalRemoveRoot(id) => {
             let manager = host.local_library.clone();
             if let Err(error) = manager.remove_root(&id).await {
-                host.notice(SnapshotTopic::LocalLibrary, format!("Could not remove folder: {error}"));
+                host.notice(
+                    SnapshotTopic::LocalLibrary,
+                    format!("Could not remove folder: {error}"),
+                );
             } else {
                 host.notice(SnapshotTopic::LocalLibrary, "Media folder removed.");
             }
-            refresh_local_library_snapshot(host, manager.subscribe().borrow().clone()).await;
+            let progress = manager.subscribe().borrow().clone();
+            refresh_local_library_snapshot(host, progress).await;
         }
-        ServiceCommand::LocalPlay(id) => {
-            match local_library::item_by_id(&id).await {
-                Ok(Some(item)) => play_local_path(host, &core, item.path, item.title).await,
-                Ok(None) => host.notice(SnapshotTopic::LocalLibrary, "This local media item is no longer indexed."),
-                Err(error) => host.notice(SnapshotTopic::LocalLibrary, format!("Could not open local media: {error}")),
-            }
-        }
+        ServiceCommand::LocalPlay(id) => match local_library::item_by_id(&id).await {
+            Ok(Some(item)) => play_local_path(host, &core, item.path, item.title).await,
+            Ok(None) => host.notice(
+                SnapshotTopic::LocalLibrary,
+                "This local media item is no longer indexed.",
+            ),
+            Err(error) => host.notice(
+                SnapshotTopic::LocalLibrary,
+                format!("Could not open local media: {error}"),
+            ),
+        },
         ServiceCommand::ApplyCoreSettings(settings) => {
             dispatch(
                 &core,
@@ -1849,7 +2104,12 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         ServiceCommand::PlayStream { stream_index } => {
             play_stream(host, &core, stream_index).await;
         }
-        ServiceCommand::PlayExternalStream { url, headers, title, subtitle } => {
+        ServiceCommand::PlayExternalStream {
+            url,
+            headers,
+            title,
+            subtitle,
+        } => {
             play_external_stream(host, &core, url, headers, title, subtitle).await;
         }
         ServiceCommand::AttachPlayerSurface { hwnd } => {
@@ -2266,7 +2526,10 @@ async fn play_local_path(
     title: String,
 ) {
     if !path.is_file() {
-        host.notice(SnapshotTopic::LocalLibrary, "The media file no longer exists on disk.");
+        host.notice(
+            SnapshotTopic::LocalLibrary,
+            "The media file no longer exists on disk.",
+        );
         return;
     }
     let pending = PendingPlayback {
@@ -2276,16 +2539,24 @@ async fn play_local_path(
         subtitle: "Local media".to_owned(),
         headers: Vec::new(),
     };
-    publish_player_snapshot(host, PlayerSnapshot {
-        active: true,
-        loading: true,
-        title: pending.title.clone(),
-        subtitle: pending.subtitle.clone(),
-        volume: 1.0,
-        speed: 1.0,
-        ..Default::default()
-    });
-    if let Some(session) = host.playback.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+    publish_player_snapshot(
+        host,
+        PlayerSnapshot {
+            active: true,
+            loading: true,
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
+            volume: 1.0,
+            speed: 1.0,
+            ..Default::default()
+        },
+    );
+    if let Some(session) = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
         *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
             title: pending.title.clone(),
             subtitle: pending.subtitle.clone(),
@@ -2296,20 +2567,32 @@ async fn play_local_path(
         });
         return;
     }
-    let hwnd = *host.player_hwnd.lock().unwrap_or_else(PoisonError::into_inner);
+    let hwnd = *host
+        .player_hwnd
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if let Some(hwnd) = hwnd {
         if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
-            host.notice(SnapshotTopic::Player, format!("Could not play local media: {error:#}"));
-            publish_player_snapshot(host, PlayerSnapshot {
-                active: true,
-                title: pending.title,
-                subtitle: pending.subtitle,
-                error: Some(format!("{error:#}")),
-                ..Default::default()
-            });
+            host.notice(
+                SnapshotTopic::Player,
+                format!("Could not play local media: {error:#}"),
+            );
+            publish_player_snapshot(
+                host,
+                PlayerSnapshot {
+                    active: true,
+                    title: pending.title,
+                    subtitle: pending.subtitle,
+                    error: Some(format!("{error:#}")),
+                    ..Default::default()
+                },
+            );
         }
     } else {
-        *host.pending_playback.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        *host
+            .pending_playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(pending);
     }
 }
 
@@ -2322,48 +2605,103 @@ async fn play_external_stream(
     subtitle: String,
 ) {
     let parsed = match url::Url::parse(url.trim()) {
-        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() => parsed,
+        Ok(parsed)
+            if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() =>
+        {
+            parsed
+        }
         _ => {
-            host.notice(SnapshotTopic::Player, "This external stream does not contain a valid HTTP(S) media URL.");
+            host.notice(
+                SnapshotTopic::Player,
+                "This external stream does not contain a valid HTTP(S) media URL.",
+            );
             return;
         }
     };
-    let safe_headers = headers.into_iter().filter(|(name, value)| {
-        !name.is_empty() && name.len() <= 128
-            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            && value.len() <= 4096 && !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','))
-    }).take(24).collect::<Vec<_>>();
+    let safe_headers = headers
+        .into_iter()
+        .filter(|(name, value)| {
+            !name.is_empty()
+                && name.len() <= 128
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && value.len() <= 4096
+                && !value.chars().any(|ch| matches!(ch, '\r' | '\n' | ','))
+        })
+        .take(24)
+        .collect::<Vec<_>>();
     let pending = PendingPlayback {
-        url: parsed.to_string(), start_at: None,
-        title: if title.trim().is_empty() { "SENZO".to_owned() } else { title },
-        subtitle, headers: safe_headers,
+        url: parsed.to_string(),
+        start_at: None,
+        title: if title.trim().is_empty() {
+            "SENZO".to_owned()
+        } else {
+            title
+        },
+        subtitle,
+        headers: safe_headers,
     };
-    publish_player_snapshot(host, PlayerSnapshot {
-        active: true, loading: true, title: pending.title.clone(), subtitle: pending.subtitle.clone(),
-        volume: 1.0, speed: 1.0, ..Default::default()
-    });
-    if let Some(session) = host.playback.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+    publish_player_snapshot(
+        host,
+        PlayerSnapshot {
+            active: true,
+            loading: true,
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
+            volume: 1.0,
+            speed: 1.0,
+            ..Default::default()
+        },
+    );
+    if let Some(session) = host
+        .playback
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
         *session.meta.lock().unwrap_or_else(PoisonError::into_inner) = PlayerMeta {
-            title: pending.title.clone(), subtitle: pending.subtitle.clone(),
+            title: pending.title.clone(),
+            subtitle: pending.subtitle.clone(),
         };
         if let Err(error) = session.controller.send(PlaybackCommand::LoadWithHeaders {
-            url: pending.url, start_at: None, headers: pending.headers,
+            url: pending.url,
+            start_at: None,
+            headers: pending.headers,
         }) {
-            host.notice(SnapshotTopic::Player, format!("Could not load external stream: {error}"));
+            host.notice(
+                SnapshotTopic::Player,
+                format!("Could not load external stream: {error}"),
+            );
         }
         return;
     }
-    let hwnd = *host.player_hwnd.lock().unwrap_or_else(PoisonError::into_inner);
+    let hwnd = *host
+        .player_hwnd
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if let Some(hwnd) = hwnd {
         if let Err(error) = start_playback_session(host, core, hwnd, pending.clone()).await {
-            host.notice(SnapshotTopic::Player, format!("Could not play external stream: {error:#}"));
-            publish_player_snapshot(host, PlayerSnapshot {
-                active: true, title: pending.title, subtitle: pending.subtitle,
-                error: Some(format!("{error:#}")), ..Default::default()
-            });
+            host.notice(
+                SnapshotTopic::Player,
+                format!("Could not play external stream: {error:#}"),
+            );
+            publish_player_snapshot(
+                host,
+                PlayerSnapshot {
+                    active: true,
+                    title: pending.title,
+                    subtitle: pending.subtitle,
+                    error: Some(format!("{error:#}")),
+                    ..Default::default()
+                },
+            );
         }
     } else {
-        *host.pending_playback.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        *host
+            .pending_playback
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(pending);
     }
 }
 
@@ -2373,44 +2711,69 @@ fn details_source_key(id: &str, media_type: &str, video_id: Option<&str>) -> Str
 
 fn direct_request_from_model(model: &AppModel) -> Option<DirectRequest> {
     let selected = model.meta_details.selected.as_ref()?;
-    let resource = model.meta_details.meta_items.iter().find(|resource| {
-        resource.request.path.eq_no_extra(&selected.meta_path)
-    })?;
+    let resource = model
+        .meta_details
+        .meta_items
+        .iter()
+        .find(|resource| resource.request.path.eq_no_extra(&selected.meta_path))?;
     let meta = resource.content.as_ref()?.ready()?;
     let raw_type = selected.meta_path.r#type.as_str();
-    let media_type = if raw_type.eq_ignore_ascii_case("series") || raw_type.eq_ignore_ascii_case("tv") {
-        "series"
-    } else {
-        "movie"
-    };
+    let media_type =
+        if raw_type.eq_ignore_ascii_case("series") || raw_type.eq_ignore_ascii_case("tv") {
+            "series"
+        } else {
+            "movie"
+        };
     let meta_id = selected.meta_path.id.clone();
-    let video_id = selected.stream_path.as_ref().map(|path| path.id.clone())
+    let video_id = selected
+        .stream_path
+        .as_ref()
+        .map(|path| path.id.clone())
         .or_else(|| (media_type == "movie").then(|| meta_id.clone()));
-    let video = video_id.as_deref().and_then(|id| meta.videos.iter().find(|video| video.id == id));
+    let video = video_id
+        .as_deref()
+        .and_then(|id| meta.videos.iter().find(|video| video.id == id));
     let imdb_id = if meta_id.starts_with("tt") {
         Some(meta_id.clone())
     } else {
         meta.preview.links.iter().find_map(|link| {
-            if !link.category.eq_ignore_ascii_case("imdb") { return None; }
-            link.url.path().split('/').find(|segment| {
-                segment.strip_prefix("tt").is_some_and(|digits|
-                    (7..=10).contains(&digits.len()) && digits.chars().all(|ch| ch.is_ascii_digit()))
-            }).map(str::to_owned)
+            if !link.category.eq_ignore_ascii_case("imdb") {
+                return None;
+            }
+            link.url
+                .path()
+                .split('/')
+                .find(|segment| {
+                    segment.strip_prefix("tt").is_some_and(|digits| {
+                        (7..=10).contains(&digits.len())
+                            && digits.chars().all(|ch| ch.is_ascii_digit())
+                    })
+                })
+                .map(str::to_owned)
         })
     };
-    let year = meta.preview.released.map(|released| released.year()).or_else(|| {
-        meta.preview.release_info.as_deref().and_then(|value| value.get(..4))
-            .and_then(|value| value.parse::<i32>().ok())
-    });
+    let year = meta
+        .preview
+        .released
+        .map(|released| released.year())
+        .or_else(|| {
+            meta.preview
+                .release_info
+                .as_deref()
+                .and_then(|value| value.get(..4))
+                .and_then(|value| value.parse::<i32>().ok())
+        });
     Some(DirectRequest {
         imdb_id,
         meta_id,
         media_type: media_type.to_owned(),
         title: meta.preview.name.clone(),
         year,
-        season: video.and_then(|video| video.series_info.as_ref())
+        season: video
+            .and_then(|video| video.series_info.as_ref())
             .and_then(|info| i32::try_from(info.season).ok()),
-        episode: video.and_then(|video| video.series_info.as_ref())
+        episode: video
+            .and_then(|video| video.series_info.as_ref())
             .and_then(|info| i32::try_from(info.episode).ok()),
         episode_title: video.map(|video| video.title.clone()),
         video_id,
@@ -2420,7 +2783,9 @@ fn direct_request_from_model(model: &AppModel) -> Option<DirectRequest> {
 async fn resolve_tmdb_id(request: &DirectRequest) -> Result<String, String> {
     let raw = request.meta_id.trim();
     if let Some(id) = raw.strip_prefix("tmdb:")
-        && !id.is_empty() && id.chars().all(|ch| ch.is_ascii_digit()) {
+        && !id.is_empty()
+        && id.chars().all(|ch| ch.is_ascii_digit())
+    {
         return Ok(id.to_owned());
     }
     if !raw.is_empty() && raw.chars().all(|ch| ch.is_ascii_digit()) {
@@ -2431,21 +2796,43 @@ async fn resolve_tmdb_id(request: &DirectRequest) -> Result<String, String> {
         .map_err(|_| "TMDB lookup URL is invalid".to_owned())?;
     url.query_pairs_mut()
         .append_pair("query", request.title.trim())
-        .append_pair("type", if request.media_type == "series" { "tv" } else { "movie" });
-    let response = SafeHttp::new().get_text(url.as_str(), 2 * 1024 * 1024).await
+        .append_pair(
+            "type",
+            if request.media_type == "series" {
+                "tv"
+            } else {
+                "movie"
+            },
+        );
+    let response = SafeHttp::new()
+        .get_text(url.as_str(), 2 * 1024 * 1024)
+        .await
         .map_err(|error| format!("TMDB lookup failed: {error}"))?;
     let value: serde_json::Value = serde_json::from_str(&response.body)
         .map_err(|_| "TMDB lookup returned invalid JSON".to_owned())?;
-    let results = value.get("results").and_then(serde_json::Value::as_array)
+    let results = value
+        .get("results")
+        .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "TMDB lookup returned no results".to_owned())?;
     let year = request.year.map(|year| year.to_string());
-    let selected = results.iter().find(|result| {
-        let date_key = if request.media_type == "series" { "first_air_date" } else { "release_date" };
-        let date = result.get(date_key).and_then(serde_json::Value::as_str);
-        year.as_deref().is_some_and(|year| date.is_some_and(|date| date.starts_with(year)))
-    }).or_else(|| results.first())
+    let selected = results
+        .iter()
+        .find(|result| {
+            let date_key = if request.media_type == "series" {
+                "first_air_date"
+            } else {
+                "release_date"
+            };
+            let date = result.get(date_key).and_then(serde_json::Value::as_str);
+            year.as_deref()
+                .is_some_and(|year| date.is_some_and(|date| date.starts_with(year)))
+        })
+        .or_else(|| results.first())
         .ok_or_else(|| "No TMDB match was found for this title".to_owned())?;
-    selected.get("id").and_then(serde_json::Value::as_u64).map(|id| id.to_string())
+    selected
+        .get("id")
+        .and_then(serde_json::Value::as_u64)
+        .map(|id| id.to_string())
         .ok_or_else(|| "TMDB result did not include a numeric id".to_owned())
 }
 
@@ -2459,7 +2846,12 @@ fn schedule_external_source_query(
     let id = id.to_owned();
     let media_type = media_type.to_owned();
     let query_key = details_source_key(&id, &media_type, video_id.as_deref());
-    if let Some(previous) = host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner).take() {
+    if let Some(previous) = host
+        .external_source_task
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
         previous.abort();
     }
     host.set_external_sources(ExternalSourceResults {
@@ -2479,13 +2871,18 @@ fn schedule_external_source_query(
             }
             request = core.model().ok().and_then(|model| {
                 let selected = model.meta_details.selected.as_ref()?;
-                if selected.meta_path.id != id || selected.meta_path.r#type != media_type
-                    || selected.stream_path.as_ref().map(|path| path.id.as_str()) != video_id.as_deref() {
+                if selected.meta_path.id != id
+                    || selected.meta_path.r#type != media_type
+                    || selected.stream_path.as_ref().map(|path| path.id.as_str())
+                        != video_id.as_deref()
+                {
                     return None;
                 }
                 direct_request_from_model(&model)
             });
-            if request.is_some() { break; }
+            if request.is_some() {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
 
@@ -2494,7 +2891,9 @@ fn schedule_external_source_query(
                 task_host.set_external_sources(ExternalSourceResults {
                     query_key,
                     loading: false,
-                    error: Some("Metadata was not ready in time to search external providers.".to_owned()),
+                    error: Some(
+                        "Metadata was not ready in time to search external providers.".to_owned(),
+                    ),
                     ..Default::default()
                 });
                 task_host.refresh();
@@ -2506,36 +2905,53 @@ fn schedule_external_source_query(
         let direct_sources = task_host.direct_sources();
         let plugin_enabled = {
             let snapshot = plugins.snapshot();
-            snapshot.config.enabled && snapshot.config.providers.iter().any(|provider| {
-                provider.enabled && snapshot.config.repositories.iter().any(|repo|
-                    repo.enabled && repo.manifest_url == provider.repository_url)
-            })
+            snapshot.config.enabled
+                && snapshot.config.providers.iter().any(|provider| {
+                    provider.enabled
+                        && snapshot.config.repositories.iter().any(|repo| {
+                            repo.enabled && repo.manifest_url == provider.repository_url
+                        })
+                })
         };
 
         let plugin_future = async {
-            if !plugin_enabled { return (Vec::new(), None); }
+            if !plugin_enabled {
+                return (Vec::new(), None);
+            }
             match tokio::time::timeout(Duration::from_secs(35), async {
                 let tmdb_id = resolve_tmdb_id(&request).await?;
                 let query = ProviderQuery {
                     tmdb_id,
-                    media_type: if request.media_type == "series" { "tv".to_owned() } else { "movie".to_owned() },
+                    media_type: if request.media_type == "series" {
+                        "tv".to_owned()
+                    } else {
+                        "movie".to_owned()
+                    },
                     season: request.season.and_then(|value| u32::try_from(value).ok()),
                     episode: request.episode.and_then(|value| u32::try_from(value).ok()),
                 };
                 Ok::<Vec<PluginStream>, String>(plugins.run_query(query).await)
-            }).await {
+            })
+            .await
+            {
                 Ok(Ok(streams)) => (streams, None),
                 Ok(Err(error)) => (Vec::new(), Some(error)),
-                Err(_) => (Vec::new(), Some("Plugin provider search timed out.".to_owned())),
+                Err(_) => (
+                    Vec::new(),
+                    Some("Plugin provider search timed out.".to_owned()),
+                ),
             }
         };
         let direct_future = async {
-            match tokio::time::timeout(Duration::from_secs(35), direct_sources.resolve(&request)).await {
+            match tokio::time::timeout(Duration::from_secs(35), direct_sources.resolve(&request))
+                .await
+            {
                 Ok(streams) => streams,
                 Err(_) => Vec::new(),
             }
         };
-        let ((plugin_streams, plugin_error), direct_streams) = tokio::join!(plugin_future, direct_future);
+        let ((plugin_streams, plugin_error), direct_streams) =
+            tokio::join!(plugin_future, direct_future);
         if task_host.is_closed() || task_host.external_sources().query_key != query_key {
             return;
         }
@@ -2548,7 +2964,10 @@ fn schedule_external_source_query(
         });
         task_host.refresh();
     });
-    *host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
+    *host
+        .external_source_task
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(task);
 }
 
 async fn play_stream(
@@ -2961,18 +3380,29 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         DownloadState::Failed => "Failed",
         DownloadState::Cancelled => "Cancelled",
     };
-    let progress = job.bytes_total
+    let progress = job
+        .bytes_total
         .filter(|total| *total > 0)
         .map(|total| (job.bytes_downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32)
         .unwrap_or(0.0);
-    let active = matches!(job.state, DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading);
-    let retryable = matches!(job.state, DownloadState::Paused | DownloadState::Failed | DownloadState::Cancelled);
+    let active = matches!(
+        job.state,
+        DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading
+    );
+    let retryable = matches!(
+        job.state,
+        DownloadState::Paused | DownloadState::Failed | DownloadState::Cancelled
+    );
     DownloadJobView {
         id: job.id,
         title: job.title,
         filename: job.filename,
         destination: job.destination.to_string_lossy().into_owned(),
-        status: if let Some(error) = job.error_code { format!("{status} · {error}") } else { status.to_owned() },
+        status: if let Some(error) = job.error_code {
+            format!("{status} · {error}")
+        } else {
+            status.to_owned()
+        },
         bytes_downloaded: job.bytes_downloaded,
         bytes_total: job.bytes_total,
         bytes_per_second: 0,
@@ -3002,40 +3432,55 @@ async fn load_download_snapshot(profile_id: &str) -> DownloadsSnapshot {
 
 async fn load_local_library_snapshot(scan: ScanProgress) -> LocalLibrarySnapshot {
     let roots = match local_library::list_roots().await {
-        Ok(roots) => roots.into_iter().map(|root| LocalRootView {
-            id: root.id,
-            path: root.path.to_string_lossy().into_owned(),
-            enabled: root.enabled,
-            recursive: root.recursive,
-            last_scan_at: root.last_scan_at,
-            last_error: root.last_error,
-        }).collect(),
-        Err(error) => return LocalLibrarySnapshot {
-            error: Some(format!("Could not load media folders: {error}")),
-            ..Default::default()
-        },
+        Ok(roots) => roots
+            .into_iter()
+            .map(|root| LocalRootView {
+                id: root.id,
+                path: root.path.to_string_lossy().into_owned(),
+                enabled: root.enabled,
+                recursive: root.recursive,
+                last_scan_at: root.last_scan_at,
+                last_error: root.last_error,
+            })
+            .collect(),
+        Err(error) => {
+            return LocalLibrarySnapshot {
+                error: Some(format!("Could not load media folders: {error}")),
+                ..Default::default()
+            };
+        }
     };
     let items = match local_library::list_items().await {
-        Ok(items) => items.into_iter().map(|item| LocalMediaView {
-            id: item.id,
-            root_id: item.root_id,
-            title: item.title,
-            path: item.path.to_string_lossy().into_owned(),
-            size_bytes: item.size_bytes,
-            media_type: match item.media_type {
-                LocalMediaType::Movie => "Movie",
-                LocalMediaType::Episode => "Episode",
-                LocalMediaType::Unknown => "Media",
-            }.to_owned(),
-            season: item.season,
-            episode: item.episode,
-            subtitles: item.subtitles.into_iter().map(|path| path.to_string_lossy().into_owned()).collect(),
-        }).collect(),
-        Err(error) => return LocalLibrarySnapshot {
-            error: Some(format!("Could not load local media: {error}")),
-            roots,
-            ..Default::default()
-        },
+        Ok(items) => items
+            .into_iter()
+            .map(|item| LocalMediaView {
+                id: item.id,
+                root_id: item.root_id,
+                title: item.title,
+                path: item.path.to_string_lossy().into_owned(),
+                size_bytes: item.size_bytes,
+                media_type: match item.media_type {
+                    LocalMediaType::Movie => "Movie",
+                    LocalMediaType::Episode => "Episode",
+                    LocalMediaType::Unknown => "Media",
+                }
+                .to_owned(),
+                season: item.season,
+                episode: item.episode,
+                subtitles: item
+                    .subtitles
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
+            })
+            .collect(),
+        Err(error) => {
+            return LocalLibrarySnapshot {
+                error: Some(format!("Could not load local media: {error}")),
+                roots,
+                ..Default::default()
+            };
+        }
     };
     LocalLibrarySnapshot {
         loading: !scan.complete && !scan.root_id.is_empty(),
@@ -3060,28 +3505,41 @@ async fn refresh_download_snapshot_with_progress(
     host: &Arc<ServiceHost>,
     progress: Option<downloads::DownloadProgress>,
 ) {
-    if host.is_closed() { return; }
+    if host.is_closed() {
+        return;
+    }
     let profile_id = host.extras().active_profile_id;
     let mut snapshot = load_download_snapshot(&profile_id).await;
     if let Some(progress) = progress {
-        if let Some(job) = snapshot.jobs.iter_mut().find(|job| job.id == progress.job_id) {
+        if let Some(job) = snapshot
+            .jobs
+            .iter_mut()
+            .find(|job| job.id == progress.job_id)
+        {
             job.bytes_downloaded = progress.bytes_downloaded;
             job.bytes_total = progress.bytes_total;
             job.bytes_per_second = progress.bytes_per_second;
             if let Some(total) = progress.bytes_total.filter(|total| *total > 0) {
-                job.progress = (progress.bytes_downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32;
+                job.progress =
+                    (progress.bytes_downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32;
             }
         }
     }
-    if host.is_closed() { return; }
+    if host.is_closed() {
+        return;
+    }
     host.set_download_snapshot(snapshot);
     host.refresh();
 }
 
 async fn refresh_local_library_snapshot(host: &Arc<ServiceHost>, scan: ScanProgress) {
-    if host.is_closed() { return; }
+    if host.is_closed() {
+        return;
+    }
     let snapshot = load_local_library_snapshot(scan).await;
-    if host.is_closed() { return; }
+    if host.is_closed() {
+        return;
+    }
     host.set_local_library_snapshot(snapshot);
     host.refresh();
 }
@@ -3115,31 +3573,62 @@ fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost
     };
     let external = host.external_sources();
     if let Some(details) = snapshot.details.as_mut() {
-        let key = details_source_key(&details.id, &details.media_type, details.selected_video_id.as_deref());
+        let key = details_source_key(
+            &details.id,
+            &details.media_type,
+            details.selected_video_id.as_deref(),
+        );
         if key == external.query_key {
-            details.plugin_streams = external.plugin_streams.iter().map(|stream| {
-                crate::services::snapshot::PluginStreamView {
-                    provider_name: stream.provider_name.clone(), name: stream.name.clone(),
-                    description: stream.description.clone(), url: stream.url.clone(),
-                    info_hash: stream.info_hash.clone(), file_idx: stream.file_idx, format: stream.format.clone(),
-                    headers: stream.headers.clone(), subtitles: stream.subtitles.clone(), seeders: stream.seeders,
-                }
-            }).collect();
-            details.direct_streams = external.direct_streams.iter().map(|stream| {
-                crate::services::snapshot::DirectStreamView {
-                    provider_name: stream.provider_name.clone(), name: stream.title.clone(), url: stream.url.clone(),
-                    quality: stream.quality.clone(), language: stream.language.clone(), video_format: stream.video_format.clone(),
-                    subtitles: stream.subtitles.clone(), headers: stream.headers.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
-                }
-            }).collect();
+            details.plugin_streams = external
+                .plugin_streams
+                .iter()
+                .map(|stream| crate::services::snapshot::PluginStreamView {
+                    provider_name: stream.provider_name.clone(),
+                    name: stream.name.clone(),
+                    description: stream.description.clone(),
+                    url: stream.url.clone(),
+                    info_hash: stream.info_hash.clone(),
+                    file_idx: stream.file_idx,
+                    format: stream.format.clone(),
+                    headers: stream.headers.clone(),
+                    subtitles: stream.subtitles.clone(),
+                    seeders: stream.seeders,
+                })
+                .collect();
+            details.direct_streams = external
+                .direct_streams
+                .iter()
+                .map(|stream| crate::services::snapshot::DirectStreamView {
+                    provider_name: stream.provider_name.clone(),
+                    name: stream.title.clone(),
+                    url: stream.url.clone(),
+                    quality: stream.quality.clone(),
+                    language: stream.language.clone(),
+                    video_format: stream.video_format.clone(),
+                    subtitles: stream.subtitles.clone(),
+                    headers: stream
+                        .headers
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect(),
+                })
+                .collect();
             details.external_sources_loading = external.loading;
             details.external_sources_error = external.error.clone();
         }
     }
     let order = host.addon_order();
-    let ranks = order.iter().enumerate().map(|(index, url)| (url.as_str(), index))
+    let ranks = order
+        .iter()
+        .enumerate()
+        .map(|(index, url)| (url.as_str(), index))
         .collect::<std::collections::HashMap<_, _>>();
-    snapshot.addons.installed.sort_by_key(|addon| ranks.get(addon.transport_url.as_str()).copied().unwrap_or(usize::MAX));
+    snapshot.addons.installed.sort_by_key(|addon| {
+        ranks
+            .get(addon.transport_url.as_str())
+            .copied()
+            .unwrap_or(usize::MAX)
+    });
     snapshot.plugins = host.plugins().snapshot();
     snapshot.direct_sources = host.direct_sources().snapshot();
     snapshot.downloads = host.download_snapshot();
@@ -3198,20 +3687,35 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     core_env::set_active_profile_scope(profile_id.clone());
 
     let (core, events) = build_runtime_for_profile().await?;
-    let plugins = PluginsService::load(profile_id.clone(), credential_store.clone()).await
+    let plugins = PluginsService::load(profile_id.clone(), credential_store.clone())
+        .await
         .context("could not load the active profile's plugin configuration")?;
     let addon_order_key = format!("gpui.addon-order.{profile_id}");
     let stored_addon_order = senzo_storage::db::get_setting(&addon_order_key).await?;
-    let mut addon_order = stored_addon_order.as_deref()
+    let mut addon_order = stored_addon_order
+        .as_deref()
         .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
         .unwrap_or_default();
-    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.iter()
-        .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+    let installed_addon_urls = core
+        .model()
+        .map(|model| {
+            model
+                .ctx
+                .profile
+                .addons
+                .iter()
+                .map(|addon| addon.transport_url.to_string())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     addon_order.retain(|url| installed_addon_urls.contains(url));
     for url in installed_addon_urls {
-        if !addon_order.contains(&url) { addon_order.push(url); }
+        if !addon_order.contains(&url) {
+            addon_order.push(url);
+        }
     }
-    let direct_sources = DirectSourcesService::load(profile_id.clone()).await
+    let direct_sources = DirectSourcesService::load(profile_id.clone())
+        .await
         .context("could not load the active profile's Direct Sources configuration")?;
     let extras = SnapshotExtras {
         app_settings: load_app_settings().await,
@@ -3242,10 +3746,14 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     initial_snapshot.downloads = download_snapshot.clone();
     initial_snapshot.local_library = local_snapshot.clone();
     if let Err(error) = downloads.resume_profile(&profile_id).await {
-        logging::warn(&format!("downloads: could not restore queued transfers: {error}"));
+        logging::warn(&format!(
+            "downloads: could not restore queued transfers: {error}"
+        ));
     }
     if let Err(error) = local_library.watch_enabled_roots().await {
-        logging::warn(&format!("local library: could not restore folder watchers: {error}"));
+        logging::warn(&format!(
+            "local library: could not restore folder watchers: {error}"
+        ));
     }
     let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot.clone());
 
@@ -3299,7 +3807,8 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let local_host = Arc::clone(&host);
     tokio::spawn(async move {
         while scan_progress.changed().await.is_ok() {
-            refresh_local_library_snapshot(&local_host, scan_progress.borrow().clone()).await;
+            let progress = { scan_progress.borrow().clone() };
+            refresh_local_library_snapshot(&local_host, progress).await;
         }
     });
 
@@ -3314,10 +3823,14 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
                     if let Err(error) = startup_scan_manager.scan(root).await {
                         logging::warn(&format!("local library: startup scan failed: {error}"));
                     }
-                    if startup_scan_host.is_closed() { return; }
+                    if startup_scan_host.is_closed() {
+                        return;
+                    }
                 }
             }
-            Err(error) => logging::warn(&format!("local library: could not enumerate startup roots: {error}")),
+            Err(error) => logging::warn(&format!(
+                "local library: could not enumerate startup roots: {error}"
+            )),
         }
         let progress = startup_scan_manager.subscribe().borrow().clone();
         refresh_local_library_snapshot(&startup_scan_host, progress).await;
@@ -3456,27 +3969,49 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
 
     let previous_profile = host.extras().active_profile_id;
     if let Err(error) = host.downloads.pause_profile(&previous_profile).await {
-        logging::warn(&format!("downloads: could not pause previous profile: {error}"));
+        logging::warn(&format!(
+            "downloads: could not pause previous profile: {error}"
+        ));
     }
     let (core, events) = build_runtime_for_profile().await?;
-    let plugins = PluginsService::load(profile.id.clone(), host.credentials.clone()).await
+    let plugins = PluginsService::load(profile.id.clone(), host.credentials.clone())
+        .await
         .context("could not load the selected profile's plugin configuration")?;
     let addon_order_key = format!("gpui.addon-order.{}", profile.id);
     let stored_addon_order = senzo_storage::db::get_setting(&addon_order_key).await?;
-    let mut addon_order = stored_addon_order.as_deref()
+    let mut addon_order = stored_addon_order
+        .as_deref()
         .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
         .unwrap_or_default();
-    let installed_addon_urls = core.model().map(|model| model.ctx.profile.addons.iter()
-        .map(|addon| addon.transport_url.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+    let installed_addon_urls = core
+        .model()
+        .map(|model| {
+            model
+                .ctx
+                .profile
+                .addons
+                .iter()
+                .map(|addon| addon.transport_url.to_string())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     addon_order.retain(|url| installed_addon_urls.contains(url));
     for url in installed_addon_urls {
-        if !addon_order.contains(&url) { addon_order.push(url); }
+        if !addon_order.contains(&url) {
+            addon_order.push(url);
+        }
     }
-    let direct_sources = DirectSourcesService::load(profile.id.clone()).await
+    let direct_sources = DirectSourcesService::load(profile.id.clone())
+        .await
         .context("could not load the selected profile's Direct Sources configuration")?;
 
     // Stop projecting and resolving the previous profile before swapping its services.
-    if let Some(task) = host.external_source_task.lock().unwrap_or_else(PoisonError::into_inner).take() {
+    if let Some(task) = host
+        .external_source_task
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
         task.abort();
     }
     host.set_external_sources(ExternalSourceResults::default());
@@ -3492,9 +4027,14 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     }
     *host.core.lock().unwrap_or_else(PoisonError::into_inner) = Some(core.clone());
     *host.plugins.lock().unwrap_or_else(PoisonError::into_inner) = plugins.clone();
-    *host.direct_sources.lock().unwrap_or_else(PoisonError::into_inner) = direct_sources.clone();
+    *host
+        .direct_sources
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = direct_sources.clone();
     if let Err(error) = host.downloads.resume_profile(&profile.id).await {
-        logging::warn(&format!("downloads: could not resume selected profile: {error}"));
+        logging::warn(&format!(
+            "downloads: could not resume selected profile: {error}"
+        ));
     }
     *host
         .profile_name
@@ -3513,12 +4053,16 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     refresh_download_snapshot(host).await;
     let local_manager = host.local_library.clone();
     if let Err(error) = local_manager.watch_enabled_roots().await {
-        logging::warn(&format!("local library: could not restore the selected profile's folder watchers: {error}"));
+        logging::warn(&format!(
+            "local library: could not restore the selected profile's folder watchers: {error}"
+        ));
     }
     let roots = match local_library::list_roots().await {
         Ok(roots) => roots,
         Err(error) => {
-            logging::warn(&format!("local library: could not enumerate the selected profile's folders: {error}"));
+            logging::warn(&format!(
+                "local library: could not enumerate the selected profile's folders: {error}"
+            ));
             Vec::new()
         }
     };
@@ -3530,14 +4074,19 @@ async fn switch_profile(host: &Arc<ServiceHost>, profile_id: &str) -> anyhow::Re
     tokio::spawn(async move {
         for root in roots.into_iter().filter(|root| root.enabled) {
             if let Err(error) = scan_manager.scan(root).await {
-                logging::warn(&format!("local library: profile-switch scan failed: {error}"));
+                logging::warn(&format!(
+                    "local library: profile-switch scan failed: {error}"
+                ));
             }
-            if scan_host.is_closed() { return; }
+            if scan_host.is_closed() {
+                return;
+            }
         }
         let progress = scan_manager.subscribe().borrow().clone();
         refresh_local_library_snapshot(&scan_host, progress).await;
     });
-    refresh_local_library_snapshot(host, local_manager.subscribe().borrow().clone()).await;
+    let progress = local_manager.subscribe().borrow().clone();
+    refresh_local_library_snapshot(host, progress).await;
     for scope in [
         PaginationScope::Discover,
         PaginationScope::Library,

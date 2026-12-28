@@ -18,8 +18,8 @@ use uuid::Uuid;
 use self::{
     net::{NetError, SafeHttp},
     types::{
-        CustomSourceConfig, CustomSourceKind, DirectRequest, DirectSourcesConfig,
-        DirectStream, DiscoveryCandidate, ProviderHealth,
+        CustomSourceConfig, CustomSourceKind, DirectRequest, DirectSourcesConfig, DirectStream,
+        DiscoveryCandidate, ProviderHealth,
     },
 };
 
@@ -78,10 +78,12 @@ impl DirectSourcesService {
         let config = self.config();
         let mut health = self.health.lock().unwrap_or_else(PoisonError::into_inner);
         for definition in types::builtin_definitions() {
-            health.entry(definition.id.to_owned()).or_insert(ProviderHealth {
-                status: "Not checked".to_owned(),
-                checked_at: None,
-            });
+            health
+                .entry(definition.id.to_owned())
+                .or_insert(ProviderHealth {
+                    status: "Not checked".to_owned(),
+                    checked_at: None,
+                });
         }
         for source in config.custom {
             health.entry(source.id).or_insert(ProviderHealth {
@@ -92,34 +94,55 @@ impl DirectSourcesService {
     }
 
     pub fn snapshot(&self) -> DirectSourcesSnapshot {
-        let mut health = self.health.lock().unwrap_or_else(PoisonError::into_inner)
-            .iter().map(|(key, value)| (key.clone(), value.clone())).collect::<Vec<_>>();
+        let mut health = self
+            .health
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Vec<_>>();
         health.sort_by(|a, b| a.0.cmp(&b.0));
         DirectSourcesSnapshot {
             config: self.config(),
             health,
-            discoveries: self.discoveries.lock().unwrap_or_else(PoisonError::into_inner).clone(),
-            status: self.status.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            discoveries: self
+                .discoveries
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            status: self
+                .status
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
         }
     }
 
     fn config(&self) -> DirectSourcesConfig {
-        self.config.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn set_status(&self, message: impl Into<String>, error: Option<String>) {
-        *self.status.lock().unwrap_or_else(PoisonError::into_inner) =
-            DirectSourcesStatus { message: message.into(), error };
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = DirectSourcesStatus {
+            message: message.into(),
+            error,
+        };
     }
 
     fn set_health(&self, id: &str, status: impl Into<String>) {
-        self.health.lock().unwrap_or_else(PoisonError::into_inner).insert(
-            id.to_owned(),
-            ProviderHealth {
-                status: status.into(),
-                checked_at: Some(chrono::Utc::now().timestamp()),
-            },
-        );
+        self.health
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                id.to_owned(),
+                ProviderHealth {
+                    status: status.into(),
+                    checked_at: Some(chrono::Utc::now().timestamp()),
+                },
+            );
     }
 
     async fn persist(&self) -> anyhow::Result<()> {
@@ -130,10 +153,17 @@ impl DirectSourcesService {
     }
 
     pub async fn set_master(&self, enabled: bool) -> anyhow::Result<()> {
-        self.config.lock().unwrap_or_else(PoisonError::into_inner).enabled = enabled;
+        self.config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .enabled = enabled;
         self.persist().await?;
         self.set_status(
-            if enabled { "Direct Sources enabled" } else { "Direct Sources disabled" },
+            if enabled {
+                "Direct Sources enabled"
+            } else {
+                "Direct Sources disabled"
+            },
             None,
         );
         Ok(())
@@ -155,7 +185,14 @@ impl DirectSourcesService {
             anyhow::bail!("That Direct Source no longer exists.");
         }
         self.persist().await?;
-        self.set_status(if enabled { "Provider enabled" } else { "Provider disabled" }, None);
+        self.set_status(
+            if enabled {
+                "Provider enabled"
+            } else {
+                "Provider disabled"
+            },
+            None,
+        );
         Ok(())
     }
 
@@ -170,12 +207,18 @@ impl DirectSourcesService {
         enabled: bool,
     ) -> anyhow::Result<String> {
         let name = name.trim();
-        if name.is_empty() { anyhow::bail!("Give the source a name."); }
+        if name.is_empty() {
+            anyhow::bail!("Give the source a name.");
+        }
         let parsed = SafeHttp::validate_url(url.trim())
             .map_err(|error| anyhow::anyhow!(direct_error(&error)))?;
-        if parsed.scheme() != "https" { anyhow::bail!("Only HTTPS sources are allowed."); }
-        let id = id.filter(|value| !value.trim().is_empty())
-            .map(str::to_owned).unwrap_or_else(|| format!("custom-{}", Uuid::new_v4()));
+        if parsed.scheme() != "https" {
+            anyhow::bail!("Only HTTPS sources are allowed.");
+        }
+        let id = id
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("custom-{}", Uuid::new_v4()));
         let source = CustomSourceConfig {
             id: id.clone(),
             name: name.to_owned(),
@@ -195,7 +238,10 @@ impl DirectSourcesService {
         }
         self.persist().await?;
         self.set_health(&id, "Not checked");
-        self.set_status("Custom source saved. Validate it before relying on its results.", None);
+        self.set_status(
+            "Custom source saved. Validate it before relying on its results.",
+            None,
+        );
         Ok(id)
     }
 
@@ -206,8 +252,13 @@ impl DirectSourcesService {
             config.custom.retain(|item| item.id != id);
             before != config.custom.len()
         };
-        if !removed { anyhow::bail!("That custom source no longer exists."); }
-        self.health.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+        if !removed {
+            anyhow::bail!("That custom source no longer exists.");
+        }
+        self.health
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         self.persist().await?;
         self.set_status("Custom source removed", None);
         Ok(())
@@ -217,11 +268,17 @@ impl DirectSourcesService {
         self.set_health(id, "Checking…");
         let config = self.config();
         let result = if let Some(source) = config.custom_source(id) {
-            custom::validate(&self.http, source).await.map_err(anyhow::Error::msg)?
+            custom::validate(&self.http, source)
+                .await
+                .map_err(anyhow::Error::msg)?
         } else {
             match id {
-                types::INTERNET_ARCHIVE => archive::validate(&self.http).await.map_err(|e| anyhow::anyhow!(direct_error(&e)))?,
-                types::WIKIMEDIA_COMMONS => commons::validate(&self.http).await.map_err(|e| anyhow::anyhow!(direct_error(&e)))?,
+                types::INTERNET_ARCHIVE => archive::validate(&self.http)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(direct_error(&e)))?,
+                types::WIKIMEDIA_COMMONS => commons::validate(&self.http)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(direct_error(&e)))?,
                 _ => anyhow::bail!("Unknown Direct Source provider."),
             }
         };
@@ -231,49 +288,78 @@ impl DirectSourcesService {
     }
 
     pub async fn discover_domain(&self, domain: &str) -> anyhow::Result<Vec<DiscoveryCandidate>> {
-        let results = discover::discover(&self.http, domain).await
+        let results = discover::discover(&self.http, domain)
+            .await
             .map_err(|error| anyhow::anyhow!(direct_error(&error)))?;
-        *self.discoveries.lock().unwrap_or_else(PoisonError::into_inner) = results.clone();
-        self.set_status(format!("Discovery found {} reviewable candidate(s).", results.len()), None);
+        *self
+            .discoveries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = results.clone();
+        self.set_status(
+            format!("Discovery found {} reviewable candidate(s).", results.len()),
+            None,
+        );
         Ok(results)
     }
 
     pub async fn add_discovery(&self, id: &str) -> anyhow::Result<String> {
-        let candidate = self.discoveries.lock().unwrap_or_else(PoisonError::into_inner)
-            .iter().find(|candidate| candidate.id == id).cloned()
+        let candidate = self
+            .discoveries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|candidate| candidate.id == id)
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("That discovery result is no longer available."))?;
-        let kind = candidate.kind.ok_or_else(|| anyhow::anyhow!(
-            "This result is not a supported declarative provider format."
-        ))?;
+        let kind = candidate.kind.ok_or_else(|| {
+            anyhow::anyhow!("This result is not a supported declarative provider format.")
+        })?;
         SafeHttp::validate_url(&candidate.url)
             .map_err(|error| anyhow::anyhow!(direct_error(&error)))?;
-        let id = self.save_custom(
+        let id = self
+            .save_custom(
+                None,
+                &candidate.name,
+                &candidate.url,
+                kind,
+                candidate
+                    .content_types
+                    .split(',')
+                    .map(str::to_owned)
+                    .collect(),
+                candidate.formats.split(',').map(str::to_owned).collect(),
+                true,
+            )
+            .await?;
+        self.set_status(
+            "Discovered source added. No remote code was executed.",
             None,
-            &candidate.name,
-            &candidate.url,
-            kind,
-            candidate.content_types.split(',').map(str::to_owned).collect(),
-            candidate.formats.split(',').map(str::to_owned).collect(),
-            true,
-        ).await?;
-        self.set_status("Discovered source added. No remote code was executed.", None);
+        );
         Ok(id)
     }
 
     pub async fn resolve(&self, request: &DirectRequest) -> Vec<DirectStream> {
         let config = self.config();
-        if !config.enabled { return Vec::new(); }
+        if !config.enabled {
+            return Vec::new();
+        }
         let mut streams = Vec::new();
         if config.builtin_enabled(types::INTERNET_ARCHIVE) {
             match archive::resolve(&self.http, request).await {
                 Ok(mut items) => streams.append(&mut items),
-                Err(error) => self.set_health(types::INTERNET_ARCHIVE, format!("Error · {}", direct_error(&error))),
+                Err(error) => self.set_health(
+                    types::INTERNET_ARCHIVE,
+                    format!("Error · {}", direct_error(&error)),
+                ),
             }
         }
         if config.builtin_enabled(types::WIKIMEDIA_COMMONS) {
             match commons::resolve(&self.http, request).await {
                 Ok(mut items) => streams.append(&mut items),
-                Err(error) => self.set_health(types::WIKIMEDIA_COMMONS, format!("Error · {}", direct_error(&error))),
+                Err(error) => self.set_health(
+                    types::WIKIMEDIA_COMMONS,
+                    format!("Error · {}", direct_error(&error)),
+                ),
             }
         }
         for source in config.enabled_custom_sources() {
@@ -282,9 +368,13 @@ impl DirectSourcesService {
                     self.set_health(&source.id, format!("Ready · {} result(s)", items.len()));
                     streams.append(&mut items);
                 }
-                Err(error) => self.set_health(&source.id, format!("Error · {}", direct_error(&error))),
+                Err(error) => {
+                    self.set_health(&source.id, format!("Error · {}", direct_error(&error)))
+                }
             }
-            if streams.len() >= 48 { break; }
+            if streams.len() >= 48 {
+                break;
+            }
         }
         streams.truncate(48);
         streams
@@ -292,11 +382,18 @@ impl DirectSourcesService {
 }
 
 fn clean_labels(values: Vec<String>, defaults: &[&str]) -> Vec<String> {
-    let mut labels = values.into_iter().map(|v| v.trim().to_ascii_lowercase())
-        .filter(|v| !v.is_empty() && v.len() <= 32).collect::<Vec<_>>();
+    let mut labels = values
+        .into_iter()
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| !v.is_empty() && v.len() <= 32)
+        .collect::<Vec<_>>();
     labels.sort();
     labels.dedup();
-    if labels.is_empty() { defaults.iter().map(|v| (*v).to_owned()).collect() } else { labels }
+    if labels.is_empty() {
+        defaults.iter().map(|v| (*v).to_owned()).collect()
+    } else {
+        labels
+    }
 }
 
 fn direct_error(error: &NetError) -> String {
@@ -319,7 +416,13 @@ mod tests {
 
     #[test]
     fn labels_are_bounded_normalized_and_deduplicated() {
-        assert_eq!(clean_labels(vec![" Movie ".into(), "movie".into(), "".into()], &["series"]), vec!["movie"]);
+        assert_eq!(
+            clean_labels(
+                vec![" Movie ".into(), "movie".into(), "".into()],
+                &["series"]
+            ),
+            vec!["movie"]
+        );
     }
 
     #[test]

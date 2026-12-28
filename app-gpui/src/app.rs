@@ -229,11 +229,25 @@ struct ShellMetrics {
 
 impl ShellMetrics {
     fn from_viewport(width: f32, height: f32) -> Self {
-        let width = if width.is_finite() { width.max(320.0) } else { 1280.0 };
-        let height = if height.is_finite() { height.max(240.0) } else { 720.0 };
+        let width = if width.is_finite() {
+            width.max(320.0)
+        } else {
+            1280.0
+        };
+        let height = if height.is_finite() {
+            height.max(240.0)
+        } else {
+            720.0
+        };
         let narrow = width < 700.0;
         let compact = width < 960.0;
-        let horizontal_padding = if narrow { 12.0 } else if compact { 18.0 } else { 24.0 };
+        let horizontal_padding = if narrow {
+            12.0
+        } else if compact {
+            18.0
+        } else {
+            24.0
+        };
         let search_width = if width < 540.0 {
             150.0
         } else if narrow {
@@ -249,12 +263,24 @@ impl ShellMetrics {
             narrow,
             compact,
             horizontal_padding,
-            topbar_gap: if narrow { 8.0 } else if compact { 12.0 } else { 16.0 },
+            topbar_gap: if narrow {
+                8.0
+            } else if compact {
+                12.0
+            } else {
+                16.0
+            },
             topbar_height: if narrow { 56.0 } else { theme::TOPBAR_HEIGHT },
             search_width,
             nav_gap: if narrow { 4.0 } else { 8.0 },
             tab_font_compact: width < 700.0,
-            page_title_size: if narrow { 22.0 } else if compact { 25.0 } else { 28.0 },
+            page_title_size: if narrow {
+                22.0
+            } else if compact {
+                25.0
+            } else {
+                28.0
+            },
             show_page_subtitle: !narrow,
             toast_width: (width - horizontal_padding * 2.0 - 12.0).clamp(220.0, 360.0),
             modal_width: (width - horizontal_padding * 2.0).clamp(280.0, 720.0),
@@ -829,12 +855,7 @@ impl SenzoApp {
         let brand_meta = if metrics.narrow {
             None
         } else {
-            Some(
-                div()
-                    .w(px(1.0))
-                    .h(px(22.0))
-                    .bg(rgba(theme::DIVIDER)),
-            )
+            Some(div().w(px(1.0)).h(px(22.0)).bg(rgba(theme::DIVIDER)))
         };
         let profile_meta = if metrics.narrow {
             None
@@ -872,30 +893,34 @@ impl SenzoApp {
         } else {
             "Search or paste link"
         };
-        let search = div().relative().w(px(metrics.search_width)).flex_none().child(
-            components::text_input_shell(
-                "global-search",
-                &self.search_input,
-                search_placeholder,
-                self.search_focused,
-                &self.search_focus,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.search_focused = true;
-                window.focus(&this.search_focus, cx);
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.handle_search_key(event, window, cx);
-            }))
+        let search = div()
+            .relative()
+            .w(px(metrics.search_width))
+            .flex_none()
             .child(
-                div()
-                    .flex_none()
-                    .text_size(px(15.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child("⌕"),
-            ),
-        );
+                components::text_input_shell(
+                    "global-search",
+                    &self.search_input,
+                    search_placeholder,
+                    self.search_focused,
+                    &self.search_focus,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.search_focused = true;
+                    window.focus(&this.search_focus, cx);
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    this.handle_search_key(event, window, cx);
+                }))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(15.0))
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("⌕"),
+                ),
+            );
 
         let suggestions = if self.search_focused
             && !self.snapshot.search.suggestions.is_empty()
@@ -961,11 +986,8 @@ impl SenzoApp {
                 self.snapshot.settings.profiles.len().max(1)
             )
         };
-        let profile_button = components::secondary_button(
-            "topbar-profile",
-            profile_button_label,
-        )
-        .on_click(cx.listener(|this, _, _, cx| this.open_modal(Modal::Profiles, cx)));
+        let profile_button = components::secondary_button("topbar-profile", profile_button_label)
+            .on_click(cx.listener(|this, _, _, cx| this.open_modal(Modal::Profiles, cx)));
 
         let fullscreen_button = components::ghost_button("topbar-fullscreen", "⛶").on_click(
             cx.listener(|_this, _, window, _cx| {
@@ -1010,7 +1032,11 @@ impl SenzoApp {
                 let tab = *tab;
                 components::tab_pill(
                     SharedString::from(format!("tab-{}", tab.label())),
-                    if metrics.tab_font_compact { tab.compact_label() } else { tab.label() },
+                    if metrics.tab_font_compact {
+                        tab.compact_label()
+                    } else {
+                        tab.label()
+                    },
                     tab.label(),
                     active == Some(tab),
                     metrics.tab_font_compact,
@@ -1243,10 +1269,8 @@ impl SenzoApp {
 impl Render for SenzoApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
-        let metrics = ShellMetrics::from_viewport(
-            viewport.width.as_f32(),
-            viewport.height.as_f32(),
-        );
+        let metrics =
+            ShellMetrics::from_viewport(viewport.width.as_f32(), viewport.height.as_f32());
         if !self.initial_focus_applied {
             self.initial_focus_applied = true;
             window.focus(&self.root_focus, cx);

@@ -10,7 +10,11 @@ use std::{
 
 use credential_store::{CredentialError, CredentialRef, CredentialStore, SecretKind, SecretValue};
 use futures::StreamExt;
-use reqwest::{Client, Response, StatusCode, header::{CONTENT_RANGE, LOCATION, RANGE}, redirect::Policy};
+use reqwest::{
+    Client, Response, StatusCode,
+    header::{CONTENT_RANGE, LOCATION, RANGE},
+    redirect::Policy,
+};
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::AsyncWriteExt,
@@ -218,7 +222,12 @@ impl DownloadManager {
         source: DownloadSource,
     ) -> Result<DownloadJob, DownloadError> {
         validate_download_url(&source.url).await?;
-        if source.headers.len() > 24 || source.headers.iter().any(|(name, value)| !valid_download_header(name, value)) {
+        if source.headers.len() > 24
+            || source
+                .headers
+                .iter()
+                .any(|(name, value)| !valid_download_header(name, value))
+        {
             return Err(DownloadError::InvalidSource);
         }
         if !destination_dir.is_absolute() {
@@ -358,7 +367,12 @@ impl DownloadManager {
         let secret = self.credentials.get(&job.credential_ref).await?;
         let source: DownloadSource =
             serde_json::from_slice(secret.expose()).map_err(|_| DownloadError::InvalidSource)?;
-        if source.headers.len() > 24 || source.headers.iter().any(|(name, value)| !valid_download_header(name, value)) {
+        if source.headers.len() > 24
+            || source
+                .headers
+                .iter()
+                .any(|(name, value)| !valid_download_header(name, value))
+        {
             return Err(DownloadError::InvalidSource);
         }
         let part_path = part_path(&job.destination);
@@ -387,7 +401,10 @@ impl DownloadManager {
             }
         }
 
-        let mut response = match self.send_request(&source, resume_from, &cancellation).await? {
+        let mut response = match self
+            .send_request(&source, resume_from, &cancellation)
+            .await?
+        {
             Some(response) => response,
             None => return Ok(()),
         };
@@ -399,7 +416,9 @@ impl DownloadManager {
             // cleanly rather than append a full response to a partial file.
             drop(response);
             if tokio::fs::try_exists(&part_path).await.unwrap_or(false) {
-                tokio::fs::remove_file(&part_path).await.map_err(|_| DownloadError::Filesystem)?;
+                tokio::fs::remove_file(&part_path)
+                    .await
+                    .map_err(|_| DownloadError::Filesystem)?;
             }
             resume_from = 0;
             response = match self.send_request(&source, 0, &cancellation).await? {
@@ -519,10 +538,14 @@ impl DownloadManager {
                 }
             };
             if response.status().is_redirection() {
-                let location = response.headers().get(LOCATION)
+                let location = response
+                    .headers()
+                    .get(LOCATION)
                     .and_then(|value| value.to_str().ok())
                     .ok_or(DownloadError::InvalidSource)?;
-                let next = url.join(location).map_err(|_| DownloadError::InvalidSource)?;
+                let next = url
+                    .join(location)
+                    .map_err(|_| DownloadError::InvalidSource)?;
                 url = validate_download_url(next.as_str()).await?;
                 continue;
             }
@@ -552,7 +575,10 @@ impl DownloadManager {
 }
 
 fn should_resume_on_startup(state: DownloadState) -> bool {
-    matches!(state, DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading)
+    matches!(
+        state,
+        DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading
+    )
 }
 
 fn destination_matches_job(size: u64, downloaded: u64, total: Option<u64>) -> bool {
@@ -562,7 +588,9 @@ fn destination_matches_job(size: u64, downloaded: u64, total: Option<u64>) -> bo
 fn valid_download_header(name: &str, value: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         && value.len() <= 4096
         && !value.chars().any(char::is_control)
 }
@@ -579,7 +607,9 @@ async fn validate_download_url(raw: &str) -> Result<url::Url, DownloadError> {
         return Err(DownloadError::InvalidSource);
     }
     let host = url.host_str().ok_or(DownloadError::InvalidSource)?;
-    let port = url.port_or_known_default().ok_or(DownloadError::InvalidSource)?;
+    let port = url
+        .port_or_known_default()
+        .ok_or(DownloadError::InvalidSource)?;
     let addresses = tokio::net::lookup_host((host, port))
         .await
         .map_err(|_| DownloadError::Network)?;
@@ -597,14 +627,17 @@ async fn validate_download_url(raw: &str) -> Result<url::Url, DownloadError> {
 }
 
 fn content_range_starts_at(value: &str, expected: u64) -> bool {
-    value.strip_prefix("bytes ")
+    value
+        .strip_prefix("bytes ")
         .and_then(|value| value.split_once('-'))
         .and_then(|(start, _)| start.parse::<u64>().ok())
         == Some(expected)
 }
 
 fn partial_response_starts_at(response: &Response, expected: u64) -> bool {
-    response.headers().get(CONTENT_RANGE)
+    response
+        .headers()
+        .get(CONTENT_RANGE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| content_range_starts_at(value, expected))
 }
@@ -863,11 +896,26 @@ mod tests {
 
     #[test]
     fn restart_resumes_only_nonterminal_download_states() {
-        for state in [DownloadState::Queued, DownloadState::Resolving, DownloadState::Downloading] {
-            assert!(should_resume_on_startup(state), "{state:?} should resume after restart");
+        for state in [
+            DownloadState::Queued,
+            DownloadState::Resolving,
+            DownloadState::Downloading,
+        ] {
+            assert!(
+                should_resume_on_startup(state),
+                "{state:?} should resume after restart"
+            );
         }
-        for state in [DownloadState::Paused, DownloadState::Completed, DownloadState::Failed, DownloadState::Cancelled] {
-            assert!(!should_resume_on_startup(state), "{state:?} is not auto-resumed");
+        for state in [
+            DownloadState::Paused,
+            DownloadState::Completed,
+            DownloadState::Failed,
+            DownloadState::Cancelled,
+        ] {
+            assert!(
+                !should_resume_on_startup(state),
+                "{state:?} is not auto-resumed"
+            );
         }
     }
 
@@ -897,8 +945,20 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_local_download_targets_before_network_access() {
-        assert!(validate_download_url("http://127.0.0.1/file.mp4").await.is_err());
-        assert!(validate_download_url("http://localhost/file.mp4").await.is_err());
-        assert!(validate_download_url("file:///tmp/movie.mp4").await.is_err());
+        assert!(
+            validate_download_url("http://127.0.0.1/file.mp4")
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_download_url("http://localhost/file.mp4")
+                .await
+                .is_err()
+        );
+        assert!(
+            validate_download_url("file:///tmp/movie.mp4")
+                .await
+                .is_err()
+        );
     }
 }

@@ -373,19 +373,31 @@ impl SenzoApp {
             )),
         );
         actions = actions.child(
-            div().flex().gap(px(5.0))
-                .child(ghost_button(format!("addon-move-up-{index}"), "Move up").on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.send(ServiceCommand::MoveAddon { transport_url: move_up_url.clone(), delta: -1 });
-                        cx.notify();
-                    },
-                )))
-                .child(ghost_button(format!("addon-move-down-{index}"), "Move down").on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.send(ServiceCommand::MoveAddon { transport_url: move_down_url.clone(), delta: 1 });
-                        cx.notify();
-                    },
-                ))),
+            div()
+                .flex()
+                .gap(px(5.0))
+                .child(
+                    ghost_button(format!("addon-move-up-{index}"), "Move up").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::MoveAddon {
+                                transport_url: move_up_url.clone(),
+                                delta: -1,
+                            });
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    ghost_button(format!("addon-move-down-{index}"), "Move down").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::MoveAddon {
+                                transport_url: move_down_url.clone(),
+                                delta: 1,
+                            });
+                            cx.notify();
+                        }),
+                    ),
+                ),
         );
         if protected {
             actions = actions.child(badge("PROTECTED", theme::TEXT_MUTED));
@@ -607,7 +619,12 @@ impl SenzoApp {
                     .text_size(px(12.0))
                     .text_color(rgb(theme::TEXT_MUTED))
                     .child(if details.update_available {
-                        format!("v{} → v{} · {}", details.version, details.latest_version.as_deref().unwrap_or("new"), details.transport_url)
+                        format!(
+                            "v{} → v{} · {}",
+                            details.version,
+                            details.latest_version.as_deref().unwrap_or("new"),
+                            details.transport_url
+                        )
                     } else {
                         format!("v{} · {}", details.version, details.transport_url)
                     }),
@@ -674,11 +691,16 @@ impl SenzoApp {
             if details.update_available {
                 let url = details.transport_url.clone();
                 let version = details.latest_version.clone().unwrap_or_default();
-                actions = actions.child(primary_button("addon-modal-update", format!("Update to v{version}"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.send(ServiceCommand::UpgradeInstalledAddon { transport_url: url.clone() });
-                        cx.notify();
-                    })));
+                actions = actions.child(
+                    primary_button("addon-modal-update", format!("Update to v{version}")).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::UpgradeInstalledAddon {
+                                transport_url: url.clone(),
+                            });
+                            cx.notify();
+                        }),
+                    ),
+                );
             }
             if details.local && !details.configuration_required {
                 let url = details.transport_url.clone();

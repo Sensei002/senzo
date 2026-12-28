@@ -19,12 +19,21 @@ use crate::{
 
 fn supports_direct_download(url: &str, format: Option<&str>) -> bool {
     let normalized_format = format.unwrap_or_default().trim().to_ascii_lowercase();
-    if matches!(normalized_format.as_str(), "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" | "ts" | "flv" | "wmv") {
+    if matches!(
+        normalized_format.as_str(),
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" | "ts" | "flv" | "wmv"
+    ) {
         return true;
     }
-    let path = url::Url::parse(url).ok().map(|url| url.path().to_ascii_lowercase()).unwrap_or_default();
-    [".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".flv", ".wmv"]
-        .iter().any(|extension| path.ends_with(*extension))
+    let path = url::Url::parse(url)
+        .ok()
+        .map(|url| url.path().to_ascii_lowercase())
+        .unwrap_or_default();
+    [
+        ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".flv", ".wmv",
+    ]
+    .iter()
+    .any(|extension| path.ends_with(*extension))
 }
 
 impl SenzoApp {
@@ -506,7 +515,8 @@ impl SenzoApp {
 
     fn render_streams(&self, details: &DetailsSnapshot, cx: &mut Context<Self>) -> Div {
         let mut section = div().w_full().flex().flex_col().gap(px(12.0));
-        let stream_count = details.streams.len() + details.plugin_streams.len() + details.direct_streams.len();
+        let stream_count =
+            details.streams.len() + details.plugin_streams.len() + details.direct_streams.len();
         let status = if details.streams_loading || details.external_sources_loading {
             format!("Searching · {stream_count} found")
         } else {
@@ -514,7 +524,10 @@ impl SenzoApp {
         };
         section = section.child(crate::components::section_heading("Streams", status));
 
-        if details.streams.is_empty() && details.plugin_streams.is_empty() && details.direct_streams.is_empty() {
+        if details.streams.is_empty()
+            && details.plugin_streams.is_empty()
+            && details.direct_streams.is_empty()
+        {
             if details.streams_loading || details.external_sources_loading {
                 return section.child(state_panel(
                     "Looking for streams",
@@ -591,104 +604,243 @@ impl SenzoApp {
         }
         if !details.plugin_streams.is_empty() {
             section = section.child(crate::components::section_heading(
-                "Plugin providers", format!("{} result(s)", details.plugin_streams.len()),
+                "Plugin providers",
+                format!("{} result(s)", details.plugin_streams.len()),
             ));
             for (index, stream) in details.plugin_streams.iter().enumerate() {
-                section = section.child(self.render_plugin_stream_row(index, stream, &details.name, cx));
+                section =
+                    section.child(self.render_plugin_stream_row(index, stream, &details.name, cx));
             }
         }
         if !details.direct_streams.is_empty() {
             section = section.child(crate::components::section_heading(
-                "Direct Sources", format!("{} result(s)", details.direct_streams.len()),
+                "Direct Sources",
+                format!("{} result(s)", details.direct_streams.len()),
             ));
             for (index, stream) in details.direct_streams.iter().enumerate() {
-                section = section.child(self.render_direct_stream_row(index, stream, &details.name, cx));
+                section =
+                    section.child(self.render_direct_stream_row(index, stream, &details.name, cx));
             }
         }
         section
     }
 
-    fn render_plugin_stream_row(&self, index: usize, stream: &PluginStreamView, title: &str, cx: &mut Context<Self>) -> Div {
+    fn render_plugin_stream_row(
+        &self,
+        index: usize,
+        stream: &PluginStreamView,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut info = div().flex().flex_col().gap(px(4.0)).flex_1().min_w(px(0.0));
-        info = info.child(div().flex().items_center().gap(px(6.0)).flex_wrap()
-            .child(badge(stream.provider_name.clone(), theme::VIOLET))
-            .child(badge(stream.format.clone().unwrap_or_else(|| "PLUGIN".to_owned()).to_uppercase(), theme::SUCCESS)));
-        info = info.child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(theme::TEXT_PRIMARY)).child(if stream.name.is_empty() { "Plugin stream".to_owned() } else { stream.name.clone() }));
+        info = info.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_wrap()
+                .child(badge(stream.provider_name.clone(), theme::VIOLET))
+                .child(badge(
+                    stream
+                        .format
+                        .clone()
+                        .unwrap_or_else(|| "PLUGIN".to_owned())
+                        .to_uppercase(),
+                    theme::SUCCESS,
+                )),
+        );
+        info = info.child(
+            div()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT_PRIMARY))
+                .child(if stream.name.is_empty() {
+                    "Plugin stream".to_owned()
+                } else {
+                    stream.name.clone()
+                }),
+        );
         if !stream.description.is_empty() {
-            info = info.child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_SECONDARY)).line_clamp(2).child(stream.description.clone()));
+            info = info.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .line_clamp(2)
+                    .child(stream.description.clone()),
+            );
         }
         if let Some(seeders) = stream.seeders {
-            info = info.child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{seeders} seeders")));
+            info = info.child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!("{seeders} seeders")),
+            );
         }
         let mut actions = div().flex().items_center().gap(px(6.0)).flex_none();
-        let link = stream.url.clone().or_else(|| stream.info_hash.as_ref().map(|hash| format!("magnet:?xt=urn:btih:{hash}")));
+        let link = stream.url.clone().or_else(|| {
+            stream
+                .info_hash
+                .as_ref()
+                .map(|hash| format!("magnet:?xt=urn:btih:{hash}"))
+        });
         if let Some(link) = link {
-            actions = actions.child(ghost_button(format!("plugin-stream-copy-{index}"), "Copy").on_click(cx.listener(move |_this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
-            })));
+            actions = actions.child(
+                ghost_button(format!("plugin-stream-copy-{index}"), "Copy").on_click(cx.listener(
+                    move |_this, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                    },
+                )),
+            );
         }
         if let Some(url) = stream.url.clone() {
             let play_url = url.clone();
             let headers = stream.headers.clone();
-            let play_title = if stream.name.is_empty() { title.to_owned() } else { stream.name.clone() };
-            actions = actions.child(primary_button(format!("plugin-stream-play-{index}"), "Play").on_click(cx.listener(move |this, _, _, cx| {
-                this.send(ServiceCommand::PlayExternalStream { url: play_url.clone(), headers: headers.clone(), title: play_title.clone(), subtitle: String::new() });
-                this.navigate(crate::app::Route::Player, cx);
-                cx.notify();
-            })));
+            let play_title = if stream.name.is_empty() {
+                title.to_owned()
+            } else {
+                stream.name.clone()
+            };
+            let download_title = play_title.clone();
+            actions = actions.child(
+                primary_button(format!("plugin-stream-play-{index}"), "Play").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::PlayExternalStream {
+                            url: play_url.clone(),
+                            headers: headers.clone(),
+                            title: play_title.clone(),
+                            subtitle: String::new(),
+                        });
+                        this.navigate(crate::app::Route::Player, cx);
+                        cx.notify();
+                    }),
+                ),
+            );
             if supports_direct_download(&url, stream.format.as_deref()) {
                 let download_url = url.clone();
-                let download_title = play_title.clone();
                 let download_headers = stream.headers.clone();
-                actions = actions.child(secondary_button(format!("plugin-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
-                    this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: download_title.clone(), headers: download_headers.clone() });
-                    this.navigate(crate::app::Route::Tab(crate::app::Tab::Downloads), cx);
-                    cx.notify();
-                })));
+                actions = actions.child(
+                    secondary_button(format!("plugin-stream-download-{index}"), "Download")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadEnqueue {
+                                url: download_url.clone(),
+                                title: download_title.clone(),
+                                headers: download_headers.clone(),
+                            });
+                            this.navigate(crate::app::Route::Tab(crate::app::Tab::Downloads), cx);
+                            cx.notify();
+                        })),
+                );
             }
         } else if stream.info_hash.is_some() {
             actions = actions.child(badge("Torrent · M10", theme::WARNING));
         }
-        panel().p(px(12.0)).flex().items_center().justify_between().gap(px(12.0)).child(info).child(actions)
+        panel()
+            .p(px(12.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(info)
+            .child(actions)
     }
 
-    fn render_direct_stream_row(&self, index: usize, stream: &DirectStreamView, title: &str, cx: &mut Context<Self>) -> Div {
+    fn render_direct_stream_row(
+        &self,
+        index: usize,
+        stream: &DirectStreamView,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut info = div().flex().flex_col().gap(px(4.0)).flex_1().min_w(px(0.0));
-        info = info.child(div().flex().items_center().gap(px(6.0)).flex_wrap()
-            .child(badge(stream.provider_name.clone(), theme::VIOLET))
-            .child(badge(stream.quality.clone(), theme::SUCCESS))
-            .child(badge(stream.video_format.clone().to_uppercase(), theme::TEXT_SECONDARY)));
-        info = info.child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(theme::TEXT_PRIMARY)).child(if stream.name.is_empty() { title.to_owned() } else { stream.name.clone() }));
+        info = info.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_wrap()
+                .child(badge(stream.provider_name.clone(), theme::VIOLET))
+                .child(badge(stream.quality.clone(), theme::SUCCESS))
+                .child(badge(
+                    stream.video_format.clone().to_uppercase(),
+                    theme::TEXT_SECONDARY,
+                )),
+        );
+        info = info.child(
+            div()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT_PRIMARY))
+                .child(if stream.name.is_empty() {
+                    title.to_owned()
+                } else {
+                    stream.name.clone()
+                }),
+        );
         if !stream.language.is_empty() {
-            info = info.child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(stream.language.clone()));
+            info = info.child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(stream.language.clone()),
+            );
         }
         let url = stream.url.clone();
         let headers = stream.headers.clone();
-        let play_title = if stream.name.is_empty() { title.to_owned() } else { stream.name.clone() };
+        let play_title = if stream.name.is_empty() {
+            title.to_owned()
+        } else {
+            stream.name.clone()
+        };
         let copy_url = url.clone();
-        let mut actions = div().flex().items_center().gap(px(6.0)).flex_none()
-            .child(ghost_button(format!("direct-stream-copy-{index}"), "Copy").on_click(cx.listener(move |_this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
-            })));
+        let mut actions = div().flex().items_center().gap(px(6.0)).flex_none().child(
+            ghost_button(format!("direct-stream-copy-{index}"), "Copy").on_click(cx.listener(
+                move |_this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
+                },
+            )),
+        );
         let play_url = url.clone();
         let play_headers = headers.clone();
         let action_title = play_title.clone();
-        actions = actions.child(primary_button(format!("direct-stream-play-{index}"), "Play").on_click(cx.listener(move |this, _, _, cx| {
-            this.send(ServiceCommand::PlayExternalStream { url: play_url.clone(), headers: play_headers.clone(), title: action_title.clone(), subtitle: String::new() });
-            this.navigate(crate::app::Route::Player, cx);
-            cx.notify();
-        })));
+        actions = actions.child(
+            primary_button(format!("direct-stream-play-{index}"), "Play").on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.send(ServiceCommand::PlayExternalStream {
+                        url: play_url.clone(),
+                        headers: play_headers.clone(),
+                        title: action_title.clone(),
+                        subtitle: String::new(),
+                    });
+                    this.navigate(crate::app::Route::Player, cx);
+                    cx.notify();
+                },
+            )),
+        );
         if supports_direct_download(&url, Some(stream.video_format.as_str())) {
             let download_url = url;
-            actions = actions.child(secondary_button(format!("direct-stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
-                this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: play_title.clone(), headers: headers.clone() });
-                this.navigate(crate::app::Route::Tab(crate::app::Tab::Downloads), cx);
-                cx.notify();
-            })));
+            actions = actions.child(
+                secondary_button(format!("direct-stream-download-{index}"), "Download").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::DownloadEnqueue {
+                            url: download_url.clone(),
+                            title: play_title.clone(),
+                            headers: headers.clone(),
+                        });
+                        this.navigate(crate::app::Route::Tab(crate::app::Tab::Downloads), cx);
+                        cx.notify();
+                    }),
+                ),
+            );
         }
-        panel().p(px(12.0)).flex().items_center().justify_between().gap(px(12.0)).child(info).child(actions)
+        panel()
+            .p(px(12.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(info)
+            .child(actions)
     }
 
     fn render_stream_row(&self, index: usize, stream: &StreamView, cx: &mut Context<Self>) -> Div {
@@ -759,13 +911,29 @@ impl SenzoApp {
             )),
         );
         if direct && !stream.is_youtube {
-            if let Some(download_url) = stream.url.clone().filter(|url| supports_direct_download(url, None)) {
-                let download_title = if stream.name.is_empty() { "SENZO download".to_owned() } else { stream.name.clone() };
-                actions = actions.child(secondary_button(format!("stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
-                    this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: download_title.clone(), headers: Vec::new() });
-                    this.navigate(crate::app::Route::Tab(crate::app::Tab::Downloads), cx);
-                    cx.notify();
-                })));
+            if let Some(download_url) = stream
+                .url
+                .clone()
+                .filter(|url| supports_direct_download(url, None))
+            {
+                let download_title = if stream.name.is_empty() {
+                    "SENZO download".to_owned()
+                } else {
+                    stream.name.clone()
+                };
+                actions = actions.child(
+                    secondary_button(format!("stream-download-{index}"), "Download").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadEnqueue {
+                                url: download_url.clone(),
+                                title: download_title.clone(),
+                                headers: Vec::new(),
+                            });
+                            this.navigate(crate::app::Route::Tab(crate::app::Tab::Downloads), cx);
+                            cx.notify();
+                        }),
+                    ),
+                );
             }
         }
 
@@ -781,16 +949,27 @@ impl SenzoApp {
     }
 }
 
-
 #[cfg(test)]
 mod external_download_tests {
     use super::supports_direct_download;
 
     #[test]
     fn direct_downloads_only_accept_known_media_files() {
-        assert!(supports_direct_download("https://cdn.example/video.mkv?token=secret", None));
-        assert!(supports_direct_download("https://cdn.example/media", Some("mp4")));
-        assert!(!supports_direct_download("https://cdn.example/master.m3u8", None));
-        assert!(!supports_direct_download("https://www.youtube.com/watch?v=abc", None));
+        assert!(supports_direct_download(
+            "https://cdn.example/video.mkv?token=secret",
+            None
+        ));
+        assert!(supports_direct_download(
+            "https://cdn.example/media",
+            Some("mp4")
+        ));
+        assert!(!supports_direct_download(
+            "https://cdn.example/master.m3u8",
+            None
+        ));
+        assert!(!supports_direct_download(
+            "https://www.youtube.com/watch?v=abc",
+            None
+        ));
     }
 }

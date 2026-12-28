@@ -361,7 +361,6 @@ pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedS
         )
 }
 
-
 /// A visibly disabled action. Disabled controls are deliberately not tab stops
 /// and have no click handler to prevent keyboard or pointer activation.
 pub fn disabled_button(label: impl Into<SharedString>) -> Div {

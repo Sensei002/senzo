@@ -21,7 +21,12 @@ impl SenzoApp {
 
         // Category shortcuts (Movies, Shows, Anime, Kids) map to real Discover
         // type/genre selections so the routes behave like the Slint client.
-        let mut category_row = div().w_full().flex().items_center().flex_wrap().gap(px(8.0));
+        let mut category_row = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(8.0));
         for category in DiscoverCategory::ALL {
             let selected = self.discover_category == category;
             category_row = category_row.child(

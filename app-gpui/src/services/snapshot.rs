@@ -21,7 +21,9 @@ use stremio_core::{
     },
 };
 
-use crate::{direct_sources::DirectSourcesSnapshot, plugins::PluginsSnapshot, services::model::AppModel};
+use crate::{
+    direct_sources::DirectSourcesSnapshot, plugins::PluginsSnapshot, services::model::AppModel,
+};
 
 /// Maximum number of cards projected for one shelf in the GPUI frontend.
 /// The core still keeps its full catalog preview; rendering bounds are a UI
@@ -1583,12 +1585,26 @@ fn stream_view(addon_base: &url::Url, stream: &Stream) -> StreamView {
         StreamSource::Url { url } => (Some(url.to_string()), None, None, false, false),
         StreamSource::YouTube { yt_id } => (
             Some(format!("https://www.youtube.com/watch?v={yt_id}")),
-            None, None, false, true,
-        ),
-        StreamSource::Torrent { info_hash, file_idx, .. } => (
             None,
-            Some(info_hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
-            *file_idx, true, false,
+            None,
+            false,
+            true,
+        ),
+        StreamSource::Torrent {
+            info_hash,
+            file_idx,
+            ..
+        } => (
+            None,
+            Some(
+                info_hash
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>(),
+            ),
+            *file_idx,
+            true,
+            false,
         ),
         _ => (None, None, None, false, false),
     };
@@ -1695,12 +1711,15 @@ fn project_addon_details(model: &AppModel) -> Option<AddonDetailsView> {
         Loadable::Err(error) => Some(error.to_string()),
         _ => None,
     });
-    let update_available = local.zip(remote_descriptor).is_some_and(|(installed, latest)| {
-        installed.transport_url == latest.transport_url
-            && installed.manifest.id == latest.manifest.id
-            && latest.manifest.version > installed.manifest.version
-    });
-    let latest_version = remote_descriptor.map(|descriptor| descriptor.manifest.version.to_string());
+    let update_available = local
+        .zip(remote_descriptor)
+        .is_some_and(|(installed, latest)| {
+            installed.transport_url == latest.transport_url
+                && installed.manifest.id == latest.manifest.id
+                && latest.manifest.version > installed.manifest.version
+        });
+    let latest_version =
+        remote_descriptor.map(|descriptor| descriptor.manifest.version.to_string());
     let descriptor = local.or(remote_descriptor);
     let Some(descriptor) = descriptor else {
         return Some(AddonDetailsView {

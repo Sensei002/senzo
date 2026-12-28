@@ -2,7 +2,8 @@
 //! sections (Plugins, Downloads).
 
 use gpui::{
-    Context, Div, FontWeight, KeyDownEvent, SharedString, Stateful, div, prelude::*, px, relative, rgb,
+    Context, Div, FontWeight, KeyDownEvent, SharedString, Stateful, div, prelude::*, px, relative,
+    rgb,
 };
 
 use stremio_core::types::profile::Settings as ProfileSettings;
@@ -11,8 +12,8 @@ use crate::{
     app::{SenzoApp, SettingsSection},
     backend::ServiceCommand,
     components::{
-        badge, chip, danger_button, ghost_button, panel, primary_button, secondary_button, section_heading,
-        state_panel, text_input_shell, toggle_switch,
+        badge, chip, danger_button, ghost_button, panel, primary_button, secondary_button,
+        section_heading, state_panel, text_input_shell, toggle_switch,
     },
     theme,
 };
@@ -822,7 +823,14 @@ impl SenzoApp {
         let direct = self.snapshot.direct_sources.clone();
         let mut content = div().w_full().flex().flex_col().gap(px(18.0));
 
-        content = content.child(section_heading("Nuvio-compatible plugin providers", if plugins.config.enabled { "ENABLED" } else { "DISABLED" }));
+        content = content.child(section_heading(
+            "Nuvio-compatible plugin providers",
+            if plugins.config.enabled {
+                "ENABLED"
+            } else {
+                "DISABLED"
+            },
+        ));
         content = content.child(
             div().w_full().flex().items_center().justify_between().gap(px(12.0))
                 .child(div().flex_1().flex().flex_col().gap(px(3.0))
@@ -837,20 +845,43 @@ impl SenzoApp {
                 )
         );
         content = content.child(
-            div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                .child(div().flex_1().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Group sources by repository"))
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
                 .child(
-                    secondary_button("plugins-group-toggle", if plugins.config.group_by_repository { "Grouped" } else { "Flat list" })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.send(ServiceCommand::PluginSetGrouped(!this.snapshot.plugins.config.group_by_repository));
-                            cx.notify();
-                        }))
+                    div()
+                        .flex_1()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("Group sources by repository"),
                 )
-                .child(secondary_button("plugins-refresh-all", "Refresh all")
+                .child(
+                    secondary_button(
+                        "plugins-group-toggle",
+                        if plugins.config.group_by_repository {
+                            "Grouped"
+                        } else {
+                            "Flat list"
+                        },
+                    )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(ServiceCommand::PluginRefreshAll);
+                        this.send(ServiceCommand::PluginSetGrouped(
+                            !this.snapshot.plugins.config.group_by_repository,
+                        ));
                         cx.notify();
-                    })))
+                    })),
+                )
+                .child(
+                    secondary_button("plugins-refresh-all", "Refresh all").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.send(ServiceCommand::PluginRefreshAll);
+                            cx.notify();
+                        },
+                    )),
+                ),
         );
 
         let repo_input = text_input_shell(
@@ -869,8 +900,17 @@ impl SenzoApp {
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
             let key = event.keystroke.key.as_str();
             match key {
-                "backspace" => { cx.stop_propagation(); this.plugin_repo_input.pop(); cx.notify(); }
-                "escape" => { cx.stop_propagation(); this.plugin_repo_input.clear(); this.plugin_repo_focused = false; cx.notify(); }
+                "backspace" => {
+                    cx.stop_propagation();
+                    this.plugin_repo_input.pop();
+                    cx.notify();
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    this.plugin_repo_input.clear();
+                    this.plugin_repo_focused = false;
+                    cx.notify();
+                }
                 "enter" => {
                     cx.stop_propagation();
                     let url = this.plugin_repo_input.trim().to_owned();
@@ -895,79 +935,206 @@ impl SenzoApp {
             }
         }));
         content = content.child(
-            panel().p(px(14.0)).flex().items_center().gap(px(10.0))
+            panel()
+                .p(px(14.0))
+                .flex()
+                .items_center()
+                .gap(px(10.0))
                 .child(repo_input)
-                .child(primary_button("plugin-add-repository", "Add repository")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let url = this.plugin_repo_input.trim().to_owned();
-                        if !url.is_empty() {
-                            this.send(ServiceCommand::PluginAddRepository(url));
-                            this.plugin_repo_input.clear();
-                        }
-                        cx.notify();
-                    })))
+                .child(
+                    primary_button("plugin-add-repository", "Add repository").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            let url = this.plugin_repo_input.trim().to_owned();
+                            if !url.is_empty() {
+                                this.send(ServiceCommand::PluginAddRepository(url));
+                                this.plugin_repo_input.clear();
+                            }
+                            cx.notify();
+                        }),
+                    ),
+                ),
         );
 
         if let Some(error) = plugins.error.as_deref() {
             content = content.child(state_panel("Plugin action failed", error, theme::DANGER));
         } else if !plugins.message.is_empty() {
-            content = content.child(state_panel("Plugin status", &plugins.message, theme::TEXT_SECONDARY));
+            content = content.child(state_panel(
+                "Plugin status",
+                &plugins.message,
+                theme::TEXT_SECONDARY,
+            ));
         }
 
-        content = content.child(section_heading("Repositories", &format!("{} installed", plugins.config.repositories.len())));
+        content = content.child(section_heading(
+            "Repositories",
+            &format!("{} installed", plugins.config.repositories.len()),
+        ));
         for (index, repository) in plugins.config.repositories.iter().enumerate() {
             let url = repository.manifest_url.clone();
+            let toggle_url = url.clone();
+            let refresh_url = url.clone();
+            let remove_url = url.clone();
             let repository_enabled = repository.enabled;
-            let provider_count = plugins.config.providers.iter().filter(|provider| provider.repository_url == url).count();
-            let status = plugins.repository_status.iter().find(|(key, _)| key == &url).map(|(_, status)| status.clone()).unwrap_or_default();
+            let provider_count = plugins
+                .config
+                .providers
+                .iter()
+                .filter(|provider| provider.repository_url == url)
+                .count();
+            let status = plugins
+                .repository_status
+                .iter()
+                .find(|(key, _)| key == &url)
+                .map(|(_, status)| status.clone())
+                .unwrap_or_default();
             content = content.child(
-                panel().p(px(14.0)).flex().flex_col().gap(px(8.0))
-                    .child(div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                        .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(3.0))
-                            .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(repository.name.clone()))
-                            .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {} provider(s)", repository.version, provider_count))))
-                        .child(secondary_button(format!("plugin-repo-toggle-{index}"), if repository.enabled { "Enabled" } else { "Disabled" })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::PluginSetRepositoryEnabled { url: url.clone(), enabled: !repository_enabled });
-                                cx.notify();
-                            })))
+                panel()
+                    .p(px(14.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(3.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .child(repository.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .child(format!(
+                                                "{} · {} provider(s)",
+                                                repository.version, provider_count
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("plugin-repo-toggle-{index}"),
+                                    if repository.enabled {
+                                        "Enabled"
+                                    } else {
+                                        "Disabled"
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(ServiceCommand::PluginSetRepositoryEnabled {
+                                            url: toggle_url.clone(),
+                                            enabled: !repository_enabled,
+                                        });
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     )
-                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(repository.manifest_url.clone()))
-                    .child(if status.message.is_empty() { div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child("Not refreshed in this session") } else { div().text_size(px(10.0)).text_color(rgb(if status.error { theme::DANGER } else { theme::SUCCESS })).child(status.message) })
-                    .child(div().flex().gap(px(8.0)).child(secondary_button(format!("plugin-repo-refresh-{index}"), "Refresh")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::PluginRefreshRepository(url.clone()));
-                            cx.notify();
-                        })))
-                        .child(secondary_button(format!("plugin-repo-remove-{index}"), "Remove")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::PluginRemoveRepository(url.clone()));
-                                cx.notify();
-                            }))))
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(repository.manifest_url.clone()),
+                    )
+                    .child(if status.message.is_empty() {
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Not refreshed in this session")
+                    } else {
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(if status.error {
+                                theme::DANGER
+                            } else {
+                                theme::SUCCESS
+                            }))
+                            .child(status.message)
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(
+                                secondary_button(format!("plugin-repo-refresh-{index}"), "Refresh")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.send(ServiceCommand::PluginRefreshRepository(
+                                            refresh_url.clone(),
+                                        ));
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                secondary_button(format!("plugin-repo-remove-{index}"), "Remove")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.send(ServiceCommand::PluginRemoveRepository(
+                                            remove_url.clone(),
+                                        ));
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             );
         }
 
-        content = content.child(section_heading("Providers", &format!("{} available", plugins.config.providers.len())));
+        content = content.child(section_heading(
+            "Providers",
+            &format!("{} available", plugins.config.providers.len()),
+        ));
         if plugins.config.providers.is_empty() {
             content = content.child(state_panel("No plugin providers loaded", "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.", theme::TEXT_SECONDARY));
         }
         let mut provider_indices = (0..plugins.config.providers.len()).collect::<Vec<_>>();
         if plugins.config.group_by_repository {
-            provider_indices.sort_by_key(|index| plugins.config.repositories.iter()
-                .position(|repository| repository.manifest_url == plugins.config.providers[*index].repository_url)
-                .unwrap_or(usize::MAX));
+            provider_indices.sort_by_key(|index| {
+                plugins
+                    .config
+                    .repositories
+                    .iter()
+                    .position(|repository| {
+                        repository.manifest_url == plugins.config.providers[*index].repository_url
+                    })
+                    .unwrap_or(usize::MAX)
+            });
         }
         let mut active_provider_repository: Option<String> = None;
         for index in provider_indices {
             let provider = &plugins.config.providers[index];
-            if plugins.config.group_by_repository && active_provider_repository.as_deref() != Some(provider.repository_url.as_str()) {
+            if plugins.config.group_by_repository
+                && active_provider_repository.as_deref() != Some(provider.repository_url.as_str())
+            {
                 active_provider_repository = Some(provider.repository_url.clone());
-                let repository_name = plugins.config.repositories.iter()
+                let repository_name = plugins
+                    .config
+                    .repositories
+                    .iter()
                     .find(|repository| repository.manifest_url == provider.repository_url)
                     .map(|repository| repository.name.clone())
                     .unwrap_or_else(|| provider.repository_url.clone());
-                let count = plugins.config.providers.iter().filter(|item| item.repository_url == provider.repository_url).count();
-                content = content.child(section_heading(&repository_name, &format!("{count} provider(s)")));
+                let count = plugins
+                    .config
+                    .providers
+                    .iter()
+                    .filter(|item| item.repository_url == provider.repository_url)
+                    .count();
+                content = content.child(section_heading(
+                    &repository_name,
+                    &format!("{count} provider(s)"),
+                ));
             }
             let key = provider.key.clone();
             let toggle_key = key.clone();
@@ -975,26 +1142,102 @@ impl SenzoApp {
             let settings_key = key.clone();
             let provider_settings = provider.settings.clone();
             let enabled = provider.enabled;
-            let status = plugins.provider_status.iter().find(|(item, _)| item == &key).map(|(_, status)| status.clone()).unwrap_or_default();
+            let status = plugins
+                .provider_status
+                .iter()
+                .find(|(item, _)| item == &key)
+                .map(|(_, status)| status.clone())
+                .unwrap_or_default();
             content = content.child(
-                panel().p(px(12.0)).flex().flex_col().gap(px(7.0))
-                    .child(div().flex().items_center().justify_between().gap(px(10.0))
-                        .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                            .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(provider.name.clone()))
-                            .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(provider.description.clone())))
-                        .child(secondary_button(format!("plugin-provider-toggle-{index}"), if enabled { "Enabled" } else { "Enable" })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::PluginSetProviderEnabled { key: toggle_key.clone(), enabled: !enabled });
-                                cx.notify();
-                            })))
+                panel()
+                    .p(px(12.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(7.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .child(provider.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .child(provider.description.clone()),
+                                    ),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("plugin-provider-toggle-{index}"),
+                                    if enabled { "Enabled" } else { "Enable" },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(ServiceCommand::PluginSetProviderEnabled {
+                                            key: toggle_key.clone(),
+                                            enabled: !enabled,
+                                        });
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     )
-                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {} · {}", provider.supported_types.join(", "), if provider.languages.is_empty() { "languages unspecified".to_owned() } else { provider.languages.join(", ") }, if provider.formats.is_empty() { "formats unspecified".to_owned() } else { provider.formats.join(", ") })))
-                    .child(if status.message.is_empty() { div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child("Not tested") } else { div().text_size(px(10.0)).text_color(rgb(if status.error { theme::DANGER } else { theme::SUCCESS })).child(status.message) })
-                    .child(secondary_button(format!("plugin-provider-test-{index}"), "Test script")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::PluginTestProvider(test_key.clone()));
-                            cx.notify();
-                        })))
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!(
+                                "{} · {} · {}",
+                                provider.supported_types.join(", "),
+                                if provider.languages.is_empty() {
+                                    "languages unspecified".to_owned()
+                                } else {
+                                    provider.languages.join(", ")
+                                },
+                                if provider.formats.is_empty() {
+                                    "formats unspecified".to_owned()
+                                } else {
+                                    provider.formats.join(", ")
+                                }
+                            )),
+                    )
+                    .child(if status.message.is_empty() {
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Not tested")
+                    } else {
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(if status.error {
+                                theme::DANGER
+                            } else {
+                                theme::SUCCESS
+                            }))
+                            .child(status.message)
+                    })
+                    .child(
+                        secondary_button(format!("plugin-provider-test-{index}"), "Test script")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::PluginTestProvider(test_key.clone()));
+                                cx.notify();
+                            })),
+                    )
                     .child(if provider.has_settings {
                         if self.plugin_settings_key.as_deref() == Some(provider.key.as_str()) {
                             let settings_input = text_input_shell(
@@ -1012,50 +1255,99 @@ impl SenzoApp {
                             }))
                             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                                 match event.keystroke.key.as_str() {
-                                    "backspace" => { cx.stop_propagation(); this.plugin_settings_input.pop(); cx.notify(); }
-                                    "escape" => { cx.stop_propagation(); this.plugin_settings_key = None; this.plugin_settings_focused = false; cx.notify(); }
+                                    "backspace" => {
+                                        cx.stop_propagation();
+                                        this.plugin_settings_input.pop();
+                                        cx.notify();
+                                    }
+                                    "escape" => {
+                                        cx.stop_propagation();
+                                        this.plugin_settings_key = None;
+                                        this.plugin_settings_focused = false;
+                                        cx.notify();
+                                    }
                                     "enter" => {
                                         cx.stop_propagation();
                                         if let Some(key) = this.plugin_settings_key.clone() {
-                                            this.send(ServiceCommand::PluginSetProviderSettings { key, json: this.plugin_settings_input.clone() });
+                                            this.send(ServiceCommand::PluginSetProviderSettings {
+                                                key,
+                                                json: this.plugin_settings_input.clone(),
+                                            });
                                             this.plugin_settings_key = None;
                                             this.plugin_settings_focused = false;
                                         }
                                         cx.notify();
                                     }
-                                    _ => if let Some(ch) = event.keystroke.key_char.as_deref()
-                                        && !ch.is_empty() && !event.keystroke.modifiers.control
-                                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt {
-                                        cx.stop_propagation(); this.plugin_settings_input.push_str(ch); cx.notify();
+                                    _ => {
+                                        if let Some(ch) = event.keystroke.key_char.as_deref()
+                                            && !ch.is_empty()
+                                            && !event.keystroke.modifiers.control
+                                            && !event.keystroke.modifiers.platform
+                                            && !event.keystroke.modifiers.alt
+                                        {
+                                            cx.stop_propagation();
+                                            this.plugin_settings_input.push_str(ch);
+                                            cx.notify();
+                                        }
                                     }
                                 }
                             }));
-                            div().flex().items_center().gap(px(8.0)).child(settings_input)
-                                .child(primary_button(format!("plugin-provider-settings-save-{index}"), "Save")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(key) = this.plugin_settings_key.clone() {
-                                            this.send(ServiceCommand::PluginSetProviderSettings { key, json: this.plugin_settings_input.clone() });
-                                            this.plugin_settings_key = None;
-                                            this.plugin_settings_focused = false;
-                                        }
-                                        cx.notify();
-                                    })))
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(settings_input)
+                                .child(
+                                    primary_button(
+                                        format!("plugin-provider-settings-save-{index}"),
+                                        "Save",
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            if let Some(key) = this.plugin_settings_key.clone() {
+                                                this.send(
+                                                    ServiceCommand::PluginSetProviderSettings {
+                                                        key,
+                                                        json: this.plugin_settings_input.clone(),
+                                                    },
+                                                );
+                                                this.plugin_settings_key = None;
+                                                this.plugin_settings_focused = false;
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
                         } else {
-                            div().child(secondary_button(format!("plugin-provider-settings-edit-{index}"), "Settings")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.plugin_settings_key = Some(settings_key.clone());
-                                    this.plugin_settings_input = provider_settings.clone();
-                                    this.plugin_settings_focused = false;
-                                    cx.notify();
-                                })))
+                            div().child(
+                                secondary_button(
+                                    format!("plugin-provider-settings-edit-{index}"),
+                                    "Settings",
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.plugin_settings_key = Some(settings_key.clone());
+                                        this.plugin_settings_input = provider_settings.clone();
+                                        this.plugin_settings_focused = false;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
                         }
                     } else {
                         div()
-                    })
+                    }),
             );
         }
 
-        content = content.child(section_heading("Direct Sources", if direct.config.enabled { "ENABLED" } else { "DISABLED" }));
+        content = content.child(section_heading(
+            "Direct Sources",
+            if direct.config.enabled {
+                "ENABLED"
+            } else {
+                "DISABLED"
+            },
+        ));
         content = content.child(
             div().w_full().flex().items_center().justify_between().gap(px(12.0))
                 .child(div().flex_1().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Independent authorized providers. These do not install Stremio add-ons or execute remote scripts."))
@@ -1068,85 +1360,244 @@ impl SenzoApp {
         if let Some(error) = direct.status.error.as_deref() {
             content = content.child(state_panel("Direct Sources error", error, theme::DANGER));
         } else {
-            content = content.child(state_panel("Direct Sources status", &direct.status.message, theme::TEXT_SECONDARY));
+            content = content.child(state_panel(
+                "Direct Sources status",
+                &direct.status.message,
+                theme::TEXT_SECONDARY,
+            ));
         }
-        content = content.child(section_heading("Built-in providers", "Open-license sources only"));
+        content = content.child(section_heading(
+            "Built-in providers",
+            "Open-license sources only",
+        ));
         for definition in crate::direct_sources::types::builtin_definitions() {
             let id = definition.id.to_owned();
             let toggle_id = id.clone();
             let validate_id = id.clone();
             let enabled = direct.config.builtin_enabled(definition.id);
-            let health = direct.health.iter().find(|(key, _)| key == &id).map(|(_, health)| health.status.clone()).unwrap_or_else(|| "Not checked".to_owned());
+            let health = direct
+                .health
+                .iter()
+                .find(|(key, _)| key == &id)
+                .map(|(_, health)| health.status.clone())
+                .unwrap_or_else(|| "Not checked".to_owned());
             content = content.child(
-                panel().p(px(12.0)).flex().items_center().gap(px(10.0))
-                    .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                        .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(definition.name))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(definition.description))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(health)))
-                    .child(secondary_button(format!("direct-builtin-toggle-{id}"), if enabled { "Enabled" } else { "Enable" })
+                panel()
+                    .p(px(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .child(definition.name),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(definition.description),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(health),
+                            ),
+                    )
+                    .child(
+                        secondary_button(
+                            format!("direct-builtin-toggle-{id}"),
+                            if enabled { "Enabled" } else { "Enable" },
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::DirectToggleProvider { id: toggle_id.clone(), enabled: !enabled });
+                            this.send(ServiceCommand::DirectToggleProvider {
+                                id: toggle_id.clone(),
+                                enabled: !enabled,
+                            });
                             cx.notify();
-                        })))
-                    .child(secondary_button(format!("direct-builtin-validate-{id}"), "Check")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::DirectValidate(validate_id.clone()));
-                            cx.notify();
-                        })))
+                        })),
+                    )
+                    .child(
+                        secondary_button(format!("direct-builtin-validate-{id}"), "Check")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::DirectValidate(validate_id.clone()));
+                                cx.notify();
+                            })),
+                    ),
             );
         }
 
         content = content.child(section_heading("Add a custom source", "M3U or JSON feed"));
-        let name_input = text_input_shell("direct-source-name", &self.direct_source_name_input, "Source name", self.direct_source_name_focused, &self.direct_source_name_focus)
-            .flex_1()
-            .on_click(cx.listener(|this, _, window, cx| { this.direct_source_name_focused = true; window.focus(&this.direct_source_name_focus, cx); cx.notify(); }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                match event.keystroke.key.as_str() {
-                    "backspace" => { cx.stop_propagation(); this.direct_source_name_input.pop(); cx.notify(); }
-                    "escape" => { cx.stop_propagation(); this.direct_source_name_input.clear(); this.direct_source_name_focused = false; cx.notify(); }
-                    _ => if let Some(ch) = event.keystroke.key_char.as_deref() && !ch.is_empty() && !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt { cx.stop_propagation(); this.direct_source_name_input.push_str(ch); cx.notify(); }
-                }
-            }));
-        let url_input = text_input_shell("direct-source-url", &self.direct_source_url_input, "https://example.com/playlist.m3u", self.direct_source_url_focused, &self.direct_source_url_focus)
-            .flex_1()
-            .on_click(cx.listener(|this, _, window, cx| { this.direct_source_url_focused = true; window.focus(&this.direct_source_url_focus, cx); cx.notify(); }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                match event.keystroke.key.as_str() {
-                    "backspace" => { cx.stop_propagation(); this.direct_source_url_input.pop(); cx.notify(); }
-                    "escape" => { cx.stop_propagation(); this.direct_source_url_input.clear(); this.direct_source_url_focused = false; cx.notify(); }
-                    _ => if let Some(ch) = event.keystroke.key_char.as_deref() && !ch.is_empty() && !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt { cx.stop_propagation(); this.direct_source_url_input.push_str(ch); cx.notify(); }
-                }
-            }));
-        content = content.child(panel().p(px(12.0)).flex().flex_col().gap(px(8.0))
-            .child(name_input)
-            .child(url_input)
-            .child(div().flex().gap(px(8.0))
-                .child(chip("direct-kind-m3u", "M3U playlist", self.direct_source_kind == crate::direct_sources::types::CustomSourceKind::M3u)
-                    .on_click(cx.listener(|this, _, _, cx| { this.direct_source_kind = crate::direct_sources::types::CustomSourceKind::M3u; cx.notify(); })))
-                .child(chip("direct-kind-json", "JSON feed", self.direct_source_kind == crate::direct_sources::types::CustomSourceKind::JsonFeed)
-                    .on_click(cx.listener(|this, _, _, cx| { this.direct_source_kind = crate::direct_sources::types::CustomSourceKind::JsonFeed; cx.notify(); })))
-            )
-            .child(primary_button("direct-source-save", "Save custom source")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let name = this.direct_source_name_input.trim().to_owned();
-                    let url = this.direct_source_url_input.trim().to_owned();
-                    if !name.is_empty() && !url.is_empty() {
-                        this.send(ServiceCommand::DirectSaveCustom {
-                            id: this.direct_source_edit_id.clone(), name, url, kind: this.direct_source_kind,
-                            content_types: vec!["movie".to_owned(), "series".to_owned()],
-                            formats: if this.direct_source_kind == crate::direct_sources::types::CustomSourceKind::M3u { vec!["m3u8".to_owned(), "mp4".to_owned()] } else { vec!["m3u8".to_owned(), "mpd".to_owned(), "mp4".to_owned(), "mkv".to_owned(), "webm".to_owned()] },
-                            enabled: true,
-                        });
-                        this.direct_source_name_input.clear();
-                        this.direct_source_url_input.clear();
-                        this.direct_source_edit_id = None;
-                    }
+        let name_input = text_input_shell(
+            "direct-source-name",
+            &self.direct_source_name_input,
+            "Source name",
+            self.direct_source_name_focused,
+            &self.direct_source_name_focus,
+        )
+        .flex_1()
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.direct_source_name_focused = true;
+            window.focus(&this.direct_source_name_focus, cx);
+            cx.notify();
+        }))
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            match event.keystroke.key.as_str() {
+                "backspace" => {
+                    cx.stop_propagation();
+                    this.direct_source_name_input.pop();
                     cx.notify();
-                }))
-            )
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    this.direct_source_name_input.clear();
+                    this.direct_source_name_focused = false;
+                    cx.notify();
+                }
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        cx.stop_propagation();
+                        this.direct_source_name_input.push_str(ch);
+                        cx.notify();
+                    }
+                }
+            }
+        }));
+        let url_input = text_input_shell(
+            "direct-source-url",
+            &self.direct_source_url_input,
+            "https://example.com/playlist.m3u",
+            self.direct_source_url_focused,
+            &self.direct_source_url_focus,
+        )
+        .flex_1()
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.direct_source_url_focused = true;
+            window.focus(&this.direct_source_url_focus, cx);
+            cx.notify();
+        }))
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            match event.keystroke.key.as_str() {
+                "backspace" => {
+                    cx.stop_propagation();
+                    this.direct_source_url_input.pop();
+                    cx.notify();
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    this.direct_source_url_input.clear();
+                    this.direct_source_url_focused = false;
+                    cx.notify();
+                }
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        cx.stop_propagation();
+                        this.direct_source_url_input.push_str(ch);
+                        cx.notify();
+                    }
+                }
+            }
+        }));
+        content = content.child(
+            panel()
+                .p(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(name_input)
+                .child(url_input)
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(
+                            chip(
+                                "direct-kind-m3u",
+                                "M3U playlist",
+                                self.direct_source_kind
+                                    == crate::direct_sources::types::CustomSourceKind::M3u,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.direct_source_kind =
+                                    crate::direct_sources::types::CustomSourceKind::M3u;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            chip(
+                                "direct-kind-json",
+                                "JSON feed",
+                                self.direct_source_kind
+                                    == crate::direct_sources::types::CustomSourceKind::JsonFeed,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.direct_source_kind =
+                                    crate::direct_sources::types::CustomSourceKind::JsonFeed;
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    primary_button("direct-source-save", "Save custom source").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            let name = this.direct_source_name_input.trim().to_owned();
+                            let url = this.direct_source_url_input.trim().to_owned();
+                            if !name.is_empty() && !url.is_empty() {
+                                this.send(ServiceCommand::DirectSaveCustom {
+                                    id: this.direct_source_edit_id.clone(),
+                                    name,
+                                    url,
+                                    kind: this.direct_source_kind,
+                                    content_types: vec!["movie".to_owned(), "series".to_owned()],
+                                    formats: if this.direct_source_kind
+                                        == crate::direct_sources::types::CustomSourceKind::M3u
+                                    {
+                                        vec!["m3u8".to_owned(), "mp4".to_owned()]
+                                    } else {
+                                        vec![
+                                            "m3u8".to_owned(),
+                                            "mpd".to_owned(),
+                                            "mp4".to_owned(),
+                                            "mkv".to_owned(),
+                                            "webm".to_owned(),
+                                        ]
+                                    },
+                                    enabled: true,
+                                });
+                                this.direct_source_name_input.clear();
+                                this.direct_source_url_input.clear();
+                                this.direct_source_edit_id = None;
+                            }
+                            cx.notify();
+                        }),
+                    ),
+                ),
         );
 
-        content = content.child(section_heading("My custom sources", &format!("{} saved", direct.config.custom.len())));
+        content = content.child(section_heading(
+            "My custom sources",
+            &format!("{} saved", direct.config.custom.len()),
+        ));
         for (index, source) in direct.config.custom.iter().enumerate() {
             let id = source.id.clone();
             let toggle_id = id.clone();
@@ -1154,67 +1605,233 @@ impl SenzoApp {
             let validate_id = id.clone();
             let remove_id = id.clone();
             let enabled = source.enabled;
-            let status = direct.health.iter().find(|(key, _)| key == &id).map(|(_, health)| health.status.clone()).unwrap_or_else(|| "Not checked".to_owned());
-            content = content.child(panel().p(px(12.0)).flex().flex_col().gap(px(7.0))
-                .child(div().flex().items_center().justify_between().gap(px(10.0))
-                    .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                        .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(source.name.clone()))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", source.kind.label(), source.url))))
-                    .child(secondary_button(format!("direct-custom-toggle-{index}"), if enabled { "Enabled" } else { "Enable" })
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectToggleProvider { id: toggle_id.clone(), enabled: !enabled }); cx.notify(); })))
-                )
-                .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(status))
-                .child(div().flex().gap(px(8.0))
-                    .child(secondary_button(format!("direct-custom-edit-{index}"), "Edit")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(source) = this.snapshot.direct_sources.config.custom.iter().find(|source| source.id == edit_id) {
-                                this.direct_source_edit_id = Some(source.id.clone());
-                                this.direct_source_name_input = source.name.clone();
-                                this.direct_source_url_input = source.url.clone();
-                                this.direct_source_kind = source.kind;
-                            }
-                            cx.notify();
-                        })))
-                    .child(secondary_button(format!("direct-custom-check-{index}"), "Validate")
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectValidate(validate_id.clone())); cx.notify(); })))
-                    .child(danger_button(format!("direct-custom-remove-{index}"), "Remove")
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectRemoveCustom(remove_id.clone())); cx.notify(); })))
-                )
+            let status = direct
+                .health
+                .iter()
+                .find(|(key, _)| key == &id)
+                .map(|(_, health)| health.status.clone())
+                .unwrap_or_else(|| "Not checked".to_owned());
+            content = content.child(
+                panel()
+                    .p(px(12.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(7.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .child(source.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .child(format!(
+                                                "{} · {}",
+                                                source.kind.label(),
+                                                source.url
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("direct-custom-toggle-{index}"),
+                                    if enabled { "Enabled" } else { "Enable" },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(ServiceCommand::DirectToggleProvider {
+                                            id: toggle_id.clone(),
+                                            enabled: !enabled,
+                                        });
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(status),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(
+                                secondary_button(format!("direct-custom-edit-{index}"), "Edit")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(source) = this
+                                            .snapshot
+                                            .direct_sources
+                                            .config
+                                            .custom
+                                            .iter()
+                                            .find(|source| source.id == edit_id)
+                                        {
+                                            this.direct_source_edit_id = Some(source.id.clone());
+                                            this.direct_source_name_input = source.name.clone();
+                                            this.direct_source_url_input = source.url.clone();
+                                            this.direct_source_kind = source.kind;
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("direct-custom-check-{index}"),
+                                    "Validate",
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(ServiceCommand::DirectValidate(
+                                            validate_id.clone(),
+                                        ));
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                danger_button(format!("direct-custom-remove-{index}"), "Remove")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.send(ServiceCommand::DirectRemoveCustom(
+                                            remove_id.clone(),
+                                        ));
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             );
         }
 
-        content = content.child(section_heading("Discover a provider", "Domain-restricted · robots.txt aware"));
-        let discovery_input = text_input_shell("direct-discovery-domain", &self.direct_discover_input, "example.com", self.direct_discover_focused, &self.direct_discover_focus)
-            .flex_1()
-            .on_click(cx.listener(|this, _, window, cx| { this.direct_discover_focused = true; window.focus(&this.direct_discover_focus, cx); cx.notify(); }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                match event.keystroke.key.as_str() {
-                    "backspace" => { cx.stop_propagation(); this.direct_discover_input.pop(); cx.notify(); }
-                    "escape" => { cx.stop_propagation(); this.direct_discover_input.clear(); this.direct_discover_focused = false; cx.notify(); }
-                    _ => if let Some(ch) = event.keystroke.key_char.as_deref() && !ch.is_empty() && !event.keystroke.modifiers.control && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt { cx.stop_propagation(); this.direct_discover_input.push_str(ch); cx.notify(); }
-                }
-            }));
-        content = content.child(div().w_full().flex().gap(px(8.0)).child(discovery_input)
-            .child(secondary_button("direct-discover", "Discover")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let domain = this.direct_discover_input.trim().to_owned();
-                    if !domain.is_empty() { this.send(ServiceCommand::DirectDiscover(domain)); }
+        content = content.child(section_heading(
+            "Discover a provider",
+            "Domain-restricted · robots.txt aware",
+        ));
+        let discovery_input = text_input_shell(
+            "direct-discovery-domain",
+            &self.direct_discover_input,
+            "example.com",
+            self.direct_discover_focused,
+            &self.direct_discover_focus,
+        )
+        .flex_1()
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.direct_discover_focused = true;
+            window.focus(&this.direct_discover_focus, cx);
+            cx.notify();
+        }))
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            match event.keystroke.key.as_str() {
+                "backspace" => {
+                    cx.stop_propagation();
+                    this.direct_discover_input.pop();
                     cx.notify();
-                }))));
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    this.direct_discover_input.clear();
+                    this.direct_discover_focused = false;
+                    cx.notify();
+                }
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        cx.stop_propagation();
+                        this.direct_discover_input.push_str(ch);
+                        cx.notify();
+                    }
+                }
+            }
+        }));
+        content = content.child(
+            div()
+                .w_full()
+                .flex()
+                .gap(px(8.0))
+                .child(discovery_input)
+                .child(
+                    secondary_button("direct-discover", "Discover").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let domain = this.direct_discover_input.trim().to_owned();
+                            if !domain.is_empty() {
+                                this.send(ServiceCommand::DirectDiscover(domain));
+                            }
+                            cx.notify();
+                        },
+                    )),
+                ),
+        );
         for (index, candidate) in direct.discoveries.iter().enumerate() {
             let id = candidate.id.clone();
             let can_add = candidate.kind.is_some();
-            content = content.child(panel().p(px(12.0)).flex().items_center().gap(px(10.0))
-                .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                    .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(candidate.name.clone()))
-                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", candidate.method, candidate.status)))
-                    .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(candidate.required_config.clone())))
-                .child(if can_add {
-                    primary_button(format!("direct-discovery-add-{index}"), "Add")
-                        .on_click(cx.listener(move |this, _, _, cx| { this.send(ServiceCommand::DirectAddDiscovery(id.clone())); cx.notify(); }))
-                } else {
-                    secondary_button(format!("direct-discovery-unsupported-{index}"), "Unsupported").opacity(0.45)
-                })
+            content = content.child(
+                panel()
+                    .p(px(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .child(candidate.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(format!("{} · {}", candidate.method, candidate.status)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(candidate.required_config.clone()),
+                            ),
+                    )
+                    .child(if can_add {
+                        primary_button(format!("direct-discovery-add-{index}"), "Add").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::DirectAddDiscovery(id.clone()));
+                                cx.notify();
+                            }),
+                        )
+                    } else {
+                        secondary_button(
+                            format!("direct-discovery-unsupported-{index}"),
+                            "Unsupported",
+                        )
+                        .opacity(0.45)
+                    }),
             );
         }
 
@@ -1227,15 +1844,42 @@ impl SenzoApp {
         let mut content = div().w_full().flex().flex_col().gap(px(18.0));
 
         content = content.child(
-            div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                .child(div().flex().flex_col().gap(px(2.0))
-                    .child(div().text_size(px(17.0)).font_weight(FontWeight::BOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Download queue"))
-                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} saved job(s) · active profile", downloads.jobs.len()))))
-                .child(secondary_button("downloads-refresh", "Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(ServiceCommand::DownloadsReload);
-                        cx.notify();
-                    })))
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(17.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .child("Download queue"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!(
+                                    "{} saved job(s) · active profile",
+                                    downloads.jobs.len()
+                                )),
+                        ),
+                )
+                .child(
+                    secondary_button("downloads-refresh", "Refresh").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadsReload);
+                            cx.notify();
+                        },
+                    )),
+                ),
         );
         if let Some(error) = downloads.error.as_deref() {
             content = content.child(state_panel("Downloads unavailable", error, theme::DANGER));
@@ -1251,44 +1895,59 @@ impl SenzoApp {
             let mut actions = div().flex().items_center().gap(px(6.0)).flex_wrap();
             if job.can_play {
                 let play_id = id.clone();
-                actions = actions.child(primary_button(format!("download-play-{index}"), "Play")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.send(ServiceCommand::DownloadPlay(play_id.clone()));
-                        this.navigate(crate::app::Route::Player, cx);
-                        cx.notify();
-                    })));
+                actions = actions.child(
+                    primary_button(format!("download-play-{index}"), "Play").on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadPlay(play_id.clone()));
+                            this.navigate(crate::app::Route::Player, cx);
+                            cx.notify();
+                        },
+                    )),
+                );
             }
             if job.can_pause {
                 let pause_id = id.clone();
-                actions = actions.child(secondary_button(format!("download-pause-{index}"), "Pause")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.send(ServiceCommand::DownloadPause(pause_id.clone()));
-                        cx.notify();
-                    })));
+                actions = actions.child(
+                    secondary_button(format!("download-pause-{index}"), "Pause").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadPause(pause_id.clone()));
+                            cx.notify();
+                        }),
+                    ),
+                );
             }
             if job.can_resume {
                 let resume_id = id.clone();
-                actions = actions.child(secondary_button(format!("download-resume-{index}"), "Resume")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.send(ServiceCommand::DownloadResume(resume_id.clone()));
-                        cx.notify();
-                    })));
+                actions = actions.child(
+                    secondary_button(format!("download-resume-{index}"), "Resume").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadResume(resume_id.clone()));
+                            cx.notify();
+                        }),
+                    ),
+                );
             }
             if job.can_cancel {
                 let cancel_id = id.clone();
-                actions = actions.child(secondary_button(format!("download-cancel-{index}"), "Cancel")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.send(ServiceCommand::DownloadCancel(cancel_id.clone()));
-                        cx.notify();
-                    })));
+                actions = actions.child(
+                    secondary_button(format!("download-cancel-{index}"), "Cancel").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadCancel(cancel_id.clone()));
+                            cx.notify();
+                        }),
+                    ),
+                );
             }
             if job.can_delete {
                 let delete_id = id.clone();
-                actions = actions.child(danger_button(format!("download-delete-{index}"), "Delete")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.send(ServiceCommand::DownloadDelete(delete_id.clone()));
-                        cx.notify();
-                    })));
+                actions = actions.child(
+                    danger_button(format!("download-delete-{index}"), "Delete").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::DownloadDelete(delete_id.clone()));
+                            cx.notify();
+                        }),
+                    ),
+                );
             }
             let bytes = match job.bytes_total {
                 Some(total) if total > 0 => format!(
@@ -1307,27 +1966,117 @@ impl SenzoApp {
                 theme::ACCENT
             };
             content = content.child(
-                panel().p(px(13.0)).flex().flex_col().gap(px(8.0))
-                    .child(div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                        .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                            .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(job.title.clone()))
-                            .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", job.filename, job.destination))))
-                        .child(badge(job.status.clone(), status_color)))
-                    .child(div().w_full().h(px(6.0)).rounded_full().bg(rgb(theme::CARD_BORDER)).overflow_hidden()
-                        .child(div().h_full().w(relative(progress)).rounded_full().bg(rgb(status_color))))
-                    .child(div().w_full().flex().items_center().justify_between()
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(bytes))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{:.0}% · {}/s", progress * 100.0, crate::downloads::format_bytes(job.bytes_per_second)))))
-                    .child(actions)
+                panel()
+                    .p(px(13.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .child(job.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .child(format!(
+                                                "{} · {}",
+                                                job.filename, job.destination
+                                            )),
+                                    ),
+                            )
+                            .child(badge(job.status.clone(), status_color)),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(6.0))
+                            .rounded_full()
+                            .bg(rgb(theme::CARD_BORDER))
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(progress))
+                                    .rounded_full()
+                                    .bg(rgb(status_color)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(bytes),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(format!(
+                                        "{:.0}% · {}/s",
+                                        progress * 100.0,
+                                        crate::downloads::format_bytes(job.bytes_per_second)
+                                    )),
+                            ),
+                    )
+                    .child(actions),
             );
         }
 
         content = content.child(div().h(px(1.0)).w_full().bg(rgb(theme::DIVIDER)));
         content = content.child(
-            div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                .child(div().flex().flex_col().gap(px(2.0))
-                    .child(div().text_size(px(17.0)).font_weight(FontWeight::BOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Local media library"))
-                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} folder(s) · {} indexed item(s)", local.roots.len(), local.items.len()))))
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(17.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .child("Local media library"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!(
+                                    "{} folder(s) · {} indexed item(s)",
+                                    local.roots.len(),
+                                    local.items.len()
+                                )),
+                        ),
+                ),
         );
 
         let root_input = text_input_shell(
@@ -1345,8 +2094,17 @@ impl SenzoApp {
         }))
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
             match event.keystroke.key.as_str() {
-                "backspace" => { cx.stop_propagation(); this.local_root_input.pop(); cx.notify(); }
-                "escape" => { cx.stop_propagation(); this.local_root_input.clear(); this.local_root_focused = false; cx.notify(); }
+                "backspace" => {
+                    cx.stop_propagation();
+                    this.local_root_input.pop();
+                    cx.notify();
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    this.local_root_input.clear();
+                    this.local_root_focused = false;
+                    cx.notify();
+                }
                 "enter" => {
                     cx.stop_propagation();
                     let path = this.local_root_input.trim().to_owned();
@@ -1356,30 +2114,39 @@ impl SenzoApp {
                     }
                     cx.notify();
                 }
-                _ => if let Some(ch) = event.keystroke.key_char.as_deref()
-                    && !ch.is_empty()
-                    && !event.keystroke.modifiers.control
-                    && !event.keystroke.modifiers.platform
-                    && !event.keystroke.modifiers.alt
-                {
-                    cx.stop_propagation();
-                    this.local_root_input.push_str(ch);
-                    cx.notify();
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        cx.stop_propagation();
+                        this.local_root_input.push_str(ch);
+                        cx.notify();
+                    }
                 }
             }
         }));
         content = content.child(
-            panel().p(px(12.0)).flex().items_center().gap(px(8.0))
+            panel()
+                .p(px(12.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
                 .child(root_input)
-                .child(primary_button("local-root-add", "Add folder")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let path = this.local_root_input.trim().to_owned();
-                        if !path.is_empty() {
-                            this.send(ServiceCommand::LocalAddRoot(path));
-                            this.local_root_input.clear();
-                        }
-                        cx.notify();
-                    })))
+                .child(
+                    primary_button("local-root-add", "Add folder").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let path = this.local_root_input.trim().to_owned();
+                            if !path.is_empty() {
+                                this.send(ServiceCommand::LocalAddRoot(path));
+                                this.local_root_input.clear();
+                            }
+                            cx.notify();
+                        },
+                    )),
+                ),
         );
 
         if let Some(error) = local.error.as_deref() {
@@ -1388,53 +2155,120 @@ impl SenzoApp {
         if local.loading {
             content = content.child(state_panel(
                 "Scanning media folder",
-                &format!("Visited {} entries and indexed {} media file(s).", local.scan.visited, local.scan.matched),
+                &format!(
+                    "Visited {} entries and indexed {} media file(s).",
+                    local.scan.visited, local.scan.matched
+                ),
                 theme::ACCENT,
             ));
         }
-        content = content.child(section_heading("Media folders", format!("{} configured", local.roots.len())));
+        content = content.child(section_heading(
+            "Media folders",
+            format!("{} configured", local.roots.len()),
+        ));
         for (index, root) in local.roots.iter().enumerate() {
             let id = root.id.clone();
             let enabled = root.enabled;
             let scan_id = id.clone();
             let remove_id = id.clone();
-            let last_scan = root.last_scan_at
-                .map(|time| chrono::DateTime::<chrono::Utc>::from_timestamp(time, 0)
-                    .map(|date| date.format("%Y-%m-%d %H:%M").to_string())
-                    .unwrap_or_else(|| "unknown".to_owned()))
+            let last_scan = root
+                .last_scan_at
+                .map(|time| {
+                    chrono::DateTime::<chrono::Utc>::from_timestamp(time, 0)
+                        .map(|date| date.format("%Y-%m-%d %H:%M").to_string())
+                        .unwrap_or_else(|| "unknown".to_owned())
+                })
                 .unwrap_or_else(|| "Not scanned yet".to_owned());
             content = content.child(
-                panel().p(px(12.0)).flex().flex_col().gap(px(7.0))
-                    .child(div().w_full().flex().items_center().justify_between().gap(px(10.0))
-                        .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                            .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(root.path.clone()))
-                            .child(div().text_size(px(10.0)).text_color(rgb(if root.last_error.is_some() { theme::DANGER } else { theme::TEXT_MUTED })).child(root.last_error.clone().unwrap_or(last_scan))))
-                        .child(secondary_button(format!("local-root-enable-{index}"), if enabled { "Enabled" } else { "Disabled" })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::LocalSetRootEnabled { id: id.clone(), enabled: !enabled });
-                                cx.notify();
-                            })))
+                panel()
+                    .p(px(12.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(7.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .child(root.path.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .text_color(rgb(if root.last_error.is_some() {
+                                                theme::DANGER
+                                            } else {
+                                                theme::TEXT_MUTED
+                                            }))
+                                            .child(root.last_error.clone().unwrap_or(last_scan)),
+                                    ),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("local-root-enable-{index}"),
+                                    if enabled { "Enabled" } else { "Disabled" },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(ServiceCommand::LocalSetRootEnabled {
+                                            id: id.clone(),
+                                            enabled: !enabled,
+                                        });
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     )
-                    .child(div().flex().gap(px(8.0))
-                        .child(secondary_button(format!("local-root-scan-{index}"), "Scan now")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::LocalScanRoot(scan_id.clone()));
-                                cx.notify();
-                            })))
-                        .child(danger_button(format!("local-root-remove-{index}"), "Remove")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::LocalRemoveRoot(remove_id.clone()));
-                                cx.notify();
-                            })))
-                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(
+                                secondary_button(format!("local-root-scan-{index}"), "Scan now")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.send(ServiceCommand::LocalScanRoot(scan_id.clone()));
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                danger_button(format!("local-root-remove-{index}"), "Remove")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.send(ServiceCommand::LocalRemoveRoot(
+                                            remove_id.clone(),
+                                        ));
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             );
         }
 
-        content = content.child(section_heading("Indexed media", format!("{} item(s)", local.items.len())));
+        content = content.child(section_heading(
+            "Indexed media",
+            format!("{} item(s)", local.items.len()),
+        ));
         if local.items.is_empty() && local.roots.is_empty() {
             content = content.child(state_panel("No local media folders", "Add a folder path above to scan your movies and series. The index remains on this device.", theme::TEXT_SECONDARY));
         } else if local.items.is_empty() {
-            content = content.child(state_panel("No media indexed yet", "Scan one of your media folders to populate the local library.", theme::TEXT_SECONDARY));
+            content = content.child(state_panel(
+                "No media indexed yet",
+                "Scan one of your media folders to populate the local library.",
+                theme::TEXT_SECONDARY,
+            ));
         }
         for (index, item) in local.items.iter().enumerate() {
             let id = item.id.clone();
@@ -1443,17 +2277,47 @@ impl SenzoApp {
                 _ => String::new(),
             };
             content = content.child(
-                panel().p(px(11.0)).flex().items_center().gap(px(10.0))
-                    .child(div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(2.0))
-                        .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child(format!("{}{}", item.title, episode)))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(format!("{} · {}", item.media_type, item.path)))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(crate::downloads::format_bytes(item.size_bytes))))
-                    .child(primary_button(format!("local-media-play-{index}"), "Play")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::LocalPlay(id.clone()));
-                            this.navigate(crate::app::Route::Player, cx);
-                            cx.notify();
-                        })))
+                panel()
+                    .p(px(11.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .child(format!("{}{}", item.title, episode)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(format!("{} · {}", item.media_type, item.path)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(crate::downloads::format_bytes(item.size_bytes)),
+                            ),
+                    )
+                    .child(
+                        primary_button(format!("local-media-play-{index}"), "Play").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.send(ServiceCommand::LocalPlay(id.clone()));
+                                this.navigate(crate::app::Route::Player, cx);
+                                cx.notify();
+                            }),
+                        ),
+                    ),
             );
         }
         content

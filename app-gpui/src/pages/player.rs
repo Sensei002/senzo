@@ -27,7 +27,13 @@ impl SenzoApp {
         let narrow = viewport_width < 700.0;
         let compact = viewport_width < 960.0;
         let controls_height = if narrow { 184.0 } else { CONTROLS_HEIGHT };
-        let side_padding = if narrow { 12.0 } else if compact { 16.0 } else { 20.0 };
+        let side_padding = if narrow {
+            12.0
+        } else if compact {
+            16.0
+        } else {
+            20.0
+        };
 
         // Create and position the native child surface that hosts MPV.
         if player.active && self.player_surface.is_none() {
@@ -159,7 +165,9 @@ impl SenzoApp {
                     .items_center()
                     .gap(px(if narrow { 4.0 } else { 8.0 }))
                     .flex_none()
-                    .children(if narrow { None } else {
+                    .children(if narrow {
+                        None
+                    } else {
                         Some(
                             div()
                                 .text_size(px(11.0))
@@ -172,7 +180,11 @@ impl SenzoApp {
                         secondary_button(
                             "player-fullscreen",
                             if narrow {
-                                if self.player_fullscreen { "Exit full" } else { "Full" }
+                                if self.player_fullscreen {
+                                    "Exit full"
+                                } else {
+                                    "Full"
+                                }
                             } else if self.player_fullscreen {
                                 "Exit fullscreen"
                             } else {
@@ -184,12 +196,14 @@ impl SenzoApp {
                         })),
                     )
                     .child(
-                        ghost_button("player-close", if narrow { "Close" } else { "Close player" }).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.leave_player();
-                                this.back(cx);
-                            },
-                        )),
+                        ghost_button(
+                            "player-close",
+                            if narrow { "Close" } else { "Close player" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.leave_player();
+                            this.back(cx);
+                        })),
                     ),
             );
 
