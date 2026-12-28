@@ -1576,30 +1576,18 @@ fn stream_view(addon_base: &url::Url, stream: &Stream) -> StreamView {
         .host_str()
         .map(str::to_owned)
         .unwrap_or_else(|| addon_base.to_string());
-    let (url, info_hash, file_idx, is_torrent) = match &stream.source {
-        StreamSource::Url { url } => (Some(url.to_string()), None, None, false),
+    let (url, info_hash, file_idx, is_torrent, is_youtube) = match &stream.source {
+        StreamSource::Url { url } => (Some(url.to_string()), None, None, false, false),
         StreamSource::YouTube { yt_id } => (
             Some(format!("https://www.youtube.com/watch?v={yt_id}")),
-            None,
-            None,
-            false,
+            None, None, false, true,
         ),
-        StreamSource::Torrent {
-            info_hash,
-            file_idx,
-            ..
-        } => (
+        StreamSource::Torrent { info_hash, file_idx, .. } => (
             None,
-            Some(
-                info_hash
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>(),
-            ),
-            *file_idx,
-            true,
+            Some(info_hash.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
+            *file_idx, true, false,
         ),
-        _ => (None, None, None, false),
+        _ => (None, None, None, false, false),
     };
     StreamView {
         addon,
@@ -1609,6 +1597,7 @@ fn stream_view(addon_base: &url::Url, stream: &Stream) -> StreamView {
         info_hash,
         file_idx,
         is_torrent,
+        is_youtube,
         not_web_ready: stream.behavior_hints.not_web_ready,
     }
 }
