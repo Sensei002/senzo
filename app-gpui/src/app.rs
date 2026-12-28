@@ -1264,3 +1264,41 @@ impl Render for SenzoApp {
             .children(self.render_modal(cx, metrics))
     }
 }
+
+#[cfg(test)]
+mod responsive_layout_tests {
+    use super::ShellMetrics;
+
+    #[test]
+    fn desktop_viewports_keep_the_full_shell_layout() {
+        for (width, height) in [(1280.0, 720.0), (1366.0, 768.0), (1920.0, 1080.0)] {
+            let metrics = ShellMetrics::from_viewport(width, height);
+            assert!(!metrics.narrow);
+            assert!(!metrics.tab_font_compact);
+            assert!(metrics.show_page_subtitle);
+            assert_eq!(metrics.horizontal_padding, 24.0);
+            assert_eq!(metrics.search_width, 440.0);
+        }
+    }
+
+    #[test]
+    fn compact_viewports_reduce_header_and_modal_dimensions() {
+        let metrics = ShellMetrics::from_viewport(640.0, 480.0);
+        assert!(metrics.narrow);
+        assert!(metrics.compact);
+        assert!(metrics.tab_font_compact);
+        assert!(!metrics.show_page_subtitle);
+        assert_eq!(metrics.horizontal_padding, 12.0);
+        assert_eq!(metrics.search_width, 180.0);
+        assert!(metrics.modal_width < 720.0);
+        assert!(metrics.modal_max_height < 640.0);
+    }
+
+    #[test]
+    fn invalid_viewport_values_fall_back_to_safe_dimensions() {
+        let metrics = ShellMetrics::from_viewport(f32::NAN, f32::INFINITY);
+        assert!(!metrics.narrow);
+        assert_eq!(metrics.search_width, 440.0);
+        assert_eq!(metrics.modal_width, 720.0);
+    }
+}
