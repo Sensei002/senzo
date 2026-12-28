@@ -938,8 +938,8 @@ mod tests {
     #[test]
     fn source_headers_reject_control_characters_and_oversized_values() {
         assert!(valid_download_header("Authorization", "Bearer token"));
-        assert!(!valid_download_header("Bad\\nName", "value"));
-        assert!(!valid_download_header("X-Token", "bad\\r\\nvalue"));
+        assert!(!valid_download_header("Bad\nName", "value"));
+        assert!(!valid_download_header("X-Token", "bad\r\nvalue"));
         assert!(!valid_download_header("X-Token", &"x".repeat(4097)));
     }
 

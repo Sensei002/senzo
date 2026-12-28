@@ -238,7 +238,11 @@ pub fn is_blocked_host(url: &Url) -> bool {
     {
         return true;
     }
-    if let Ok(address) = host.parse::<IpAddr>() {
+    let address = host
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(&host);
+    if let Ok(address) = address.parse::<IpAddr>() {
         return is_blocked_ip(address);
     }
     false
