@@ -208,6 +208,7 @@ pub fn chip(
 pub fn tab_pill(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
+    accessible_label: impl Into<SharedString>,
     selected: bool,
     compact: bool,
 ) -> Stateful<Div> {
@@ -233,6 +234,7 @@ pub fn tab_pill(
         }))
         .cursor_pointer()
         .tab_index(0)
+        .aria_label(accessible_label)
         .hover(|style| {
             if selected {
                 style.bg(rgb(theme::ACCENT_HOVER))
