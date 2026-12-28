@@ -160,6 +160,7 @@ impl DownloadManager {
     pub fn new(credentials: Arc<dyn CredentialStore>, concurrency: usize) -> Self {
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(15))
+            .no_proxy()
             .redirect(Policy::none())
             .user_agent("SENZO/1")
             .build()
@@ -187,10 +188,7 @@ impl DownloadManager {
 
     pub async fn resume_profile(&self, profile_id: &str) -> Result<(), DownloadError> {
         for mut job in list_jobs(profile_id).await? {
-            if matches!(
-                job.state,
-                DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading
-            ) {
+            if should_resume_on_startup(job.state) {
                 job.state = DownloadState::Queued;
                 update_state(&job.id, DownloadState::Queued, None).await?;
                 self.start(job).await;
@@ -374,10 +372,7 @@ impl DownloadManager {
         if resume_from == 0 {
             if let Ok(metadata) = tokio::fs::metadata(&job.destination).await {
                 let size = metadata.len();
-                if size > 0
-                    && size == job.bytes_downloaded
-                    && job.bytes_total.is_none_or(|total| total == size)
-                {
+                if destination_matches_job(size, job.bytes_downloaded, job.bytes_total) {
                     update_progress(&job.id, DownloadState::Completed, size, Some(size)).await?;
                     let _ = self.credentials.delete(&job.credential_ref).await;
                     let _ = self.progress.send(Some(DownloadProgress {
@@ -554,6 +549,14 @@ impl DownloadManager {
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(sleep_until)) => true,
         }
     }
+}
+
+fn should_resume_on_startup(state: DownloadState) -> bool {
+    matches!(state, DownloadState::Queued | DownloadState::Resolving | DownloadState::Downloading)
+}
+
+fn destination_matches_job(size: u64, downloaded: u64, total: Option<u64>) -> bool {
+    size > 0 && size == downloaded && total.is_none_or(|expected| expected == size)
 }
 
 fn valid_download_header(name: &str, value: &str) -> bool {
@@ -856,6 +859,25 @@ mod tests {
             part_path(Path::new("C:/Media/Movie.mkv")),
             PathBuf::from("C:/Media/Movie.mkv.part")
         );
+    }
+
+    #[test]
+    fn restart_resumes_only_nonterminal_download_states() {
+        for state in [DownloadState::Queued, DownloadState::Resolving, DownloadState::Downloading] {
+            assert!(should_resume_on_startup(state), "{state:?} should resume after restart");
+        }
+        for state in [DownloadState::Paused, DownloadState::Completed, DownloadState::Failed, DownloadState::Cancelled] {
+            assert!(!should_resume_on_startup(state), "{state:?} is not auto-resumed");
+        }
+    }
+
+    #[test]
+    fn completed_destination_is_recovered_only_when_saved_size_matches() {
+        assert!(destination_matches_job(2048, 2048, Some(2048)));
+        assert!(destination_matches_job(2048, 2048, None));
+        assert!(!destination_matches_job(2048, 1024, Some(2048)));
+        assert!(!destination_matches_job(2048, 2048, Some(4096)));
+        assert!(!destination_matches_job(0, 0, None));
     }
 
     #[test]
