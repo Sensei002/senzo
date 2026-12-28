@@ -19,7 +19,6 @@ const CONTROLS_HEIGHT: f32 = 140.0;
 
 impl SenzoApp {
     pub(crate) fn render_player(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        window.focus(&self.root_focus, cx);
         let player = self.snapshot.player.clone();
         let viewport = window.viewport_size();
         let viewport_width = viewport.width.to_f64() as f32;
@@ -63,8 +62,17 @@ impl SenzoApp {
             .text_color(rgb(theme::TEXT_PRIMARY))
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str().to_owned();
-                this.handle_player_key(&key, window, cx);
+                let key = event.keystroke.key.as_str();
+                if key == "tab" {
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                } else {
+                    this.handle_player_key(key, window, cx);
+                }
             }));
 
         // Video region: the child HWND paints over this area while active.
