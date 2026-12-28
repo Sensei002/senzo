@@ -43,7 +43,10 @@ fn button(
         .border_1()
         .border_color(rgb(border))
         .cursor_pointer()
+        .tab_index(0)
         .hover(move |style| style.bg(rgb(hover)))
+        .active(move |style| style.bg(rgb(hover)))
+        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(foreground))
@@ -144,7 +147,10 @@ pub fn pill_button(
         .border_1()
         .border_color(rgb(border))
         .cursor_pointer()
+        .tab_index(0)
         .hover(move |style| style.bg(rgb(hover)))
+        .active(move |style| style.bg(rgb(hover)))
+        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(14.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(foreground))
@@ -174,6 +180,7 @@ pub fn chip(
             theme::CARD_BORDER
         }))
         .cursor_pointer()
+        .tab_index(0)
         .hover(|style| {
             if selected {
                 style.bg(rgb(theme::ACCENT_HOVER))
@@ -181,6 +188,8 @@ pub fn chip(
                 style.bg(rgb(theme::CARD_BACKGROUND))
             }
         })
+        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .text_size(px(12.0))
         .font_weight(if selected {
             FontWeight::SEMIBOLD
@@ -200,6 +209,7 @@ pub fn tab_pill(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     selected: bool,
+    compact: bool,
 ) -> Stateful<Div> {
     div()
         .id(id.into())
@@ -222,6 +232,7 @@ pub fn tab_pill(
             theme::CARD_BORDER
         }))
         .cursor_pointer()
+        .tab_index(0)
         .hover(|style| {
             if selected {
                 style.bg(rgb(theme::ACCENT_HOVER))
@@ -229,7 +240,10 @@ pub fn tab_pill(
                 style.bg(rgb(theme::CARD_BACKGROUND))
             }
         })
-        .text_size(px(13.0))
+        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .text_size(px(if compact { 10.5 } else { 13.0 }))
+        .truncate()
         .font_weight(if selected {
             FontWeight::BOLD
         } else {
@@ -254,6 +268,8 @@ pub fn text_input_shell(
     div()
         .id(id.into())
         .track_focus(focus)
+        .tab_index(0)
+        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .flex()
         .items_center()
         .gap_2()
@@ -325,6 +341,32 @@ pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedS
                 .text_color(rgb(theme::TEXT_MUTED))
                 .child(status.into()),
         )
+}
+
+
+/// A visibly disabled action. Disabled controls are deliberately not tab stops
+/// and have no click handler to prevent keyboard or pointer activation.
+pub fn disabled_button(label: impl Into<SharedString>) -> Div {
+    div()
+        .px(px(16.0))
+        .py(px(9.0))
+        .rounded(px(theme::RADIUS_CONTROL))
+        .bg(rgb(theme::CARD_BACKGROUND))
+        .border_1()
+        .border_color(rgb(theme::CARD_BORDER))
+        .opacity(0.45)
+        .text_size(px(13.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(theme::TEXT_MUTED))
+        .child(label.into())
+}
+
+/// Error text for form controls, using the shared semantic danger token.
+pub fn input_error(message: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(11.0))
+        .text_color(rgb(theme::DANGER))
+        .child(message.into())
 }
 
 /// Poster/landscape media card with progress, watched and new-video badges.
@@ -424,7 +466,10 @@ pub fn poster_card(
         .flex_col()
         .gap(px(6.0))
         .cursor_pointer()
+        .tab_index(0)
         .hover(|style| style.opacity(0.9))
+        .active(|style| style.opacity(0.82))
+        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .child(artwork)
         .child(
             div()
