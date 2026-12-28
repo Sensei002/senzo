@@ -298,6 +298,9 @@ impl SenzoApp {
             dots = dots.child(
                 div()
                     .id(SharedString::from(format!("hero-dot-{slide_index}")))
+                    .tab_index(0)
+                    .aria_label(format!("Show featured title {}", slide_index + 1))
+                    .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
                     .w(px(22.0))
                     .h(px(4.0))
                     .rounded_full()
