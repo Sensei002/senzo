@@ -239,13 +239,18 @@ impl PluginsService {
                         let restored = std::str::from_utf8(secret.expose()).unwrap_or("{}");
                         provider.settings = valid_settings(restored);
                     }
-                    Err(CredentialError::Missing) if legacy_settings != "{}" => {
-                        credentials.put(
-                            &reference,
-                            SecretKind::ProviderApiKey,
-                            SecretValue::new(legacy_settings.as_bytes().to_vec()),
-                        ).await?;
-                        provider.settings = legacy_settings;
+                    Err(CredentialError::Missing) => {
+                        if legacy_settings != "{}" {
+                            credentials.put(
+                                &reference,
+                                SecretKind::ProviderApiKey,
+                                SecretValue::new(legacy_settings.as_bytes().to_vec()),
+                            ).await?;
+                            provider.settings = legacy_settings;
+                        } else {
+                            provider.settings = "{}".to_owned();
+                            provider.settings_ref = None;
+                        }
                         migrated = true;
                     }
                     Err(error) => return Err(anyhow::anyhow!("could not unlock provider settings: {error}")),
