@@ -261,6 +261,7 @@ impl SenzoApp {
                 .relative()
                 .p(px(24.0))
                 .flex()
+                .flex_wrap()
                 .items_end()
                 .gap(px(24.0))
                 .child(poster)
