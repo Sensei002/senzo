@@ -744,6 +744,16 @@ impl SenzoApp {
                 },
             )),
         );
+        if direct {
+            if let Some(download_url) = stream.url.clone() {
+                let download_title = if stream.name.is_empty() { "SENZO download".to_owned() } else { stream.name.clone() };
+                actions = actions.child(secondary_button(format!("stream-download-{index}"), "Download").on_click(cx.listener(move |this, _, _, cx| {
+                    this.send(ServiceCommand::DownloadEnqueue { url: download_url.clone(), title: download_title.clone(), headers: Vec::new() });
+                    this.navigate(crate::app::Route::Downloads, cx);
+                    cx.notify();
+                })));
+            }
+        }
 
         panel()
             .p(px(12.0))
