@@ -3,8 +3,8 @@
 //! seek bar, transport controls, track selectors and status feedback.
 
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*,
-    px, relative, rgb, rgba,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window,
+    div, img, prelude::*, px, relative, rgb, rgba,
 };
 
 use crate::{
@@ -214,10 +214,16 @@ impl SenzoApp {
                     ),
             );
 
-        // Seek bar with click-to-seek.
+        // Seek bar with click-to-seek and hover thumbnail preview.
         let duration = player.duration_ms.max(1);
         let fraction = (player.position_ms as f32 / duration as f32).clamp(0.0, 1.0);
         let bar_window_width = viewport_width;
+        let hover_ratio = self.player_seek_hover_ratio.unwrap_or(fraction);
+        let hover_seconds = self
+            .player_seek_hover_seconds
+            .unwrap_or(player.position_ms / 1000);
+        let preview = player.thumbnail_preview.clone();
+        let show_preview = self.player_seek_hover_ratio.is_some() && player.duration_ms > 0;
         let seek_bar = div()
             .id("player-seek-bar")
             .tab_index(0)
@@ -227,6 +233,33 @@ impl SenzoApp {
             .flex()
             .items_center()
             .cursor_pointer()
+            .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                if !*hovered {
+                    this.player_seek_hover_ratio = None;
+                    this.player_seek_hover_seconds = None;
+                    this.send(ServiceCommand::ClearPlayerThumbnail);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if this.snapshot.player.duration_ms == 0 {
+                    return;
+                }
+                let x = event.position.x.to_f64() as f32;
+                let usable = (bar_window_width - 40.0).max(1.0);
+                let ratio = ((x - 20.0) / usable).clamp(0.0, 1.0);
+                let seconds = ((ratio as f64) * (this.snapshot.player.duration_ms as f64 / 1000.0))
+                    .max(0.0) as u64;
+                let changed = this.player_seek_hover_seconds != Some(seconds);
+                this.player_seek_hover_ratio = Some(ratio);
+                this.player_seek_hover_seconds = Some(seconds);
+                if changed {
+                    this.send(ServiceCommand::RequestPlayerThumbnail {
+                        seconds: seconds as f64,
+                    });
+                }
+                cx.notify();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -257,6 +290,56 @@ impl SenzoApp {
                             .bg(rgb(theme::ACCENT)),
                     ),
             );
+
+        let mut seek_column = div().w_full().flex().flex_col().gap(px(6.0));
+        if show_preview {
+            let mut preview_card = div()
+                .w(px(180.0))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .p(px(6.0))
+                .rounded(px(8.0))
+                .bg(rgba(theme::OVERLAY))
+                .border_1()
+                .border_color(rgb(theme::CARD_BORDER));
+            if !preview.image_path.is_empty() {
+                preview_card = preview_card.child(
+                    img(preview.image_path.clone())
+                        .w_full()
+                        .h(px(96.0))
+                        .rounded(px(6.0))
+                        .object_fit(gpui::ObjectFit::Cover),
+                );
+            }
+            preview_card = preview_card
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .child(format_time(hover_seconds.saturating_mul(1000))),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .child(if preview.status.is_empty() {
+                            "Seek preview".to_owned()
+                        } else {
+                            preview.status.clone()
+                        }),
+                );
+            seek_column = seek_column.child(
+                div().w_full().flex().justify_start().child(
+                    div()
+                        .ml(relative((hover_ratio.clamp(0.0, 1.0) * 0.8).max(0.0)))
+                        .child(preview_card),
+                ),
+            );
+        }
+        seek_column = seek_column.child(seek_bar);
+
         let progress_row = div()
             .w_full()
             .flex()
@@ -270,7 +353,7 @@ impl SenzoApp {
                     .text_color(rgb(theme::TEXT_SECONDARY))
                     .child(format_time(player.position_ms)),
             )
-            .child(div().flex_1().min_w(px(0.0)).child(seek_bar))
+            .child(div().flex_1().min_w(px(0.0)).child(seek_column))
             .child(
                 div()
                     .w(px(if narrow { 40.0 } else { 52.0 }))

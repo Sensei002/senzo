@@ -278,6 +278,11 @@ pub enum ServiceCommand {
     ApplyCoreSettings(ProfileSettings),
     ClearSearchHistory,
     SetLivingRoomMode(bool),
+    SetDiscordRpcEnabled(bool),
+    SetDiscordPage {
+        label: String,
+        detail: String,
+    },
     SetShortcut {
         action: String,
         value: String,
@@ -333,6 +338,10 @@ pub enum ServiceCommand {
     SeekRelative {
         delta_ms: i64,
     },
+    RequestPlayerThumbnail {
+        seconds: f64,
+    },
+    ClearPlayerThumbnail,
     SetVolume {
         volume: f64,
     },
@@ -393,6 +402,7 @@ pub const SETTING_SHORTCUT_PALETTE: &str = "gpui.shortcut.palette";
 pub const SETTING_SHORTCUT_FULLSCREEN: &str = "gpui.shortcut.fullscreen";
 pub const SETTING_SHORTCUT_MUTE: &str = "gpui.shortcut.mute";
 pub const SETTING_SHORTCUT_PLAY_PAUSE: &str = "gpui.shortcut.play_pause";
+pub const SETTING_DISCORD_RPC: &str = "gpui.discord_rpc_enabled";
 
 /// Parses a stored download bandwidth limit (`0` means unlimited).
 pub fn parse_download_bandwidth_limit(raw: Option<&str>) -> u64 {
@@ -500,6 +510,7 @@ struct ServiceHost {
     pending_playback: Mutex<Option<PendingPlayback>>,
     player_hwnd: Mutex<Option<isize>>,
     omniphony_unavailable: AtomicBool,
+    discord: crate::discord::DiscordRpc,
 }
 
 #[derive(Clone, Default)]
@@ -581,11 +592,18 @@ impl Default for PlayerMeta {
     }
 }
 
+struct ThumbnailSession {
+    controller: playback_mpv::ThumbnailController,
+    _runtime: playback_mpv::ThumbnailRuntime,
+    request_id: AtomicU64,
+}
+
 struct PlaybackSession {
     runtime: PlaybackRuntime,
     controller: PlaybackController,
     meta: Arc<Mutex<PlayerMeta>>,
     state: Arc<Mutex<PlaybackState>>,
+    thumbnail: Option<ThumbnailSession>,
 }
 
 #[derive(Default)]
@@ -2298,6 +2316,25 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             host.update_extras(|extras| extras.app_settings.living_room_mode = enabled);
             host.refresh();
         }
+        ServiceCommand::SetDiscordRpcEnabled(enabled) => {
+            let value = if enabled { "1" } else { "0" };
+            if let Err(error) = senzo_storage::db::set_setting(SETTING_DISCORD_RPC, value).await {
+                logging::warn(&format!("could not persist Discord RPC setting: {error}"));
+            }
+            host.update_extras(|extras| extras.app_settings.discord_rpc_enabled = enabled);
+            if enabled {
+                let _ = host.discord.connect();
+                let _ = host.discord.set_page_activity("Browsing", "SENZO", None);
+            } else {
+                let _ = host.discord.disconnect();
+            }
+            host.refresh();
+        }
+        ServiceCommand::SetDiscordPage { label, detail } => {
+            if host.extras().app_settings.discord_rpc_enabled {
+                let _ = host.discord.set_page_activity(&label, &detail, None);
+            }
+        }
         ServiceCommand::SetShortcut { action, value } => {
             let key = match action.as_str() {
                 "palette" => SETTING_SHORTCUT_PALETTE,
@@ -2466,6 +2503,12 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     .controller
                     .send(PlaybackCommand::SeekRelative(seconds));
             }
+        }
+        ServiceCommand::RequestPlayerThumbnail { seconds } => {
+            request_player_thumbnail(&host, seconds);
+        }
+        ServiceCommand::ClearPlayerThumbnail => {
+            clear_player_thumbnail(&host);
         }
         ServiceCommand::SetVolume { volume } => {
             if let Some(session) = host
@@ -3134,8 +3177,8 @@ fn update_core_stream_state(
     core: &CoreRuntime<DesktopEnv, AppModel>,
     update: impl FnOnce(&mut stremio_core::types::streams::StreamItemState),
 ) {
-    let session = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(session) = session.as_ref() else {
+    let session_guard = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(session) = session_guard.as_ref() else {
         return;
     };
     let meta = session
@@ -3146,7 +3189,7 @@ fn update_core_stream_state(
     if !meta.core.active {
         return;
     }
-    drop(session);
+    drop(session_guard);
     let mut state = core
         .model()
         .ok()
@@ -3394,24 +3437,227 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
     }
 }
 
+fn thumbnail_cache_dir() -> PathBuf {
+    std::env::temp_dir().join("senzo-gpui-thumbnails")
+}
+
+fn write_thumbnail_frame(frame: &playback_mpv::ThumbnailFrame) -> Option<String> {
+    use std::io::Write as _;
+    let dir = thumbnail_cache_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!(
+        "thumb-{}-{}.bmp",
+        frame.generation, frame.request_id
+    ));
+    let mut file = std::fs::File::create(&path).ok()?;
+    let width = frame.width;
+    let height = frame.height;
+    let row_bytes = width.saturating_mul(4);
+    let pixel_bytes = row_bytes.saturating_mul(height);
+    let file_size = 54u32.saturating_add(pixel_bytes);
+    let mut header = [0u8; 54];
+    header[0..2].copy_from_slice(b"BM");
+    header[2..6].copy_from_slice(&file_size.to_le_bytes());
+    header[10..14].copy_from_slice(&54u32.to_le_bytes());
+    header[14..18].copy_from_slice(&40u32.to_le_bytes());
+    header[18..22].copy_from_slice(&(width as i32).to_le_bytes());
+    header[22..26].copy_from_slice(&(-(height as i32)).to_le_bytes()); // top-down
+    header[26..28].copy_from_slice(&1u16.to_le_bytes());
+    header[28..30].copy_from_slice(&32u16.to_le_bytes());
+    header[34..38].copy_from_slice(&pixel_bytes.to_le_bytes());
+    file.write_all(&header).ok()?;
+    // RGBA -> BGRA
+    let mut bgra = Vec::with_capacity(frame.rgba.len());
+    for px in frame.rgba.chunks_exact(4) {
+        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    file.write_all(&bgra).ok()?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+fn start_thumbnail_session(
+    host: &Arc<ServiceHost>,
+    url: &str,
+    start_at: f64,
+) -> Option<ThumbnailSession> {
+    let sink_host = Arc::clone(host);
+    let runtime = playback_mpv::ThumbnailRuntime::start(
+        playback_mpv::ThumbnailConfig::default(),
+        move |event| handle_thumbnail_event(&sink_host, event),
+    )
+    .ok()?;
+    let controller = runtime.controller();
+    let _ = controller.load_source(playback_mpv::ThumbnailSource {
+        generation: 1,
+        url: url.to_owned(),
+        initial_position: start_at.max(0.0),
+    });
+    Some(ThumbnailSession {
+        controller,
+        _runtime: runtime,
+        request_id: AtomicU64::new(1),
+    })
+}
+
+fn request_player_thumbnail(host: &Arc<ServiceHost>, seconds: f64) {
+    let session = {
+        let guard = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.as_ref().and_then(|s| {
+            s.thumbnail.as_ref().map(|t| {
+                let request_id = t.request_id.fetch_add(1, Ordering::Relaxed) + 1;
+                (t.controller.clone(), request_id)
+            })
+        })
+    };
+    let Some((controller, request_id)) = session else {
+        return;
+    };
+    let _ = controller.request(playback_mpv::ThumbnailRequest {
+        generation: 1,
+        request_id,
+        seconds: seconds.max(0.0),
+    });
+    update_thumbnail_preview(host, |preview| {
+        preview.request_id = request_id;
+        preview.requested_seconds = seconds.max(0.0);
+        preview.status = "Loading thumbnail...".to_owned();
+    });
+}
+
+fn clear_player_thumbnail(host: &Arc<ServiceHost>) {
+    let controller = {
+        let guard = host.playback.lock().unwrap_or_else(PoisonError::into_inner);
+        guard
+            .as_ref()
+            .and_then(|s| s.thumbnail.as_ref().map(|t| t.controller.clone()))
+    };
+    if let Some(controller) = controller {
+        let _ = controller.clear();
+    }
+    update_thumbnail_preview(host, |preview| {
+        preview.request_id = 0;
+        preview.requested_seconds = 0.0;
+        preview.image_path.clear();
+        preview.status = "__cleared__".to_owned();
+    });
+}
+
+fn update_thumbnail_preview(
+    host: &Arc<ServiceHost>,
+    update: impl FnOnce(&mut crate::services::snapshot::PlayerThumbnailPreview),
+) {
+    let mut last = host
+        .last_snapshot
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut player = last.player.clone();
+    update(&mut player.thumbnail_preview);
+    if last.player == player {
+        return;
+    }
+    last.player = player.clone();
+    let snapshot = last.clone();
+    drop(last);
+    host.update_extras(|extras| extras.player = player.clone());
+    host.shutdown
+        .hub
+        .publish_snapshot(Arc::new(snapshot.clone()), &[SnapshotTopic::Player]);
+    let _ = host.snapshot_tx.send(snapshot);
+}
+
+fn handle_thumbnail_event(host: &Arc<ServiceHost>, event: playback_mpv::ThumbnailEvent) {
+    match event {
+        playback_mpv::ThumbnailEvent::Frame(frame) => {
+            if let Some(path) = write_thumbnail_frame(&frame) {
+                update_thumbnail_preview(host, |preview| {
+                    preview.request_id = frame.request_id;
+                    preview.requested_seconds = frame.requested_seconds;
+                    preview.image_path = path;
+                    preview.status = match frame.quality {
+                        playback_mpv::ThumbnailQuality::Fast => "Preview".to_owned(),
+                        playback_mpv::ThumbnailQuality::Exact => "Preview".to_owned(),
+                        playback_mpv::ThumbnailQuality::Cached => "Preview".to_owned(),
+                    };
+                });
+            }
+        }
+        playback_mpv::ThumbnailEvent::RequestFailed {
+            request_id, reason, ..
+        } => {
+            update_thumbnail_preview(host, |preview| {
+                if preview.request_id == request_id || preview.request_id == 0 {
+                    preview.request_id = request_id;
+                    preview.status = format!("Thumbnail unavailable: {reason:?}");
+                    preview.image_path.clear();
+                }
+            });
+        }
+        playback_mpv::ThumbnailEvent::SourceUnavailable { reason, .. } => {
+            update_thumbnail_preview(host, |preview| {
+                preview.status = format!("Thumbnails unavailable: {reason:?}");
+                preview.image_path.clear();
+            });
+        }
+        _ => {}
+    }
+}
+
+fn sync_discord_player(host: &ServiceHost, player: &PlayerSnapshot) {
+    if !host.extras().app_settings.discord_rpc_enabled {
+        return;
+    }
+    if player.active {
+        let total = (player.duration_ms > 0).then_some(player.duration_ms);
+        let (start_ts, end_ts) = if player.paused || total.is_none() {
+            (None, None)
+        } else {
+            let now = chrono::Utc::now().timestamp();
+            let pos = (player.position_ms / 1000) as i64;
+            let dur = (total.unwrap_or(0) / 1000) as i64;
+            let start = now - pos;
+            (Some(start), Some(start + dur))
+        };
+        let detail = if player.subtitle.trim().is_empty() {
+            "Playing in SENZO"
+        } else {
+            player.subtitle.as_str()
+        };
+        let _ = host
+            .discord
+            .set_playback_activity(&player.title, detail, None, start_ts, end_ts);
+    } else {
+        let _ = host.discord.clear_playback_activity();
+        let _ = host.discord.set_page_activity("Browsing", "SENZO", None);
+    }
+}
+
 /// Publishes a player-only snapshot update without re-projecting the whole
 /// core model. Safe to call from the MPV actor thread.
-fn publish_player_snapshot(host: &ServiceHost, player: PlayerSnapshot) {
+fn publish_player_snapshot(host: &ServiceHost, mut player: PlayerSnapshot) {
     host.update_extras(|extras| extras.player = player.clone());
     let mut last = host
         .last_snapshot
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    if player.thumbnail_preview.status == "__cleared__" {
+        player.thumbnail_preview = Default::default();
+    } else if player.active
+        && player.thumbnail_preview == Default::default()
+        && last.player.thumbnail_preview != Default::default()
+    {
+        player.thumbnail_preview = last.player.thumbnail_preview.clone();
+    }
     if last.player == player {
         return;
     }
-    last.player = player;
+    last.player = player.clone();
     let snapshot = last.clone();
     drop(last);
     host.shutdown
         .hub
         .publish_snapshot(Arc::new(snapshot.clone()), &[SnapshotTopic::Player]);
     let _ = host.snapshot_tx.send(snapshot);
+    sync_discord_player(host, &player);
 }
 
 fn player_snapshot_from_state(
@@ -3419,6 +3665,16 @@ fn player_snapshot_from_state(
     meta: &PlayerMeta,
     error: Option<String>,
     ended: bool,
+) -> PlayerSnapshot {
+    player_snapshot_from_state_with_thumb(state, meta, error, ended, Default::default())
+}
+
+fn player_snapshot_from_state_with_thumb(
+    state: &PlaybackState,
+    meta: &PlayerMeta,
+    error: Option<String>,
+    ended: bool,
+    thumbnail_preview: crate::services::snapshot::PlayerThumbnailPreview,
 ) -> PlayerSnapshot {
     let track_label = |title: &Option<String>, language: &Option<String>, id: &str| {
         let mut label = title
@@ -3530,6 +3786,7 @@ fn player_snapshot_from_state(
         error,
         ended,
         fullscreen: false,
+        thumbnail_preview,
     }
 }
 
@@ -4644,11 +4901,13 @@ async fn start_playback_session(
         "player: started embedded MPV for {:?} ({})",
         pending.title, pending.url
     ));
+    let thumbnail = start_thumbnail_session(host, &pending.url, pending.start_at.unwrap_or(0.0));
     *host.playback.lock().unwrap_or_else(PoisonError::into_inner) = Some(PlaybackSession {
         runtime,
         controller,
         meta,
         state: state_slot,
+        thumbnail,
     });
     Ok(())
 }
@@ -5188,6 +5447,11 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         ));
     }
     let (snapshot_tx, snapshot_rx) = watch::channel(initial_snapshot.clone());
+    let discord = crate::discord::DiscordRpc::new();
+    if extras.app_settings.discord_rpc_enabled {
+        let _ = discord.connect();
+        let _ = discord.set_page_activity("Browsing", "SENZO", None);
+    }
 
     let host = Arc::new(ServiceHost {
         runtime: tokio::runtime::Handle::current(),
@@ -5219,6 +5483,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         pending_playback: Mutex::new(None),
         player_hwnd: Mutex::new(None),
         omniphony_unavailable: AtomicBool::new(false),
+        discord,
     });
 
     let task = tokio::spawn(snapshot_loop(Arc::clone(&host), core.clone(), events));
@@ -5880,6 +6145,11 @@ async fn load_app_settings() -> AppSettingsView {
         .ok()
         .flatten()
         .unwrap_or_else(|| "space".to_owned());
+    let discord_rpc_enabled = senzo_storage::db::get_setting(SETTING_DISCORD_RPC)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|value| value == "1" || value == "true");
     AppSettingsView {
         living_room_mode,
         download_bandwidth_limit_bps: parse_download_bandwidth_limit(stored_bandwidth.as_deref()),
@@ -5889,6 +6159,7 @@ async fn load_app_settings() -> AppSettingsView {
         shortcut_fullscreen,
         shortcut_mute,
         shortcut_play_pause,
+        discord_rpc_enabled,
     }
 }
 

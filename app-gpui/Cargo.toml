@@ -10,6 +10,7 @@ description = "Windows-only GPUI frontend migration for SENZO"
 anyhow = "1.0.104"
 bytes = "1"
 chrono = "0.4.45"
+discord-rich-presence = "1.1.0"
 core-env = { path = "../core-env" }
 credential-store = { path = "../credential-store" }
 futures = "0.3.34"

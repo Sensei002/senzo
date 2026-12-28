@@ -11,6 +11,7 @@ mod backend;
 mod backup;
 mod components;
 mod direct_sources;
+mod discord;
 mod downloads;
 mod http_client;
 mod local_library;

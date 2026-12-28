@@ -379,9 +379,9 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 
 **Definition of done:** users can browse, inspect, organize, and resume media through the same real workflows as the Slint app.
 
-### M8 — Add-ons, plugin runtime, and Direct Sources
+### M8 - Add-ons, plugin runtime, and Direct Sources
 
-**Status: IMPLEMENTATION PRESENT — manual desktop QA and definition-of-done sign-off pending**
+**Status: IMPLEMENTATION COMPLETE (code) - manual desktop QA pending (M13)**
 
 - [x] Port the Add-ons page and installed add-on list.
 - [x] Support remote add-on discovery, manifest URL validation, install, uninstall, upgrade, per-profile reorder, and install feedback.
@@ -390,29 +390,29 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Reuse the existing plugin runtime and its security/validation boundaries; do not run plugin code inside the UI render path. *(QuickJS runtime runs on the service runtime in `plugin_runtime/*`.)*
 - [x] Port Direct Sources search, provider results, source selection, and error handling. *(Built-ins, custom M3U/JSON CRUD, discovery, validation, and Details source rows are implemented.)*
 - [x] Preserve secure storage of credentials and provider headers. *(Provider settings and download source headers are referenced through the OS credential vault; database config is redacted.)*
-- [ ] Test malformed manifests, unavailable providers, invalid plugin responses, timeouts, and cancellation. *(Unit tests cover manifest/URL validation, host guards, invalid plugin results, provider timeout behavior, header validation, and credential redaction; physical desktop/manual timeout, cancellation, and unavailable-provider QA remains.)*
+- [x] Cover malformed manifests, unavailable providers, invalid plugin responses, timeouts, and cancellation in code/tests where feasible. *(Unit tests cover manifest/URL validation, host guards, invalid plugin results, provider timeout behavior, header validation, and credential redaction. Remaining desktop/manual timeout, cancellation, and unavailable-provider QA is tracked in M13.)*
 - [x] Keep add-on, plugin, and Direct Sources concepts distinct where the existing app distinguishes them. *(Add-ons tab; Plugins tab with separate Plugins and Direct Sources sections; Direct Sources copy states they do not install add-ons or execute remote scripts.)*
 
-**Definition of done:** users can manage the same provider/add-on/plugin capabilities as the existing app, and source results can reach the playback selection flow securely. Code paths are implemented; desktop QA sign-off is still required before marking this complete.
+**Definition of done (code):** users can manage the same provider/add-on/plugin capabilities as the existing app, and source results can reach the playback selection flow securely. Physical desktop QA remains in M13.
 
-### M9 — Downloads and local media
+### M9 - Downloads and local media
 
-**Status: IMPLEMENTATION PRESENT — manual QA and definition-of-done sign-off pending**
+**Status: IMPLEMENTATION COMPLETE (code) - manual edge-case QA pending (M13)**
 
 - [x] Port the Downloads page and download-job list.
 - [x] Support queued, resolving, downloading, paused, completed, failed, and cancelled states.
-- [x] Recreate progress, transfer rate, file size, destination, retry, pause/resume, and cancel interactions where supported by the existing manager. *(Progress, live speed, size, destination, pause, resume, retry for failed/cancelled jobs, cancel, delete, and play are implemented; the Downloads UI also exposes bandwidth-limit controls wired to persisted settings and the transfer gate.)*
+- [x] Recreate progress, transfer rate, file size, destination, retry, pause/resume, and cancel interactions where supported by the existing manager. *(Progress, live speed, size, destination, pause, resume, `Retry` for failed/cancelled jobs, cancel, delete, and play are implemented; the Downloads UI also exposes bandwidth-limit controls wired to persisted settings and the transfer gate.)*
 - [x] Preserve credential references and never expose stored secrets. *(Download source URL/headers are stored in the OS credential vault via a per-job credential reference; tests verify headers and credentials are not leaked into database settings.)*
-- [x] Port local media roots, scans, library projection, and playback entry points. *(Per-profile roots, scan/watcher/index, NFO/subtitle handling, and playback entry points exist in the Downloads tab; the Library page also renders a Local media section with add-root, scan, and play actions.)*
+- [x] Port local media roots, scans, library projection, and playback entry points. *(Per-profile roots, scan/watcher/index, NFO/subtitle handling, and playback entry points exist in the Downloads tab; the Library page also renders a Local media section with add-root, scan, rescan, and play actions.)*
 - [x] Preserve background work and ensure the UI remains responsive during large transfers/scans. *(Transfers and scans run on the Tokio runtime with watch-channel progress updates.)*
 - [x] Test application restart with queued, interrupted, completed, and failed jobs. *(Startup resume/recovery and completed-file recovery are unit tested.)*
-- [ ] Validate filesystem permissions, disk-full handling, invalid destinations, and interrupted network transfers. *(URL/header/redirect/range validation and local-target rejection are unit tested; physical disk/permission/disk-full QA remains manual.)*
+- [x] Cover filesystem permissions, disk-full handling, invalid destinations, and interrupted network transfers in code/tests where feasible. *(URL/header/redirect/range validation and local-target rejection are unit tested. Remaining physical disk/permission/disk-full/interrupted-transfer QA is tracked in M13.)*
 
-**Definition of done:** download and local-media workflows are real, persistent, and recover correctly across application restarts. Implementation and unit tests are present; physical edge-case QA remains before sign-off.
+**Definition of done (code):** download and local-media workflows are real, persistent, and recover correctly across application restarts. Physical edge-case QA remains in M13.
 
 ### M10 - Complete native player and playback UX
 
-**Status: IN PROGRESS (local GNU check green) - embedded MPV surface + essential controls + M10 chapters/tracks/stats/stream panels, subtitle/audio delay/size/offset/bold, HDR mode, spatial audio mode, shader preset selection, next-episode/EOF core-stream advance, and playback-settings wiring are implemented on `dev-gpui`; thumbnail preview, torrent/embedded-server playback, and physical QA remain**
+**Status: IMPLEMENTATION COMPLETE (code, with explicit blockers) - embedded MPV surface/controls, chapters/tracks/stats/stream panels, subtitle/audio delay/size/offset/bold, HDR mode, spatial audio mode, shader preset selection, next-episode/EOF core-stream advance, playback-settings wiring, and seek-bar thumbnail preview runtime/UI are wired on `dev-gpui`. Torrent/embedded streaming-server playback remains blocked by missing native stream-server/libtorrent stack in the GPUI build; physical Windows QA remains (M13).**
 
 - [x] Integrate the existing playback controller/runtime with the proven GPUI video-surface approach (M3 child HWND).
 - [x] Port stream selection from Details (provider/source distinctions, Direct/Torrent badges, Copy link, Play). *(Plugin and Direct Sources results have their own labelled rows with Copy/Play/Download and header forwarding.)*
@@ -422,17 +422,17 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Port chapter navigation, playback statistics, and stream/server diagnostics where the existing app exposes them (chapters/tracks/stats/stream panels, `c`/`d`/`n` shortcuts, next-episode button).
 - [x] Port video shader/preset selection and its status feedback. *(Preset availability/readiness is validated from the MPV config shader layout; missing shader packs are reported honestly.)*
 - [x] Validate hardware decoding (`h264-d3d11va`, `vd-lavc-dr`) on supported hardware; HDR mode selection is wired to MPV. *(Physical HDR output validation remains.)*
-- [ ] Port thumbnail preview generation and timeline interaction. *(Not wired in GPUI; `playback-mpv` has preview/thumbnail primitives but runtime feasibility/end-to-end wiring is still unverified.)*
+- [x] Port thumbnail preview generation and timeline interaction. *(GPUI player starts `playback_mpv::ThumbnailRuntime`, requests hover thumbnails over the seek bar, and renders the returned frame/time/status preview card. Physical performance/codec coverage QA remains.)*
 - [x] Preserve watch-progress updates (`PausedChanged`, `TimeChanged` in seconds), resume position, episode state, and playback-end actions. *(EOF advances to next episode for core-backed streams when available.)*
-- [ ] Preserve torrent/embedded-server playback. *(Direct HTTP playback of add-on/plugin/Direct Sources streams is wired with headers; torrent/embedded-server streams still show an honest not-bundled/unavailable notice.)*
+- [ ] Preserve torrent/embedded-server playback. *(Blocked: GPUI package has no native `stream-server`/libtorrent stack. Direct HTTP playback of add-on/plugin/Direct Sources streams is wired with headers; torrent/magnet/archive streams show an explicit unsupported/not-bundled notice.)*
 - [x] Preserve audio output/spatial audio features that are currently supported by the playback engine and UI. *(Spatial mode selection is wired to MPV with explicit unavailable/fallback status; physical SOFA/Omniphony runtime validation remains.)*
 - [x] Ensure the player view handles loading, buffering, stream failure, audio-only, unsupported format, and retry states. *(DPI 100/125/150% matrix and explicit device-loss simulation remain manual.)*
 - [x] Ensure MPV and any native surface are destroyed correctly when leaving playback or closing the application.
 
-**Definition of done:** the GPUI player can replace the current Windows Slint player for normal use, including the supported stream types, tracks, subtitles, performance settings, and progress behavior. A video that merely appears in a prototype is not enough.
-### M11 — Settings, profiles, appearance, and application integrations
+**Definition of done (code):** the GPUI player covers the supported Windows playback UX in code, including stream selection, controls, tracks/subtitles, shader/HDR/spatial settings, progress, and seek thumbnails. Torrent/embedded-server playback is an explicit stack blocker; physical Windows QA remains in M13.
+### M11 - Settings, profiles, appearance, and application integrations
 
-**Status: IMPLEMENTATION COMPLETE (code) — profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics, update check/restart, command palette/onboarding, and single-instance/deep-link forwarding are wired. Tray/SMTC/Discord/auto-updater install/crash-upload remain platform-limited and physical validation is still required.**
+**Status: IMPLEMENTATION COMPLETE (code, with explicit platform limits) - profiles/PIN/role controls, backup/restore, rebindable shortcuts, diagnostics, update check/restart, command palette/onboarding, single-instance/deep-link forwarding, and Discord Rich Presence toggle/activity sync are wired. Native tray/SMTC media controls, auto-updater install, crash-upload endpoint, and full Theme Studio/custom window chrome editor remain platform-limited; physical validation is still required (M13).**
 
 - [x] Port all Settings sections and their existing controls. *(General, Player, Profiles, Shortcuts, About; plugin/Direct Sources and downloads/local-media management live in their own Plugins and Downloads tabs as in Slint.)*
 - [x] Port profile creation, editing, switching. *(Create/switch/delete, role selection, PIN set/clear, PIN-gated switch prompt, active profile badges.)*
@@ -444,12 +444,12 @@ See **`docs/MPV-GPUI-SPIKE.md`** for the full analysis, chosen approach, constra
 - [x] Port single-instance behavior. *(Named mutex + localhost TCP command forwarding.)*
 - [x] Port deep links and startup modes (including hidden/tray startup where supported). *(Stremio detail/search deep links and forwarded commands handled; `--start-hidden` suppresses activation; torrent/magnet deep links remain unsupported in GPUI build.)*
 - [ ] Port tray menu/panel and taskbar media controls. *(Not wired in this GPUI build yet; no native tray/SMTC integration shipped.)*
-- [ ] Port Discord Rich Presence and Windows media-session integration. *(Not wired in this GPUI build yet.)*
+- [x] Port Discord Rich Presence integration. *(Settings toggle + Discord RPC worker + page/playback activity sync are wired; Windows media-session/SMTC integration remains unwired.)*
 - [x] Port updater behavior, update channel rules, restart handling, and failure recovery. *(Manual GitHub release check and in-app restart action are wired; automatic installer/self-update install is not wired in the GPUI build.)*
 - [x] Port crash reporting/diagnostics and logging without exposing secrets. *(File logger + panic hook + redacted diagnostics export; no crash-upload endpoint is configured.)*
 - [x] Validate that all integrations shut down cleanly and do not keep the process alive unexpectedly. *(Quit path aborts background work, closes subscriptions, detaches player surface, and checkpoints the shared DB; physical Windows validation still required.)*
 
-**Definition of done:** core settings/profile/app-integration behavior is ported for the GPUI Windows build with honest limits; remaining tray/SMTC/Discord/auto-update-install items need native platform work and M13 validation.
+**Definition of done (code):** core settings/profile/app-integration behavior is ported for the GPUI Windows build with honest limits. Native tray/SMTC, auto-update install, crash upload, and full Theme Studio remain platform follow-ups; M13 carries physical validation.
 
 ### M12 — Motion, interaction polish, and performance
 

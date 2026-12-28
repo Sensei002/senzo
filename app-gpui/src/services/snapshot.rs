@@ -563,6 +563,7 @@ pub struct AppSettingsView {
     pub shortcut_fullscreen: String,
     pub shortcut_mute: String,
     pub shortcut_play_pause: String,
+    pub discord_rpc_enabled: bool,
 }
 
 impl Default for AppSettingsView {
@@ -576,6 +577,7 @@ impl Default for AppSettingsView {
             shortcut_fullscreen: "f".to_owned(),
             shortcut_mute: "m".to_owned(),
             shortcut_play_pause: "space".to_owned(),
+            discord_rpc_enabled: false,
         }
     }
 }
@@ -602,6 +604,15 @@ pub struct PlayerChapterView {
     pub title: String,
     pub start_ms: u64,
     pub end_ms: u64,
+}
+
+/// Latest seek-bar thumbnail preview state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerThumbnailPreview {
+    pub request_id: u64,
+    pub requested_seconds: f64,
+    pub image_path: String,
+    pub status: String,
 }
 
 /// Live state of the embedded player host. Filled by the service host from
@@ -659,6 +670,7 @@ pub struct PlayerSnapshot {
     pub error: Option<String>,
     pub ended: bool,
     pub fullscreen: bool,
+    pub thumbnail_preview: PlayerThumbnailPreview,
 }
 
 /// Host-owned state that is not part of the Stremio core model.

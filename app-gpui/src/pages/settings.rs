@@ -136,6 +136,14 @@ impl SenzoApp {
             cx,
         ));
         body = body.child(self.setting_row(
+            "setting-discord-rpc",
+            "Discord Rich Presence",
+            "Show SENZO browsing and playback activity in Discord when Discord is running.",
+            app.discord_rpc_enabled,
+            ServiceCommand::SetDiscordRpcEnabled(!app.discord_rpc_enabled),
+            cx,
+        ));
+        body = body.child(self.setting_row(
             "setting-hide-spoilers",
             "Hide spoilers",
             "Hide descriptions and episode overviews for titles that are not in your library.",
@@ -1143,10 +1151,10 @@ impl SenzoApp {
                     .text_color(rgb(theme::TEXT_PRIMARY))
                     .child("Known limitations in this GPUI build"),
             )
-            .child(bullet("Torrent and streaming-server playback require the bundled streaming server, which is not linked into the GPUI package yet (M10)."))
-            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, and local backup/restore/diagnostics export."))
-            .child(bullet("Tray/taskbar media controls, Discord Rich Presence, automatic in-app updater install, crash-report upload, and a full Theme Studio editor remain partial or pending (M11)."))
-            .child(bullet("Thumbnail seek preview and physical Windows QA (HDR/DPI/device-loss/low-end perf) remain pending."))
+            .child(bullet("Torrent/magnet and streaming-server playback require the bundled streaming server/native torrent stack, which is not linked into the GPUI package yet (M10)."))
+            .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, local backup/restore/diagnostics export, and Discord Rich Presence toggle/activity sync."))
+            .child(bullet("Native tray menu/panel, taskbar/SMTC media controls, automatic in-app updater install, crash-report upload endpoint, and a full Theme Studio/custom window chrome editor remain platform-limited or pending (M11)."))
+            .child(bullet("Embedded-player seek thumbnails are wired in code; physical Windows QA (HDR/DPI/device-loss/low-end perf/keyboard display scaling) remains pending (M10/M13)."))
     }
 }
 

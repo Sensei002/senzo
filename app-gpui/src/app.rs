@@ -428,6 +428,9 @@ pub struct SenzoApp {
     pub(crate) player_surface: Option<crate::platform::win32::ChildWindow>,
     pub(crate) player_surface_bounds: (i32, i32, i32, i32),
     pub(crate) player_fullscreen: bool,
+    pub(crate) player_seek_hover_ratio: Option<f32>,
+    pub(crate) player_seek_hover_seconds: Option<u64>,
+    pub(crate) player_seek_hover_last_sent_ms: u64,
     pub(crate) player_panel: PlayerPanelTab,
     // Background tasks
     pub(crate) _snapshot_task: Option<Task<()>>,
@@ -528,6 +531,9 @@ impl SenzoApp {
             player_surface: None,
             player_surface_bounds: (0, 0, 0, 0),
             player_fullscreen: false,
+            player_seek_hover_ratio: None,
+            player_seek_hover_seconds: None,
+            player_seek_hover_last_sent_ms: 0,
             player_panel: PlayerPanelTab::None,
             _snapshot_task: None,
             _notice_task: None,
@@ -874,6 +880,23 @@ impl SenzoApp {
         self.local_root_focused = false;
     }
 
+    fn sync_discord_page(&self) {
+        let (label, detail) = match &self.route {
+            Route::Tab(Tab::Board) => ("Browsing".to_owned(), "Home".to_owned()),
+            Route::Tab(Tab::Discover) => ("Browsing".to_owned(), "Discover".to_owned()),
+            Route::Tab(Tab::Library) => ("Browsing".to_owned(), "Library".to_owned()),
+            Route::Tab(Tab::Calendar) => ("Browsing".to_owned(), "Calendar".to_owned()),
+            Route::Tab(Tab::Addons) => ("Browsing".to_owned(), "Add-ons".to_owned()),
+            Route::Tab(Tab::Plugins) => ("Browsing".to_owned(), "Plugins".to_owned()),
+            Route::Tab(Tab::Downloads) => ("Browsing".to_owned(), "Downloads".to_owned()),
+            Route::Tab(Tab::Settings) => ("Browsing".to_owned(), "Settings".to_owned()),
+            Route::Search { query } => ("Searching".to_owned(), query.clone()),
+            Route::Details { .. } => ("Browsing".to_owned(), "Details".to_owned()),
+            Route::Player => return,
+        };
+        self.send(ServiceCommand::SetDiscordPage { label, detail });
+    }
+
     pub(crate) fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
         if self.route == route {
             cx.notify();
@@ -894,6 +917,7 @@ impl SenzoApp {
         self.history_index = self.history.len() - 1;
         self.route = route;
         self.blur_inputs();
+        self.sync_discord_page();
         cx.notify();
     }
 
@@ -918,6 +942,7 @@ impl SenzoApp {
         }
         self.route = route;
         self.blur_inputs();
+        self.sync_discord_page();
         cx.notify();
     }
 
@@ -941,8 +966,12 @@ impl SenzoApp {
             self.active_season = 0;
             self.stream_filter = None;
         }
+        if self.route == Route::Player && route != Route::Player {
+            self.leave_player();
+        }
         self.route = route;
         self.blur_inputs();
+        self.sync_discord_page();
         cx.notify();
     }
 

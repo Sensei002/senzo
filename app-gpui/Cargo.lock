@@ -9,7 +9,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be"
 dependencies = [
  "enumn",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -1570,6 +1570,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "discord-rich-presence"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52792f3c48f70b2f35735e1496e44debb0bf2d5bb2cbddf3bf1709507a6f53d7"
+dependencies = [
+ "log",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "serde_repr",
+ "thiserror",
+ "uuid 0.8.2",
+]
+
+[[package]]
 name = "dispatch2"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2443,7 +2458,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "usvg",
- "uuid",
+ "uuid 1.30.0",
  "waker-fn",
  "windows 0.62.2",
  "zed-scap",
@@ -2559,7 +2574,7 @@ dependencies = [
  "objc2-ui-kit",
  "parking_lot",
  "raw-window-handle",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -2585,7 +2600,7 @@ dependencies = [
  "smallvec",
  "strum 0.28.0",
  "url",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -2624,7 +2639,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "strum 0.28.0",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -2649,7 +2664,7 @@ dependencies = [
  "unicode-properties",
  "unicode-script",
  "unicode-segmentation",
- "uuid",
+ "uuid 1.30.0",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -2677,7 +2692,7 @@ dependencies = [
  "rand 0.9.5",
  "raw-window-handle",
  "smallvec",
- "uuid",
+ "uuid 1.30.0",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-numerics 0.3.1",
@@ -3996,7 +4011,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "time",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -6317,6 +6332,7 @@ dependencies = [
  "chrono",
  "core-env",
  "credential-store",
+ "discord-rich-presence",
  "ecb",
  "ego-tree",
  "futures",
@@ -6347,7 +6363,7 @@ dependencies = [
  "tracing",
  "turso",
  "url",
- "uuid",
+ "uuid 1.30.0",
  "walkdir",
  "zip",
 ]
@@ -6364,7 +6380,7 @@ dependencies = [
  "tokio",
  "tracing",
  "turso",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -7195,7 +7211,7 @@ dependencies = [
  "thiserror",
  "time",
  "typetag",
- "uuid",
+ "uuid 1.30.0",
  "winapi",
 ]
 
@@ -7815,7 +7831,7 @@ dependencies = [
  "turso_parser",
  "twox-hash",
  "uncased",
- "uuid",
+ "uuid 1.30.0",
  "windows-sys 0.61.2",
 ]
 
@@ -7904,7 +7920,7 @@ dependencies = [
  "tracing",
  "turso_core",
  "turso_parser",
- "uuid",
+ "uuid 1.30.0",
 ]
 
 [[package]]
@@ -8143,6 +8159,15 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "uuid"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc5cf98d8186244414c848017f0e2676b3fcb46807f6668a97dfe67359a3c4b7"
+dependencies = [
+ "getrandom 0.2.17",
+]
 
 [[package]]
 name = "uuid"
@@ -9328,7 +9353,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uds_windows",
- "uuid",
+ "uuid 1.30.0",
  "windows-sys 0.101.0",
  "winnow 1.0.5",
  "zbus_macros",

@@ -1,6 +1,4 @@
-﻿> **Status:** Complete - this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `12e618e` (M10 code landed, green Windows GPUI CI run `52294289225`); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
-
-> **Status:** Complete — this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to `dev-gpui` commit `0baf126` (M8/M9 code implementation, green Windows GPUI CI run `52252644898`); the milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
+﻿> **Status:** Complete - this is the Slint feature inventory, behavior map, and reference-screenshot audit. GPUI implementation status below is reconciled to the current `dev-gpui` working branch after the M4/M8-M12 code pass (Discord RPC setting/activity sync, seek thumbnail preview wiring, stale M8/M9/M10/M11 doc reconciliation). The milestone roadmap in `docs/WINDOWS-GPUI-MIGRATION.md` is authoritative if details change.
 > **Original audit baseline:** `dev-gpui` at `a3b4d28` (code snapshot equivalent to the green CI baseline `4066f6997b6bfabe52c918160634210be0315fa5`, run `52079040405`); this is a historical audit baseline, not the current implementation snapshot.
 > **Reference implementation:** the existing Slint desktop app (`app/`) remains the behavioral and visual source of truth until the GPUI cutover is approved.
 
@@ -45,10 +43,10 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 ### GPUI navigation status
 
-- Responsive horizontal tab rail exposes Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, and Settings; compact windows abbreviate visible labels while preserving full accessible names. The Plugins tab hosts Nuvio-compatible plugin repository/provider management and Direct Sources management; the Downloads tab hosts the download queue and local media library.
+- Responsive horizontal tab rail exposes Board, Discover, Library, Calendar, Add-ons, Plugins, Downloads, and Settings; compact windows abbreviate visible labels while preserving full accessible names. The Plugins tab hosts Nuvio-compatible plugin repository/provider management and Direct Sources management; the Downloads tab hosts the download queue and local media library controls, and the Library page also surfaces local media roots/scan/play actions.
 - Tab and Shift-Tab keyboard navigation, focus-visible outlines, keyboard activation for focusable controls, and route history Back/Forward are implemented. Discover category chips cover All, Movies, Shows, Anime, and Kids. Search, Details, Player, and Add-on Details are implemented routes.
 - The shell includes toasts, modals, profile controls/PIN prompts, fullscreen/close-player shortcuts, command palette, onboarding, and rebindable shortcut settings.
-- Backup/restore, diagnostics export, manual update check/restart, and deep-link/startup command forwarding are implemented. Native tray/taskbar/SMTC media controls, Discord Rich Presence/Windows media session, auto-updater install, crash-report upload endpoint, and full hot Theme Studio/custom window chrome editor remain unported.
+- Backup/restore, diagnostics export, manual update check/restart, and deep-link/startup command forwarding are implemented. Discord Rich Presence toggle/activity sync is wired; native tray/taskbar/SMTC media controls, Windows media session, auto-updater install, crash-report upload endpoint, and full hot Theme Studio/custom window chrome editor remain unported/platform-limited.
 
 ## 3. Page inventory
 
@@ -90,7 +88,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 - Type filter (All/Movie/Series), sort (Last Watched/Name/Added), search, continue-watching mode, paged poster grid, remove item, watched toggle, play item, dismiss notification, open Discover.
 - Local media section: add root folder, rescan, local rows, play local file, root path/scan status.
 - State: `app/src/models/library.rs`, `library_with_filters.rs`, `local_library.rs`.
-- **GPUI status:** Library and Calendar are implemented with real profile-scoped data, type/sort filters, watched/remove actions, paging, month navigation, and details navigation. Local media roots/scanning/indexing/playback are implemented in GPUI but are managed from the Downloads tab (`pages/settings.rs::render_downloads`); projecting local media into the Library page like Slint remains.
+- **GPUI status:** Library and Calendar are implemented with real profile-scoped data, type/sort filters, watched/remove actions, paging, month navigation, and details navigation. Local media roots/scanning/indexing/playback are implemented in GPUI and surfaced in both the Downloads tab (`pages/settings.rs::render_downloads`) and the Library page local-media section.
 
 ### 3.6 Calendar (`pages/calendar.slint`, 256 lines)
 
@@ -124,7 +122,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 - Job list with states: queued, resolving, downloading, paused, completed, failed, cancelled.
 - Per-job progress, speed, size, destination; pause/resume/cancel/delete/play/reveal; retry; restart persistence.
 - State: `app/src/downloads.rs` (DownloadManager, 2 concurrent workers, bandwidth limit).
-- **GPUI status:** implemented in the Downloads tab: persistent per-profile queue, all job states, progress/live speed/size/destination, Pause/Resume/Cancel/Delete/Play (retry of failed/cancelled jobs uses Resume), restart recovery, and credential-vault-backed source headers; bandwidth limiting is not exposed in UI. Local media roots, scan/watcher, indexing (filename episodes, NFO, subtitles), indexed media list, and playback are also implemented here rather than on the Library page. Manual disk/permission/interruption QA remains (M9).
+- **GPUI status:** implemented in the Downloads tab: persistent per-profile queue, all job states, progress/live speed/size/destination, Pause/Resume/Retry/Cancel/Delete/Play, bandwidth-limit controls, restart recovery, and credential-vault-backed source headers. Local media roots, scan/watcher, indexing (filename episodes, NFO, subtitles), indexed media list, and playback are also surfaced in the Library page. Manual disk/permission/interruption QA remains (M9/M13).
 
 ### 3.11 Player (`pages/player.slint`, 3369 lines)
 
@@ -136,7 +134,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 
 - Sections and controls: application/build versions, hardware acceleration, thumbnail previews, living-room mode, ESC exits fullscreen, motion enabled, pause on minimize, quit on close, play in background, interface/subtitle/audio languages, subtitles (auto-select, font, size, bold, offset, ASS styling, colors), seek durations, next-video popup duration, external player, binge watching, hide spoilers, gamepad support, Discord RPC, TIDB API key + intro/recap/credits/preview toggles, streaming server URLs (add/delete/copy/remote HTTPS/transcode profile), torrent settings (port, seeding, DHT, PEX, LSD, cache size, profile), spatial audio/Omniphony options, profile management, appearance/Theme Studio, backup/restore, diagnostics, logs, updates, shortcuts editor, onboarding.
 - State: `config.rs`, `models/settings.rs`, `secure_settings.rs`, `backup.rs`, `diagnostics.rs`, `updater.rs`, `customization.rs`, `theme_studio.rs`.
-- **GPUI status:** core General, Player, Profiles, Shortcuts, and About settings are present; core settings persist; profile create/switch/delete/PIN set-clear/PIN-gated switch are wired to shared storage; search-history clearing is supported. Plugins/Direct Sources and Downloads/local media have their own tabs with real controls. Playback settings expose shader preset and spatial-audio mode controls; subtitle size/bold and audio passthrough are applied to the active MPV session. Shortcuts are rebindable for key actions, and About includes backup/restore, diagnostics export, logs, manual update check, and restart. Native tray/SMTC/Discord/auto-updater install/crash-upload and full hot Theme Studio/custom window chrome editor remain; physical QA remains (M11/M13).
+- **GPUI status:** core General, Player, Profiles, Shortcuts, and About settings are present; core settings persist; profile create/switch/delete/PIN set-clear/PIN-gated switch are wired to shared storage; search-history clearing is supported. Plugins/Direct Sources and Downloads/local media have their own tabs with real controls. Playback settings expose shader preset and spatial-audio mode controls; subtitle size/bold and audio passthrough are applied to the active MPV session. Shortcuts are rebindable for key actions, and About includes backup/restore, diagnostics export, logs, manual update check, and restart. Discord Rich Presence toggle/activity sync is wired. Native tray/SMTC/Windows media-session integration, auto-updater install, crash-upload endpoint, and full hot Theme Studio/custom window chrome editor remain; physical QA remains (M11/M13).
 
 ### 3.13 Theme Studio (`pages/theme.slint`, 1580 lines)
 
@@ -190,7 +188,7 @@ The Slint shell keeps a root tab plus a route stack (`app/src/navigation.rs`).
 | Settings | Version/log loading | N/A | Update/log errors | Refresh/action |
 | App startup | Boot screen | N/A | Error banner | Restart/fix |
 
-GPUI now covers loading/empty/error and retry states across the completed Board, Discover, Search, Details and core playback flows; Add-ons, Plugins/Direct Sources, Downloads/local media and Settings also have their own feedback and status states. M8/M9 code paths are implemented (including download retry for failed/cancelled jobs, bandwidth-limit controls, and local-media projection in Library), but the full Slint edge-case matrix has not yet been exercised on physical Windows hardware. Use M13's acceptance matrix before claiming full state parity.
+GPUI now covers loading/empty/error and retry states across the completed Board, Discover, Search, Details and core playback flows; Add-ons, Plugins/Direct Sources, Downloads/local media and Settings also have their own feedback and status states. M8/M9/M10 code paths are implemented (including download retry/bandwidth controls, local-media projection in Library, and seek thumbnail preview wiring). Physical Windows edge-case QA and the remaining native/platform-limited items (tray/SMTC/media session, auto-updater install, crash upload, torrent/streaming-server stack) remain for M13/cutover evidence.
 
 ## 7. Input, window, and platform behavior
 
