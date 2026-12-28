@@ -261,6 +261,9 @@ pub enum ServiceCommand {
         headers: Vec<(String, String)>,
     },
     DownloadPlay(String),
+    SetDownloadBandwidthLimit {
+        bytes_per_second: u64,
+    },
     LocalAddRoot(String),
     LocalScanRoot(String),
     LocalSetRootEnabled {
@@ -319,6 +322,13 @@ pub enum ServiceCommand {
 
 /// GPUI-owned preference keys stored in the shared `settings` table.
 pub const SETTING_LIVING_ROOM: &str = "gpui.living_room_mode";
+pub const SETTING_DOWNLOAD_BANDWIDTH: &str = "gpui.download_bandwidth_limit_bps";
+
+/// Parses a stored download bandwidth limit (`0` means unlimited).
+pub fn parse_download_bandwidth_limit(raw: Option<&str>) -> u64 {
+    raw.and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
 
 /// How a submitted search field value should be handled.
 #[derive(Debug, PartialEq, Eq)]
@@ -1976,6 +1986,23 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 format!("Could not open downloaded file: {error}"),
             ),
         },
+        ServiceCommand::SetDownloadBandwidthLimit { bytes_per_second } => {
+            let bytes_per_second = bytes_per_second.min(10 * 1024 * 1024 * 1024);
+            host.downloads
+                .set_bandwidth_limit((bytes_per_second > 0).then_some(bytes_per_second));
+            let stored_value = bytes_per_second.to_string();
+            if let Err(error) =
+                senzo_storage::db::set_setting(SETTING_DOWNLOAD_BANDWIDTH, &stored_value).await
+            {
+                logging::warn(&format!(
+                    "could not persist download bandwidth limit: {error}"
+                ));
+            }
+            host.update_extras(|extras| {
+                extras.app_settings.download_bandwidth_limit_bps = bytes_per_second;
+            });
+            host.refresh();
+        }
         ServiceCommand::LocalAddRoot(path) => {
             let manager = host.local_library.clone();
             let path = PathBuf::from(path);
@@ -3745,6 +3772,8 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let local_snapshot = load_local_library_snapshot(scan_progress).await;
     initial_snapshot.downloads = download_snapshot.clone();
     initial_snapshot.local_library = local_snapshot.clone();
+    let bandwidth_limit = extras.app_settings.download_bandwidth_limit_bps;
+    downloads.set_bandwidth_limit((bandwidth_limit > 0).then_some(bandwidth_limit));
     if let Err(error) = downloads.resume_profile(&profile_id).await {
         logging::warn(&format!(
             "downloads: could not restore queued transfers: {error}"
@@ -4239,7 +4268,14 @@ async fn load_app_settings() -> AppSettingsView {
         .ok()
         .flatten()
         .is_some_and(|value| value == "1" || value == "true");
-    AppSettingsView { living_room_mode }
+    let stored_bandwidth = senzo_storage::db::get_setting(SETTING_DOWNLOAD_BANDWIDTH)
+        .await
+        .ok()
+        .flatten();
+    AppSettingsView {
+        living_room_mode,
+        download_bandwidth_limit_bps: parse_download_bandwidth_limit(stored_bandwidth.as_deref()),
+    }
 }
 
 fn dispatch_initial_loads(core: &CoreRuntime<DesktopEnv, AppModel>) {
@@ -4460,6 +4496,15 @@ mod tests {
             classify_search_input("  the matrix "),
             SearchInput::Query("the matrix".to_owned())
         );
+    }
+
+    #[test]
+    fn download_bandwidth_limit_parses_stored_setting_safely() {
+        assert_eq!(parse_download_bandwidth_limit(None), 0);
+        assert_eq!(parse_download_bandwidth_limit(Some("")), 0);
+        assert_eq!(parse_download_bandwidth_limit(Some("not-a-number")), 0);
+        assert_eq!(parse_download_bandwidth_limit(Some(" 5242880 ")), 5_242_880);
+        assert_eq!(parse_download_bandwidth_limit(Some("0")), 0);
     }
 
     #[test]

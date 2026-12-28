@@ -556,6 +556,7 @@ pub struct ProfileView {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppSettingsView {
     pub living_room_mode: bool,
+    pub download_bandwidth_limit_bps: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

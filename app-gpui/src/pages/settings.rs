@@ -1,5 +1,5 @@
-//! Settings, profiles, shortcuts, and honest placeholders for not-yet-ported
-//! sections (Plugins, Downloads).
+//! Settings, profiles, shortcuts, Plugins/Direct Sources, and the download
+//! queue.
 
 use gpui::{
     Context, Div, FontWeight, KeyDownEvent, SharedString, Stateful, div, prelude::*, px, relative,
@@ -1840,7 +1840,6 @@ impl SenzoApp {
 
     pub(super) fn render_downloads(&mut self, cx: &mut Context<Self>) -> Div {
         let downloads = self.snapshot.downloads.clone();
-        let local = self.snapshot.local_library.clone();
         let mut content = div().w_full().flex().flex_col().gap(px(18.0));
 
         content = content.child(
@@ -1881,6 +1880,56 @@ impl SenzoApp {
                     )),
                 ),
         );
+
+        let bandwidth_limit = self.snapshot.settings.app.download_bandwidth_limit_bps;
+        let bandwidth_options: [(&str, u64); 5] = [
+            ("Unlimited", 0),
+            ("1 MB/s", 1024 * 1024),
+            ("2 MB/s", 2 * 1024 * 1024),
+            ("5 MB/s", 5 * 1024 * 1024),
+            ("10 MB/s", 10 * 1024 * 1024),
+        ];
+        let mut bandwidth_chips = div().flex().flex_wrap().items_center().gap(px(6.0));
+        for (index, (label, bps)) in bandwidth_options.into_iter().enumerate() {
+            let limit = bps;
+            bandwidth_chips = bandwidth_chips.child(
+                chip(
+                    format!("download-bandwidth-{index}"),
+                    label,
+                    bandwidth_limit == bps,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.send(ServiceCommand::SetDownloadBandwidthLimit {
+                        bytes_per_second: limit,
+                    });
+                    cx.notify();
+                })),
+            );
+        }
+        content = content.child(
+            panel()
+                .p(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .child("Bandwidth limit"),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(
+                            "Caps all active transfers; applies immediately and persists across restarts.",
+                        ),
+                )
+                .child(bandwidth_chips),
+        );
+
         if let Some(error) = downloads.error.as_deref() {
             content = content.child(state_panel("Downloads unavailable", error, theme::DANGER));
         } else if downloads.jobs.is_empty() {
@@ -1918,8 +1967,14 @@ impl SenzoApp {
             }
             if job.can_resume {
                 let resume_id = id.clone();
+                let retry = job.status.starts_with("Failed") || job.status == "Cancelled";
+                let action_id = if retry {
+                    format!("download-retry-{index}")
+                } else {
+                    format!("download-resume-{index}")
+                };
                 actions = actions.child(
-                    secondary_button(format!("download-resume-{index}"), "Resume").on_click(
+                    secondary_button(action_id, if retry { "Retry" } else { "Resume" }).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.send(ServiceCommand::DownloadResume(resume_id.clone()));
                             cx.notify();
@@ -2046,280 +2101,6 @@ impl SenzoApp {
             );
         }
 
-        content = content.child(div().h(px(1.0)).w_full().bg(rgb(theme::DIVIDER)));
-        content = content.child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(17.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
-                                .child("Local media library"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(format!(
-                                    "{} folder(s) · {} indexed item(s)",
-                                    local.roots.len(),
-                                    local.items.len()
-                                )),
-                        ),
-                ),
-        );
-
-        let root_input = text_input_shell(
-            "local-root-path",
-            &self.local_root_input,
-            "Folder path, e.g. D:\\Movies",
-            self.local_root_focused,
-            &self.local_root_focus,
-        )
-        .flex_1()
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.local_root_focused = true;
-            window.focus(&this.local_root_focus, cx);
-            cx.notify();
-        }))
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-            match event.keystroke.key.as_str() {
-                "backspace" => {
-                    cx.stop_propagation();
-                    this.local_root_input.pop();
-                    cx.notify();
-                }
-                "escape" => {
-                    cx.stop_propagation();
-                    this.local_root_input.clear();
-                    this.local_root_focused = false;
-                    cx.notify();
-                }
-                "enter" => {
-                    cx.stop_propagation();
-                    let path = this.local_root_input.trim().to_owned();
-                    if !path.is_empty() {
-                        this.send(ServiceCommand::LocalAddRoot(path));
-                        this.local_root_input.clear();
-                    }
-                    cx.notify();
-                }
-                _ => {
-                    if let Some(ch) = event.keystroke.key_char.as_deref()
-                        && !ch.is_empty()
-                        && !event.keystroke.modifiers.control
-                        && !event.keystroke.modifiers.platform
-                        && !event.keystroke.modifiers.alt
-                    {
-                        cx.stop_propagation();
-                        this.local_root_input.push_str(ch);
-                        cx.notify();
-                    }
-                }
-            }
-        }));
-        content = content.child(
-            panel()
-                .p(px(12.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(root_input)
-                .child(
-                    primary_button("local-root-add", "Add folder").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            let path = this.local_root_input.trim().to_owned();
-                            if !path.is_empty() {
-                                this.send(ServiceCommand::LocalAddRoot(path));
-                                this.local_root_input.clear();
-                            }
-                            cx.notify();
-                        },
-                    )),
-                ),
-        );
-
-        if let Some(error) = local.error.as_deref() {
-            content = content.child(state_panel("Local library error", error, theme::DANGER));
-        }
-        if local.loading {
-            content = content.child(state_panel(
-                "Scanning media folder",
-                &format!(
-                    "Visited {} entries and indexed {} media file(s).",
-                    local.scan.visited, local.scan.matched
-                ),
-                theme::ACCENT,
-            ));
-        }
-        content = content.child(section_heading(
-            "Media folders",
-            format!("{} configured", local.roots.len()),
-        ));
-        for (index, root) in local.roots.iter().enumerate() {
-            let id = root.id.clone();
-            let enabled = root.enabled;
-            let scan_id = id.clone();
-            let remove_id = id.clone();
-            let last_scan = root
-                .last_scan_at
-                .map(|time| {
-                    chrono::DateTime::<chrono::Utc>::from_timestamp(time, 0)
-                        .map(|date| date.format("%Y-%m-%d %H:%M").to_string())
-                        .unwrap_or_else(|| "unknown".to_owned())
-                })
-                .unwrap_or_else(|| "Not scanned yet".to_owned());
-            content = content.child(
-                panel()
-                    .p(px(12.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(7.0))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT_PRIMARY))
-                                            .child(root.path.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(10.0))
-                                            .text_color(rgb(if root.last_error.is_some() {
-                                                theme::DANGER
-                                            } else {
-                                                theme::TEXT_MUTED
-                                            }))
-                                            .child(root.last_error.clone().unwrap_or(last_scan)),
-                                    ),
-                            )
-                            .child(
-                                secondary_button(
-                                    format!("local-root-enable-{index}"),
-                                    if enabled { "Enabled" } else { "Disabled" },
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.send(ServiceCommand::LocalSetRootEnabled {
-                                            id: id.clone(),
-                                            enabled: !enabled,
-                                        });
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.0))
-                            .child(
-                                secondary_button(format!("local-root-scan-{index}"), "Scan now")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.send(ServiceCommand::LocalScanRoot(scan_id.clone()));
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                danger_button(format!("local-root-remove-{index}"), "Remove")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.send(ServiceCommand::LocalRemoveRoot(
-                                            remove_id.clone(),
-                                        ));
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            );
-        }
-
-        content = content.child(section_heading(
-            "Indexed media",
-            format!("{} item(s)", local.items.len()),
-        ));
-        if local.items.is_empty() && local.roots.is_empty() {
-            content = content.child(state_panel("No local media folders", "Add a folder path above to scan your movies and series. The index remains on this device.", theme::TEXT_SECONDARY));
-        } else if local.items.is_empty() {
-            content = content.child(state_panel(
-                "No media indexed yet",
-                "Scan one of your media folders to populate the local library.",
-                theme::TEXT_SECONDARY,
-            ));
-        }
-        for (index, item) in local.items.iter().enumerate() {
-            let id = item.id.clone();
-            let episode = match (item.season, item.episode) {
-                (Some(season), Some(episode)) => format!(" · S{season:02}E{episode:02}"),
-                _ => String::new(),
-            };
-            content = content.child(
-                panel()
-                    .p(px(11.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY))
-                                    .child(format!("{}{}", item.title, episode)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(format!("{} · {}", item.media_type, item.path)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(crate::downloads::format_bytes(item.size_bytes)),
-                            ),
-                    )
-                    .child(
-                        primary_button(format!("local-media-play-{index}"), "Play").on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::LocalPlay(id.clone()));
-                                this.navigate(crate::app::Route::Player, cx);
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            );
-        }
         content
     }
 }
