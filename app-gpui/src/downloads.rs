@@ -5,12 +5,13 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
+    net::IpAddr,
     time::Duration,
 };
 
 use credential_store::{CredentialError, CredentialRef, CredentialStore, SecretKind, SecretValue};
 use futures::StreamExt;
-use reqwest::{Client, StatusCode, header::RANGE};
+use reqwest::{Client, Response, StatusCode, header::{CONTENT_RANGE, LOCATION, RANGE}, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::AsyncWriteExt,
@@ -18,6 +19,8 @@ use tokio::{
     task::JoinHandle,
 };
 use tokio_util::sync::CancellationToken;
+
+use crate::direct_sources::net::{is_blocked_host, is_blocked_ip};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -158,7 +161,7 @@ impl DownloadManager {
     pub fn new(credentials: Arc<dyn CredentialStore>, concurrency: usize) -> Self {
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(30))
+            .redirect(Policy::none())
             .user_agent("SENZO/1")
             .build()
             .unwrap_or_default();
@@ -217,8 +220,8 @@ impl DownloadManager {
         destination_dir: &Path,
         source: DownloadSource,
     ) -> Result<DownloadJob, DownloadError> {
-        let url = url::Url::parse(&source.url).map_err(|_| DownloadError::InvalidSource)?;
-        if !matches!(url.scheme(), "http" | "https") {
+        validate_download_url(&source.url).await?;
+        if source.headers.len() > 24 || source.headers.iter().any(|(name, value)| !valid_download_header(name, value)) {
             return Err(DownloadError::InvalidSource);
         }
         if !destination_dir.is_absolute() {
@@ -350,33 +353,71 @@ impl DownloadManager {
         job: &DownloadJob,
         cancellation: CancellationToken,
     ) -> Result<(), DownloadError> {
-        let _permit = self
-            .permits
-            .acquire()
-            .await
-            .map_err(|_| DownloadError::Network)?;
+        let _permit = tokio::select! {
+            _ = cancellation.cancelled() => return Ok(()),
+            permit = self.permits.acquire() => permit.map_err(|_| DownloadError::Network)?,
+        };
         update_state(&job.id, DownloadState::Resolving, None).await?;
         let secret = self.credentials.get(&job.credential_ref).await?;
         let source: DownloadSource =
             serde_json::from_slice(secret.expose()).map_err(|_| DownloadError::InvalidSource)?;
+        if source.headers.len() > 24 || source.headers.iter().any(|(name, value)| !valid_download_header(name, value)) {
+            return Err(DownloadError::InvalidSource);
+        }
         let part_path = part_path(&job.destination);
-        let resume_from = tokio::fs::metadata(&part_path)
+        let mut resume_from = tokio::fs::metadata(&part_path)
             .await
             .map(|metadata| metadata.len())
             .unwrap_or_default();
-        let mut request = self.client.get(&source.url);
-        for (name, value) in &source.headers {
-            request = request.header(name, value);
+
+        // Recover the narrow crash window after the partial file was renamed
+        // but before the Completed state reached SQLite.
+        if resume_from == 0 {
+            if let Ok(metadata) = tokio::fs::metadata(&job.destination).await {
+                let size = metadata.len();
+                if size > 0
+                    && size == job.bytes_downloaded
+                    && job.bytes_total.is_none_or(|total| total == size)
+                {
+                    update_progress(&job.id, DownloadState::Completed, size, Some(size)).await?;
+                    let _ = self.credentials.delete(&job.credential_ref).await;
+                    let _ = self.progress.send(Some(DownloadProgress {
+                        job_id: job.id.clone(),
+                        state: DownloadState::Completed,
+                        bytes_downloaded: size,
+                        bytes_total: Some(size),
+                        bytes_per_second: 0,
+                    }));
+                    return Ok(());
+                }
+            }
         }
-        if resume_from > 0 {
-            request = request.header(RANGE, format!("bytes={resume_from}-"));
-        }
-        let response = request.send().await.map_err(|_| DownloadError::Network)?;
-        if resume_from > 0 && response.status() != StatusCode::PARTIAL_CONTENT {
-            return Err(DownloadError::RangeUnsupported);
+
+        let mut response = match self.send_request(&source, resume_from, &cancellation).await? {
+            Some(response) => response,
+            None => return Ok(()),
+        };
+        if resume_from > 0
+            && (response.status() != StatusCode::PARTIAL_CONTENT
+                || !partial_response_starts_at(&response, resume_from))
+        {
+            // Some hosts do not support Range, or return a stale range. Start
+            // cleanly rather than append a full response to a partial file.
+            drop(response);
+            if tokio::fs::try_exists(&part_path).await.unwrap_or(false) {
+                tokio::fs::remove_file(&part_path).await.map_err(|_| DownloadError::Filesystem)?;
+            }
+            resume_from = 0;
+            response = match self.send_request(&source, 0, &cancellation).await? {
+                Some(response) => response,
+                None => return Ok(()),
+            };
         }
         if !response.status().is_success() {
             return Err(DownloadError::Network);
+        }
+        if resume_from > 0 && response.status() != StatusCode::PARTIAL_CONTENT {
+            return Err(DownloadError::RangeUnsupported);
         }
         let bytes_total = response
             .content_length()
@@ -399,13 +440,22 @@ impl DownloadManager {
         let mut rate_window_bytes = 0_u64;
         let mut bytes_per_second = 0_u64;
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            if cancellation.is_cancelled() {
+        loop {
+            let next_chunk = tokio::select! {
+                _ = cancellation.cancelled() => {
+                    file.flush().await.map_err(|_| DownloadError::Filesystem)?;
+                    return Ok(());
+                }
+                result = tokio::time::timeout(Duration::from_secs(45), stream.next()) => {
+                    result.map_err(|_| DownloadError::Network)?
+                }
+            };
+            let Some(chunk) = next_chunk else { break };
+            let chunk = chunk.map_err(|_| DownloadError::Network)?;
+            if !self.throttle(chunk.len() as u64, &cancellation).await {
                 file.flush().await.map_err(|_| DownloadError::Filesystem)?;
                 return Ok(());
             }
-            let chunk = chunk.map_err(|_| DownloadError::Network)?;
-            self.throttle(chunk.len() as u64).await;
             file.write_all(&chunk)
                 .await
                 .map_err(|_| DownloadError::Filesystem)?;
@@ -427,6 +477,10 @@ impl DownloadManager {
                 bytes_per_second,
             }));
         }
+        if cancellation.is_cancelled() {
+            file.flush().await.map_err(|_| DownloadError::Filesystem)?;
+            return Ok(());
+        }
         file.flush().await.map_err(|_| DownloadError::Filesystem)?;
         drop(file);
         tokio::fs::rename(&part_path, &job.destination)
@@ -444,10 +498,44 @@ impl DownloadManager {
         Ok(())
     }
 
-    async fn throttle(&self, bytes: u64) {
+    async fn send_request(
+        &self,
+        source: &DownloadSource,
+        resume_from: u64,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<Response>, DownloadError> {
+        let mut url = validate_download_url(&source.url).await?;
+        for _ in 0..=4 {
+            let mut request = self.client.get(url.clone());
+            for (name, value) in &source.headers {
+                request = request.header(name, value);
+            }
+            if resume_from > 0 {
+                request = request.header(RANGE, format!("bytes={resume_from}-"));
+            }
+            let response = tokio::select! {
+                _ = cancellation.cancelled() => return Ok(None),
+                result = tokio::time::timeout(Duration::from_secs(45), request.send()) => {
+                    result.map_err(|_| DownloadError::Network)?.map_err(|_| DownloadError::Network)?
+                }
+            };
+            if response.status().is_redirection() {
+                let location = response.headers().get(LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .ok_or(DownloadError::InvalidSource)?;
+                let next = url.join(location).map_err(|_| DownloadError::InvalidSource)?;
+                url = validate_download_url(next.as_str()).await?;
+                continue;
+            }
+            return Ok(Some(response));
+        }
+        Err(DownloadError::InvalidSource)
+    }
+
+    async fn throttle(&self, bytes: u64, cancellation: &CancellationToken) -> bool {
         let limit = self.bandwidth_limit.load(Ordering::Acquire);
         if limit == 0 || bytes == 0 {
-            return;
+            return !cancellation.is_cancelled();
         }
         let duration = Duration::from_secs_f64(bytes as f64 / limit as f64);
         let sleep_until = {
@@ -457,8 +545,57 @@ impl DownloadManager {
             *next = start + duration;
             start
         };
-        tokio::time::sleep_until(tokio::time::Instant::from_std(sleep_until)).await;
+        tokio::select! {
+            _ = cancellation.cancelled() => false,
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(sleep_until)) => true,
+        }
     }
+}
+
+fn valid_download_header(name: &str, value: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && value.len() <= 4096
+        && !value.chars().any(char::is_control)
+}
+
+async fn validate_download_url(raw: &str) -> Result<url::Url, DownloadError> {
+    let url = url::Url::parse(raw).map_err(|_| DownloadError::InvalidSource)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port() == Some(0)
+        || is_blocked_host(&url)
+    {
+        return Err(DownloadError::InvalidSource);
+    }
+    let host = url.host_str().ok_or(DownloadError::InvalidSource)?;
+    let port = url.port_or_known_default().ok_or(DownloadError::InvalidSource)?;
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| DownloadError::Network)?;
+    let mut found = false;
+    for address in addresses {
+        found = true;
+        if is_blocked_ip(address.ip()) {
+            return Err(DownloadError::InvalidSource);
+        }
+    }
+    if !found {
+        return Err(DownloadError::Network);
+    }
+    Ok(url)
+}
+
+fn partial_response_starts_at(response: &Response, expected: u64) -> bool {
+    response.headers().get(CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("bytes "))
+        .and_then(|value| value.split_once('-'))
+        .and_then(|(start, _)| start.parse::<u64>().ok())
+        == Some(expected)
 }
 
 async fn persist_new_job(job: &DownloadJob) -> Result<(), DownloadError> {
