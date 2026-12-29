@@ -2213,7 +2213,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     host.notice(
                         SnapshotTopic::LocalLibrary,
                         format!(
-                            "Added media folder {}. ScanningÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦",
+                            "Added media folder {}. ScanningÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦",
                             root.path.display()
                         ),
                     );
@@ -2920,7 +2920,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
                 meta.spatial_audio_requested = mode;
                 meta.spatial_audio_status = format!(
-                    "Applying {}ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦",
+                    "Applying {}ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦",
                     player_features::spatial_audio_mode_label(mode)
                 );
                 let state = session
@@ -3503,7 +3503,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
                 meta.core = pending.core.clone();
                 meta.stream_source = pending.stream_source.clone();
                 meta.stream_details = pending.stream_details.clone();
-                meta.status_message = "Loading next episodeÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦".to_owned();
+                meta.status_message = "Loading next episodeÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦".to_owned();
                 meta.next_episode_title = None;
                 meta.can_play_next = false;
             }
@@ -3785,7 +3785,7 @@ fn player_snapshot_from_state_with_thumb(
             .unwrap_or_default();
         if let Some(language) = language.as_ref().filter(|value| !value.is_empty()) {
             if !label.is_empty() {
-                label.push_str(" Ãƒâ€šÃ‚Â· ");
+                label.push_str(" ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ");
             }
             label.push_str(language);
         }
@@ -4364,28 +4364,14 @@ async fn play_external_stream(
     }
 
     let (play_url, details_url) = match url::Url::parse(trimmed) {
-        Ok(parsed)
-            if matches!(
-                parsed.scheme(),
-                "http"
-                    | "https"
-                    | "rtmp"
-                    | "rtmps"
-                    | "rtsp"
-                    | "rtsps"
-                    | "ftp"
-                    | "ftps"
-                    | "mms"
-                    | "mmsh"
-                    | "file"
-            ) =>
-        {
-            (parsed.to_string(), parsed.to_string())
-        }
+        Ok(parsed) if !parsed.scheme().is_empty() => (parsed.to_string(), parsed.to_string()),
         _ => {
             let lower = trimmed.to_ascii_lowercase();
-            if lower.starts_with("http://") || lower.starts_with("https://") {
-                // Some plugin URLs contain characters url::Url rejects; MPV can still try them.
+            let looks_like_url = lower.contains("://")
+                || lower.starts_with("magnet:?")
+                || lower.starts_with("data:");
+            if looks_like_url {
+                // Plugin URLs can be oddly formed; let MPV validate/playback report the real error.
                 (trimmed.to_owned(), trimmed.to_owned())
             } else {
                 host.notice(
@@ -5550,7 +5536,9 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         filename: job.filename,
         destination: job.destination.to_string_lossy().into_owned(),
         status: if let Some(error) = job.error_code {
-            format!("{status} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {error}")
+            format!(
+                "{status} ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {error}"
+            )
         } else {
             status.to_owned()
         },

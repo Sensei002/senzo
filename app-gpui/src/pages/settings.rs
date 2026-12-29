@@ -1263,7 +1263,7 @@ impl SenzoApp {
                 .child(info_line("Selected token", selected_token.clone()))
                 .child(div().flex().items_center().gap(px(8.0)).flex_wrap()
                     .child(div().w(px(320.0)).child(
-                        components::text_input_shell("theme-token-hex", &selected_hex, "#RRGGBB", self.theme_editor_focused, &self.theme_editor_focus)
+                        text_input_shell("theme-token-hex", &selected_hex, "#RRGGBB", self.theme_editor_focused, &self.theme_editor_focus)
                             .on_click(cx.listener(|this, _, window, cx| { this.blur_inputs(); this.theme_editor_focused = true; window.focus(&this.theme_editor_focus, cx); cx.notify(); }))
                             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| { this.handle_theme_editor_key(event, window, cx); }))
                     ))
@@ -1279,7 +1279,7 @@ impl SenzoApp {
             .child(div().flex().items_center().gap(px(8.0)).flex_wrap()
                 .child(secondary_button("appearance-export", "Export theme JSON").on_click(cx.listener(|this, _, _, cx| {
                     let cfg = load_gpui_theme_config().unwrap_or_else(|_| gpui_theme_preset("SENZO Default"));
-                    let default_name = format!("senzo-gpui-theme-{}.json", Utc::now().format("%Y%m%d-%H%M%S"));
+                    let default_name = format!("senzo-gpui-theme-{}.json", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
                     let Some(path) = rfd::FileDialog::new().set_title("Export GPUI theme JSON").set_file_name(&default_name).add_filter("JSON", &["json"]).save_file() else { return; };
                     match serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string()).and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string())) {
                         Ok(()) => this.push_notice(format!("Theme exported to {}.", path.display())),
