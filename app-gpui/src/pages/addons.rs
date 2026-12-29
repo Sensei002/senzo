@@ -72,7 +72,7 @@ impl SenzoApp {
         let search = text_input_shell(
             "addon-search",
             &self.addon_search,
-            "Search add-ons by name, type, or description…",
+            "Search add-ons by name, type, or descriptionâ€¦",
             self.addon_search_focused,
             &self.addon_search_focus,
         )
@@ -122,9 +122,9 @@ impl SenzoApp {
                 content = content.child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!(
-                            "{} installed add-on(s) · {} total",
+                            "{} installed add-on(s) Â· {} total",
                             filtered.len(),
                             addons.installed.len()
                         )),
@@ -133,13 +133,13 @@ impl SenzoApp {
                     content = content.child(state_panel(
                         "No add-ons installed",
                         "Install an add-on from the catalog or paste a manifest URL above.",
-                        theme::TEXT_MUTED,
+                        theme::text_muted(),
                     ));
                 } else if filtered.is_empty() {
                     content = content.child(state_panel(
                         "No installed add-ons match",
                         "Clear the search filter to see every installed add-on.",
-                        theme::TEXT_MUTED,
+                        theme::text_muted(),
                     ));
                 } else {
                     let mut list = div().w_full().flex().flex_col().gap(px(10.0));
@@ -164,7 +164,7 @@ impl SenzoApp {
                         .child(state_panel(
                             "Add-on catalog unavailable",
                             error,
-                            theme::DANGER,
+                            theme::danger(),
                         ))
                         .child(
                             secondary_button("addons-remote-retry", "Retry catalog").on_click(
@@ -179,7 +179,7 @@ impl SenzoApp {
                         .child(state_panel(
                             "Add-on catalog is empty",
                             "No community catalog add-on is providing a remote add-on list yet. Install Cinemeta or another catalog add-on, then refresh.",
-                            theme::TEXT_MUTED,
+                            theme::text_muted(),
                         ))
                         .child(
                             secondary_button("addons-remote-refresh", "Refresh catalog").on_click(
@@ -198,7 +198,7 @@ impl SenzoApp {
                     content = content.child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!(
                                 "{} add-on(s) in the community catalog",
                                 addons.remote.len()
@@ -286,13 +286,13 @@ impl SenzoApp {
                 div()
                     .text_size(px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .text_color(rgb(theme::text_primary()))
                     .child("Install add-on from manifest URL"),
             )
             .child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("The manifest is fetched through the shared SENZO core environment and added to your active profile. Add-ons that require configuration are rejected until configuration is ported."),
             )
             .child(
@@ -324,7 +324,7 @@ impl SenzoApp {
                 .flex_none()
                 .rounded(px(theme::RADIUS_CONTROL))
                 .overflow_hidden()
-                .bg(rgb(theme::SURFACE_RAISED))
+                .bg(rgb(theme::surface_raised()))
                 .child(img(logo.clone()).size_full().object_fit(ObjectFit::Contain))
         } else {
             div()
@@ -332,13 +332,13 @@ impl SenzoApp {
                 .h(px(48.0))
                 .flex_none()
                 .rounded(px(theme::RADIUS_CONTROL))
-                .bg(rgb(theme::SURFACE_RAISED))
+                .bg(rgb(theme::surface_raised()))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(20.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::ACCENT))
+                .text_color(rgb(theme::accent()))
                 .child(
                     addon
                         .name
@@ -400,7 +400,7 @@ impl SenzoApp {
                 ),
         );
         if protected {
-            actions = actions.child(badge("PROTECTED", theme::TEXT_MUTED));
+            actions = actions.child(badge("PROTECTED", theme::text_muted()));
         } else {
             actions = actions.child(
                 danger_button(format!("addon-uninstall-{index}"), "Uninstall").on_click(
@@ -437,26 +437,26 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(15.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .text_color(rgb(theme::text_primary()))
                                     .child(addon.name.clone()),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(format!("v{}", addon.version)),
                             ),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::ACCENT))
+                            .text_color(rgb(theme::accent()))
                             .child(addon_summary(addon)),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .line_clamp(2)
                             .child(if addon.description.is_empty() {
                                 "No description provided by the manifest.".to_owned()
@@ -467,7 +467,7 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .truncate()
                             .child(addon.transport_url.clone()),
                     ),
@@ -484,7 +484,7 @@ impl SenzoApp {
                 .items_center()
                 .gap(px(8.0))
                 .flex_none()
-                .child(badge("INSTALLED", theme::SUCCESS))
+                .child(badge("INSTALLED", theme::success()))
                 .child(
                     ghost_button(format!("remote-details-{index}"), "Details").on_click(
                         cx.listener(move |this, _, _, cx| {
@@ -546,26 +546,26 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(15.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .text_color(rgb(theme::text_primary()))
                                     .child(addon.name.clone()),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(format!("v{}", addon.version)),
                             ),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::ACCENT))
+                            .text_color(rgb(theme::accent()))
                             .child(addon_summary(addon)),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .line_clamp(2)
                             .child(addon.description.clone()),
                     ),
@@ -585,7 +585,7 @@ impl SenzoApp {
                         .font_weight(FontWeight::BOLD)
                         .child("Add-on details"),
                 )
-                .child("Loading add-on manifest…");
+                .child("Loading add-on manifestâ€¦");
         };
         self.render_addon_details_body(&details, cx)
     }
@@ -601,7 +601,7 @@ impl SenzoApp {
                     div()
                         .text_size(px(20.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .text_color(rgb(theme::text_primary()))
                         .child(if details.name.is_empty() {
                             details.transport_url.clone()
                         } else {
@@ -617,16 +617,16 @@ impl SenzoApp {
             body = body.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(if details.update_available {
                         format!(
-                            "v{} → v{} · {}",
+                            "v{} â†’ v{} Â· {}",
                             details.version,
                             details.latest_version.as_deref().unwrap_or("new"),
                             details.transport_url
                         )
                     } else {
-                        format!("v{} · {}", details.version, details.transport_url)
+                        format!("v{} Â· {}", details.version, details.transport_url)
                     }),
             );
         }
@@ -634,15 +634,15 @@ impl SenzoApp {
             body = body.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::ACCENT))
-                    .child("Fetching manifest…"),
+                    .text_color(rgb(theme::accent()))
+                    .child("Fetching manifestâ€¦"),
             );
         }
         if let Some(error) = &details.error {
             body = body.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::DANGER))
+                    .text_color(rgb(theme::danger()))
                     .child(format!("Manifest error: {error}")),
             );
         }
@@ -650,7 +650,7 @@ impl SenzoApp {
             body = body.child(
                 div()
                     .text_size(px(13.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(details.description.clone()),
             );
         }
@@ -666,7 +666,7 @@ impl SenzoApp {
                     if details.catalogs.is_empty() {
                         "None".to_owned()
                     } else {
-                        details.catalogs.join(" · ")
+                        details.catalogs.join(" Â· ")
                     },
                 ))
                 .child(detail_line(
@@ -682,7 +682,7 @@ impl SenzoApp {
             body = body.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::WARNING))
+                    .text_color(rgb(theme::warning()))
                     .child("This add-on requires configuration before installation. Add-on configuration UI is not ported to GPUI yet."),
             );
         }
@@ -756,7 +756,7 @@ fn addon_summary(addon: &AddonView) -> String {
     if parts.is_empty() {
         "Add-on".to_owned()
     } else {
-        parts.join(" · ")
+        parts.join(" Â· ")
     }
 }
 
@@ -771,7 +771,7 @@ fn detail_line(label: &str, value: String) -> Div {
                 .flex_none()
                 .text_size(px(10.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(label.to_uppercase()),
         )
         .child(
@@ -779,7 +779,7 @@ fn detail_line(label: &str, value: String) -> Div {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(12.0))
-                .text_color(rgb(theme::TEXT_SECONDARY))
+                .text_color(rgb(theme::text_secondary()))
                 .child(value),
         )
 }

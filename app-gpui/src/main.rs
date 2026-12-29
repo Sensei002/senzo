@@ -46,6 +46,10 @@ fn main() {
         .map(|context| context.start_hidden)
         .unwrap_or(false);
 
+    if startup_context.is_some() {
+        pages::settings::apply_saved_theme_config();
+    }
+
     let (backend, backend_error) = if startup_stage_error.is_none() {
         match backend::start() {
             Ok(backend) => (Some(backend), None),

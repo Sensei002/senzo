@@ -22,7 +22,7 @@ impl SenzoApp {
         let field = text_input_shell(
             "page-search-input",
             &self.search_input,
-            "Type a title and press Enter to search connected catalogs…",
+            "Type a title and press Enter to search connected catalogsâ€¦",
             self.search_focused,
             &self.search_focus,
         )
@@ -60,7 +60,7 @@ impl SenzoApp {
                 div()
                     .text_size(px(10.0))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("LOCAL SUGGESTIONS"),
             );
             let mut chips = div().w_full().flex().flex_wrap().gap(px(8.0));
@@ -69,7 +69,7 @@ impl SenzoApp {
                 chips = chips.child(
                     chip(
                         format!("search-suggestion-{index}"),
-                        format!("{} · {}", suggestion.name, suggestion.media_type),
+                        format!("{} Â· {}", suggestion.name, suggestion.media_type),
                         false,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -86,7 +86,7 @@ impl SenzoApp {
             let mut hint = state_panel(
                 "Search across your connected catalogs",
                 "Type a title in the box above and press Enter, or pick a local suggestion. Results come from your installed Stremio add-ons.",
-                theme::ACCENT,
+                theme::accent(),
             );
             if !search.has_addons {
                 hint = hint.child(
@@ -115,7 +115,7 @@ impl SenzoApp {
             } else {
                 "You do not have any catalog add-ons installed yet. Open Add-ons to install one."
             };
-            let mut panel = state_panel("No search results", message, theme::TEXT_MUTED);
+            let mut panel = state_panel("No search results", message, theme::text_muted());
             if !search.has_addons {
                 panel = panel.child(
                     primary_button("search-empty-addons", "Open Add-ons").on_click(cx.listener(
@@ -132,16 +132,16 @@ impl SenzoApp {
             content = content.child(state_panel(
                 "Some search catalogs failed",
                 error,
-                theme::DANGER,
+                theme::danger(),
             ));
         }
 
         content = content.child(
             div()
                 .text_size(px(11.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(format!(
-                    "{} catalog result set(s) for “{}”",
+                    "{} catalog result set(s) for â€œ{}â€",
                     search.catalog_count, search.query
                 )),
         );
@@ -154,7 +154,7 @@ impl SenzoApp {
 
     fn render_search_shelf(&self, catalog: &CatalogSnapshot, cx: &mut Context<Self>) -> Div {
         let status = match &catalog.state {
-            CatalogState::Loading => "Loading…".to_owned(),
+            CatalogState::Loading => "Loadingâ€¦".to_owned(),
             CatalogState::Ready(items) => format!("{} titles", items.len()),
             CatalogState::Empty => "No matches".to_owned(),
             CatalogState::Failed(_) => "Unavailable".to_owned(),
@@ -173,13 +173,14 @@ impl SenzoApp {
                 ));
             }
             CatalogState::Failed(error) => {
-                section = section.child(state_panel("Catalog search failed", error, theme::DANGER));
+                section =
+                    section.child(state_panel("Catalog search failed", error, theme::danger()));
             }
             CatalogState::Empty => {
                 section = section.child(
                     div()
                         .text_size(px(12.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("No matches in this catalog."),
                 );
             }

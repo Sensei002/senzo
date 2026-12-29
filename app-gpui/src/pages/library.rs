@@ -45,7 +45,7 @@ impl SenzoApp {
                 state_panel(
                     "Your library is empty",
                     "Add movies or series from Board, Discover, or a details page. Your SENZO library is stored in the shared local database.",
-                    theme::TEXT_MUTED,
+                    theme::text_muted(),
                 )
                 .child(
                     primary_button("library-open-discover", "Browse Discover").on_click(
@@ -59,7 +59,7 @@ impl SenzoApp {
             content = content.child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!("{} item(s) in this view", library.items.len())),
             );
 
@@ -93,7 +93,7 @@ impl SenzoApp {
                         ghost_button(
                             format!("library-watched-{index}"),
                             if watched {
-                                "Watched ✓"
+                                "Watched âœ“"
                             } else {
                                 "Mark watched"
                             },
@@ -148,7 +148,7 @@ impl SenzoApp {
         let local = self.snapshot.local_library.clone();
         let mut content = div().w_full().flex().flex_col().gap(px(14.0));
 
-        content = content.child(div().h(px(1.0)).w_full().bg(rgb(theme::DIVIDER)));
+        content = content.child(div().h(px(1.0)).w_full().bg(rgb(theme::divider())));
         content = content.child(
             div()
                 .w_full()
@@ -165,15 +165,15 @@ impl SenzoApp {
                             div()
                                 .text_size(px(17.0))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .text_color(rgb(theme::text_primary()))
                                 .child("Local media"),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(format!(
-                                    "{} folder(s) · {} indexed item(s)",
+                                    "{} folder(s) Â· {} indexed item(s)",
                                     local.roots.len(),
                                     local.items.len()
                                 )),
@@ -252,7 +252,7 @@ impl SenzoApp {
         );
 
         if let Some(error) = local.error.as_deref() {
-            content = content.child(state_panel("Local library error", error, theme::DANGER));
+            content = content.child(state_panel("Local library error", error, theme::danger()));
         }
         if local.loading {
             content = content.child(state_panel(
@@ -261,7 +261,7 @@ impl SenzoApp {
                     "Visited {} entries and indexed {} media file(s).",
                     local.scan.visited, local.scan.matched
                 ),
-                theme::ACCENT,
+                theme::accent(),
             ));
         }
         content = content.child(section_heading(
@@ -305,16 +305,16 @@ impl SenzoApp {
                                         div()
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .text_color(rgb(theme::text_primary()))
                                             .child(root.path.clone()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(10.0))
                                             .text_color(rgb(if root.last_error.is_some() {
-                                                theme::DANGER
+                                                theme::danger()
                                             } else {
-                                                theme::TEXT_MUTED
+                                                theme::text_muted()
                                             }))
                                             .child(root.last_error.clone().unwrap_or(last_scan)),
                                     ),
@@ -367,19 +367,19 @@ impl SenzoApp {
             content = content.child(state_panel(
                 "No local media folders",
                 "Add a folder path above to scan your movies and series. The index remains on this device.",
-                theme::TEXT_SECONDARY,
+                theme::text_secondary(),
             ));
         } else if local.items.is_empty() {
             content = content.child(state_panel(
                 "No media indexed yet",
                 "Scan one of your media folders to populate the local library.",
-                theme::TEXT_SECONDARY,
+                theme::text_secondary(),
             ));
         }
         for (index, item) in local.items.iter().enumerate() {
             let id = item.id.clone();
             let episode = match (item.season, item.episode) {
-                (Some(season), Some(episode)) => format!(" · S{season:02}E{episode:02}"),
+                (Some(season), Some(episode)) => format!(" Â· S{season:02}E{episode:02}"),
                 _ => String::new(),
             };
             content = content.child(
@@ -399,19 +399,19 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .text_color(rgb(theme::text_primary()))
                                     .child(format!("{}{}", item.title, episode)),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(format!("{} · {}", item.media_type, item.path)),
+                                    .text_color(rgb(theme::text_muted()))
+                                    .child(format!("{} Â· {}", item.media_type, item.path)),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(crate::downloads::format_bytes(item.size_bytes)),
                             ),
                     )
@@ -444,7 +444,7 @@ impl SenzoApp {
                 .flex_none()
                 .text_size(px(10.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(label.to_owned()),
         );
         let mut chips = div()

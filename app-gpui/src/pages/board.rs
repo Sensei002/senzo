@@ -2,9 +2,10 @@
 //! Watching shelf, and lazily loaded catalog shelves.
 
 use gpui::{
-    Context, Div, FontWeight, ObjectFit, SharedString, div, img, linear_color_stop,
-    linear_gradient, prelude::*, px, rgb, rgba,
+    Animation, AnimationExt, Context, Div, FontWeight, ObjectFit, SharedString, div, img,
+    linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba,
 };
+use std::time::Duration;
 
 use crate::{
     app::SenzoApp,
@@ -49,7 +50,7 @@ impl SenzoApp {
                 content = content.child(state_panel(
                     "No catalogs are available yet",
                     "Install or enable an add-on with catalogs, then refresh. Your local database was opened successfully.",
-                    theme::ACCENT,
+                    theme::accent(),
                 ));
             }
         } else {
@@ -57,21 +58,20 @@ impl SenzoApp {
             refresh_row = refresh_row.child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!(
-                        "{} catalog shelves · {} add-ons connected",
+                        "{} catalog shelves Ã‚Â· {} add-ons connected",
                         catalogs.len(),
                         self.snapshot.addon_count
                     )),
             );
-            refresh_row = refresh_row.child(
-                ghost_button("board-refresh", "↻ Refresh catalogs").on_click(cx.listener(
-                    |this, _, _, cx| {
+            refresh_row =
+                refresh_row.child(ghost_button("board-refresh", "Refresh catalogs").on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.send(ServiceCommand::ReloadBoard);
                         cx.notify();
-                    },
-                )),
-            );
+                    }),
+                ));
             content = content.child(refresh_row);
 
             for catalog in &catalogs {
@@ -101,7 +101,7 @@ impl SenzoApp {
             });
         panel()
             .p(px(16.0))
-            .border_color(rgb(theme::WARNING))
+            .border_color(rgb(theme::warning()))
             .flex()
             .flex_row()
             .items_center()
@@ -118,13 +118,13 @@ impl SenzoApp {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::WARNING))
+                            .text_color(rgb(theme::warning()))
                             .child("Streaming server unavailable"),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .child(message),
                     ),
             )
@@ -221,7 +221,7 @@ impl SenzoApp {
             div()
                 .text_size(px(34.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .truncate()
                 .child(item.name.clone()),
         );
@@ -230,7 +230,7 @@ impl SenzoApp {
             meta = meta.child(
                 div()
                     .text_size(px(13.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(release.clone()),
             );
         }
@@ -240,57 +240,59 @@ impl SenzoApp {
                     .px(px(8.0))
                     .py(px(3.0))
                     .rounded(px(6.0))
-                    .bg(rgba(theme::OVERLAY))
+                    .bg(rgba(theme::overlay()))
                     .text_size(px(11.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::WARNING))
+                    .text_color(rgb(theme::warning()))
                     .child(format!("IMDb {rating}")),
             );
         }
-        meta = meta.child(badge(item.media_type.to_uppercase(), theme::TEXT_SECONDARY));
+        meta = meta.child(badge(
+            item.media_type.to_uppercase(),
+            theme::text_secondary(),
+        ));
         info = info.child(meta);
         if let Some(description) = &item.description {
             info = info.child(
                 div()
                     .text_size(px(13.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .line_clamp(3)
                     .child(description.clone()),
             );
         }
         let to_open = item.clone();
         let to_play = item.clone();
-        info = info.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .mt(px(4.0))
-                .child(
-                    pill_button("hero-open-details", "More info", true).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.open_details(
-                                to_open.id.clone(),
-                                to_open.media_type.clone(),
-                                to_open.video_id.clone(),
-                                cx,
-                            );
-                        },
-                    )),
-                )
-                .child(
-                    pill_button("hero-open-streams", "Play", false).on_click(cx.listener(
-                        move |this, _, _, cx| {
+        info =
+            info.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .mt(px(4.0))
+                    .child(pill_button("hero-open-streams", "â–¶ Play", true).on_click(
+                        cx.listener(move |this, _, _, cx| {
                             this.open_details(
                                 to_play.id.clone(),
                                 to_play.media_type.clone(),
                                 to_play.video_id.clone(),
                                 cx,
                             );
-                        },
-                    )),
-                ),
-        );
+                        }),
+                    ))
+                    .child(
+                        pill_button("hero-open-details", "More info", false).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.open_details(
+                                    to_open.id.clone(),
+                                    to_open.media_type.clone(),
+                                    to_open.video_id.clone(),
+                                    cx,
+                                );
+                            },
+                        )),
+                    ),
+            );
 
         let mut dots = div().flex().items_center().gap(px(6.0));
         for slide_index in 0..slides.len() {
@@ -300,14 +302,14 @@ impl SenzoApp {
                     .id(SharedString::from(format!("hero-dot-{slide_index}")))
                     .tab_index(0)
                     .aria_label(format!("Show featured title {}", slide_index + 1))
-                    .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+                    .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
                     .w(px(22.0))
                     .h(px(4.0))
                     .rounded_full()
                     .bg(rgb(if selected {
-                        theme::ACCENT
+                        theme::accent()
                     } else {
-                        theme::TEXT_MUTED
+                        theme::text_muted()
                     }))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -324,13 +326,13 @@ impl SenzoApp {
             .items_center()
             .gap(px(6.0))
             .child(
-                ghost_button("hero-prev", "‹").on_click(cx.listener(move |this, _, _, cx| {
+                ghost_button("hero-prev", "<").on_click(cx.listener(move |this, _, _, cx| {
                     this.hero_index = prev_index;
                     cx.notify();
                 })),
             )
             .child(
-                ghost_button("hero-next", "›").on_click(cx.listener(move |this, _, _, cx| {
+                ghost_button("hero-next", ">").on_click(cx.listener(move |this, _, _, cx| {
                     this.hero_index = next_index;
                     cx.notify();
                 })),
@@ -345,8 +347,8 @@ impl SenzoApp {
             .rounded(px(16.0))
             .overflow_hidden()
             .border_1()
-            .border_color(rgb(theme::CARD_BORDER))
-            .bg(rgb(theme::CARD_BACKGROUND))
+            .border_color(rgb(theme::card_border()))
+            .bg(rgb(theme::card_background()))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hero_hovered != *hovered {
                     this.hero_hovered = *hovered;
@@ -367,7 +369,14 @@ impl SenzoApp {
                     .items_end()
                     .justify_between()
                     .gap(px(20.0))
-                    .child(info)
+                    .child(
+                        div().child(info).with_animation(
+                            SharedString::from(format!("hero-slide-{index}")),
+                            Animation::new(Duration::from_millis(theme::MOTION_FADE_IN_MS))
+                                .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                            |el, delta| el.opacity(delta),
+                        ),
+                    )
                     .child(
                         div()
                             .flex()
@@ -437,20 +446,18 @@ impl SenzoApp {
                     .items_center()
                     .justify_between()
                     .child(section_heading("Continue watching", ""))
-                    .child(
-                        ghost_button("cw-see-all", "See all →").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.select_tab(crate::Tab::Library, cx);
-                            },
-                        )),
-                    ),
+                    .child(ghost_button("cw-see-all", "See all").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.select_tab(crate::Tab::Library, cx);
+                        },
+                    ))),
             )
             .child(row)
     }
 
     fn render_catalog_shelf(&self, catalog: &CatalogSnapshot, cx: &mut Context<Self>) -> Div {
         let status = match &catalog.state {
-            CatalogState::Loading => "Loading…".to_owned(),
+            CatalogState::Loading => "LoadingÃ¢â‚¬Â¦".to_owned(),
             CatalogState::Ready(items) => format!("{} titles", items.len()),
             CatalogState::Empty => "Empty".to_owned(),
             CatalogState::Failed(_) => "Unavailable".to_owned(),
@@ -475,14 +482,14 @@ impl SenzoApp {
                 section = section.child(state_panel(
                     "Catalog failed to load",
                     &format!("{error}. Check your connection or add-on, then refresh catalogs."),
-                    theme::DANGER,
+                    theme::danger(),
                 ));
             }
             CatalogState::Empty => {
                 section = section.child(
                     div()
                         .text_size(px(12.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("No titles in this catalog."),
                 );
             }

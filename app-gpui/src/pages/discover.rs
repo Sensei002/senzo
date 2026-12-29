@@ -122,7 +122,7 @@ impl SenzoApp {
                     .flex_none()
                     .text_size(px(10.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(extra.label.to_uppercase()),
             );
             let mut chips = div()
@@ -166,11 +166,11 @@ impl SenzoApp {
                 div()
                     .text_size(px(10.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("ACTIVE"),
             );
             for filter in &discover.active_filters {
-                active = active.child(badge(filter.label.clone(), theme::ACCENT));
+                active = active.child(badge(filter.label.clone(), theme::accent()));
             }
             active = active.child(ghost_button("discover-reset", "Reset filters").on_click(
                 cx.listener(|this, _, _, cx| {
@@ -191,7 +191,7 @@ impl SenzoApp {
             content = content.child(
                 panel()
                     .p(px(14.0))
-                    .border_color(rgb(theme::ACCENT))
+                    .border_color(rgb(theme::accent()))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -199,7 +199,7 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .child(format!(
                                 "This catalog comes from {addon_name}, which is not installed in your profile yet."
                             )),
@@ -231,14 +231,14 @@ impl SenzoApp {
                 results = results.child(state_panel(
                     "No catalog results",
                     "This catalog returned no titles. Try another type, catalog, or genre filter.",
-                    theme::TEXT_MUTED,
+                    theme::text_muted(),
                 ));
             }
             CatalogState::Failed(error) => {
                 results = results.child(state_panel(
                     "Catalog request failed",
                     &format!("{error}. Check your connection and try again."),
-                    theme::DANGER,
+                    theme::danger(),
                 ));
                 results = results.child(
                     secondary_button("discover-retry", "Retry catalog").on_click(cx.listener(
@@ -305,7 +305,7 @@ impl SenzoApp {
                 .flex_none()
                 .text_size(px(10.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(label.to_owned()),
         );
         let mut chips = div()
@@ -349,31 +349,31 @@ impl SenzoApp {
                 .h(px(170.0))
                 .rounded(px(theme::RADIUS_CONTROL))
                 .overflow_hidden()
-                .bg(rgb(theme::SURFACE_RAISED))
+                .bg(rgb(theme::surface_raised()))
                 .child(img(url).size_full().object_fit(ObjectFit::Cover))
         } else {
             div()
                 .w_full()
                 .h(px(170.0))
                 .rounded(px(theme::RADIUS_CONTROL))
-                .bg(rgb(theme::SURFACE_RAISED))
+                .bg(rgb(theme::surface_raised()))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(12.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child("No artwork")
         };
 
         let mut meta = div().flex().items_center().gap(px(8.0)).flex_wrap();
         if let Some(runtime) = &preview.runtime {
-            meta = meta.child(badge(runtime.clone(), theme::TEXT_SECONDARY));
+            meta = meta.child(badge(runtime.clone(), theme::text_secondary()));
         }
         if let Some(release) = &preview.release_info {
-            meta = meta.child(badge(release.clone(), theme::TEXT_SECONDARY));
+            meta = meta.child(badge(release.clone(), theme::text_secondary()));
         }
         if let Some(rating) = &preview.imdb_rating {
-            meta = meta.child(badge(format!("IMDb {rating}"), theme::WARNING));
+            meta = meta.child(badge(format!("IMDb {rating}"), theme::warning()));
         }
 
         let mut details = div()
@@ -384,14 +384,14 @@ impl SenzoApp {
                 div()
                     .text_size(px(10.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::ACCENT))
+                    .text_color(rgb(theme::accent()))
                     .child(preview.media_type.to_uppercase()),
             )
             .child(
                 div()
                     .text_size(px(22.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .text_color(rgb(theme::text_primary()))
                     .child(preview.name.clone()),
             )
             .child(meta);
@@ -400,15 +400,15 @@ impl SenzoApp {
             details = details.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::ACCENT))
-                    .child("Loading full metadata…"),
+                    .text_color(rgb(theme::accent()))
+                    .child("Loading full metadataâ€¦"),
             );
         }
         if let Some(error) = &preview.error {
             details = details.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::DANGER))
+                    .text_color(rgb(theme::danger()))
                     .child(format!("Metadata error: {error}")),
             );
         }
@@ -416,7 +416,7 @@ impl SenzoApp {
             details = details.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .line_clamp(5)
                     .child(description.clone()),
             );
@@ -424,7 +424,7 @@ impl SenzoApp {
         if !preview.genres.is_empty() {
             let mut chips = div().flex().flex_wrap().gap(px(6.0));
             for genre in &preview.genres {
-                chips = chips.child(badge(genre.clone(), theme::TEXT_SECONDARY));
+                chips = chips.child(badge(genre.clone(), theme::text_secondary()));
             }
             details = details.child(
                 div()
@@ -435,7 +435,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(10.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("GENRES"),
                     )
                     .child(chips),
@@ -451,13 +451,13 @@ impl SenzoApp {
                         div()
                             .text_size(px(10.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("CAST"),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .line_clamp(2)
                             .child(preview.cast.join(", ")),
                     ),
@@ -467,7 +467,7 @@ impl SenzoApp {
             details = details.child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!("Directed by {}", preview.directors.join(", "))),
             );
         }
@@ -506,7 +506,7 @@ impl SenzoApp {
             secondary_button(
                 "preview-watched",
                 if preview.is_watched {
-                    "Watched ✓"
+                    "Watched âœ“"
                 } else {
                     "Mark watched"
                 },

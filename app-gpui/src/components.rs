@@ -12,18 +12,18 @@ pub fn panel() -> Div {
     div()
         .w_full()
         .rounded(px(theme::RADIUS_CARD))
-        .bg(rgb(theme::CARD_BACKGROUND))
+        .bg(rgb(theme::card_background()))
         .border_1()
-        .border_color(rgb(theme::CARD_BORDER))
+        .border_color(rgb(theme::card_border()))
 }
 
 pub fn elevated_panel() -> Div {
     div()
         .w_full()
         .rounded(px(theme::RADIUS_CARD))
-        .bg(rgb(theme::SURFACE_RAISED))
+        .bg(rgb(theme::surface_raised()))
         .border_1()
-        .border_color(rgb(theme::CARD_BORDER))
+        .border_color(rgb(theme::card_border()))
 }
 
 fn button(
@@ -46,7 +46,7 @@ fn button(
         .tab_index(0)
         .hover(move |style| style.bg(rgb(hover)).opacity(0.96))
         .active(move |style| style.bg(rgb(hover)).opacity(0.82))
-        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
         .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(foreground))
@@ -60,10 +60,10 @@ pub fn primary_button(
     button(
         id.into(),
         label.into(),
-        theme::ACCENT,
-        theme::ACCENT_HOVER,
-        theme::ACCENT_CONTRAST,
-        theme::ACCENT,
+        theme::accent(),
+        theme::accent_hover(),
+        theme::accent_contrast(),
+        theme::accent(),
     )
 }
 
@@ -74,10 +74,10 @@ pub fn secondary_button(
     button(
         id.into(),
         label.into(),
-        theme::SURFACE_RAISED,
-        theme::CARD_BACKGROUND,
-        theme::TEXT_PRIMARY,
-        theme::CARD_BORDER,
+        theme::surface_raised(),
+        theme::card_background(),
+        theme::text_primary(),
+        theme::card_border(),
     )
 }
 
@@ -88,10 +88,10 @@ pub fn outline_button(
     button(
         id.into(),
         label.into(),
-        theme::CARD_BACKGROUND,
-        theme::SURFACE_RAISED,
-        theme::TEXT_PRIMARY,
-        theme::ACCENT,
+        theme::card_background(),
+        theme::surface_raised(),
+        theme::text_primary(),
+        theme::accent(),
     )
 }
 
@@ -99,10 +99,10 @@ pub fn danger_button(id: impl Into<SharedString>, label: impl Into<SharedString>
     button(
         id.into(),
         label.into(),
-        theme::CARD_BACKGROUND,
-        theme::SURFACE_RAISED,
-        theme::DANGER,
-        theme::DANGER,
+        theme::card_background(),
+        theme::surface_raised(),
+        theme::danger(),
+        theme::danger(),
     )
 }
 
@@ -110,10 +110,10 @@ pub fn ghost_button(id: impl Into<SharedString>, label: impl Into<SharedString>)
     button(
         id.into(),
         label.into(),
-        theme::CARD_BACKGROUND,
-        theme::SURFACE_RAISED,
-        theme::TEXT_SECONDARY,
-        theme::CARD_BORDER,
+        theme::card_background(),
+        theme::surface_raised(),
+        theme::text_secondary(),
+        theme::card_border(),
     )
 }
 
@@ -125,17 +125,17 @@ pub fn pill_button(
 ) -> Stateful<Div> {
     let (background, hover, foreground, border) = if primary {
         (
-            theme::ACCENT,
-            theme::ACCENT_HOVER,
-            theme::ACCENT_CONTRAST,
-            theme::ACCENT,
+            theme::accent(),
+            theme::accent_hover(),
+            theme::accent_contrast(),
+            theme::accent(),
         )
     } else {
         (
-            theme::CARD_BACKGROUND,
-            theme::SURFACE_RAISED,
-            theme::TEXT_PRIMARY,
-            theme::TEXT_SECONDARY,
+            theme::card_background(),
+            theme::surface_raised(),
+            theme::text_primary(),
+            theme::text_secondary(),
         )
     };
     div()
@@ -150,7 +150,7 @@ pub fn pill_button(
         .tab_index(0)
         .hover(move |style| style.bg(rgb(hover)).opacity(0.96))
         .active(move |style| style.bg(rgb(hover)).opacity(0.82))
-        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
         .text_size(px(14.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(foreground))
@@ -169,27 +169,27 @@ pub fn chip(
         .py(px(6.0))
         .rounded_full()
         .bg(rgb(if selected {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::SURFACE_RAISED
+            theme::surface_raised()
         }))
         .border_1()
         .border_color(rgb(if selected {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::CARD_BORDER
+            theme::card_border()
         }))
         .cursor_pointer()
         .tab_index(0)
         .hover(|style| {
             if selected {
-                style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.96)
+                style.bg(rgb(theme::accent_hover())).opacity(0.96)
             } else {
-                style.bg(rgb(theme::CARD_BACKGROUND)).opacity(0.96)
+                style.bg(rgb(theme::card_background())).opacity(0.96)
             }
         })
-        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.82))
-        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .active(|style| style.bg(rgb(theme::accent_hover())).opacity(0.82))
+        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
         .text_size(px(12.0))
         .font_weight(if selected {
             FontWeight::SEMIBOLD
@@ -197,9 +197,9 @@ pub fn chip(
             FontWeight::NORMAL
         })
         .text_color(rgb(if selected {
-            theme::ACCENT_CONTRAST
+            theme::accent_contrast()
         } else {
-            theme::TEXT_SECONDARY
+            theme::text_secondary()
         }))
         .child(label.into())
 }
@@ -222,28 +222,28 @@ pub fn tab_pill(
         .h(px(theme::TAB_HEIGHT))
         .rounded_full()
         .bg(rgb(if selected {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::SURFACE_RAISED
+            theme::surface_raised()
         }))
         .border_1()
         .border_color(rgb(if selected {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::CARD_BORDER
+            theme::card_border()
         }))
         .cursor_pointer()
         .tab_index(0)
         .aria_label(accessible_label)
         .hover(|style| {
             if selected {
-                style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.96)
+                style.bg(rgb(theme::accent_hover())).opacity(0.96)
             } else {
-                style.bg(rgb(theme::CARD_BACKGROUND)).opacity(0.96)
+                style.bg(rgb(theme::card_background())).opacity(0.96)
             }
         })
-        .active(|style| style.bg(rgb(theme::ACCENT_HOVER)).opacity(0.82))
-        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .active(|style| style.bg(rgb(theme::accent_hover())).opacity(0.82))
+        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
         .text_size(px(if compact { 10.5 } else { 13.0 }))
         .truncate()
         .font_weight(if selected {
@@ -252,9 +252,9 @@ pub fn tab_pill(
             FontWeight::MEDIUM
         })
         .text_color(rgb(if selected {
-            theme::ACCENT_CONTRAST
+            theme::accent_contrast()
         } else {
-            theme::TEXT_SECONDARY
+            theme::text_secondary()
         }))
         .child(label.into())
 }
@@ -281,17 +281,17 @@ pub fn text_input_shell_with_state(
     focus: &FocusHandle,
 ) -> Stateful<Div> {
     let border = if invalid {
-        theme::DANGER
+        theme::danger()
     } else if focused {
-        theme::ACCENT
+        theme::accent()
     } else {
-        theme::CARD_BORDER
+        theme::card_border()
     };
     div()
         .id(id.into())
         .track_focus(focus)
         .tab_index(0)
-        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
         .flex()
         .items_center()
         .gap_2()
@@ -300,15 +300,15 @@ pub fn text_input_shell_with_state(
         .px(px(12.0))
         .py(px(9.0))
         .rounded(px(theme::RADIUS_CONTROL))
-        .bg(rgb(theme::SURFACE_RAISED))
+        .bg(rgb(theme::surface_raised()))
         .border_1()
         .border_color(rgb(border))
         .cursor_text()
         .text_size(px(13.0))
         .text_color(rgb(if value.is_empty() {
-            theme::TEXT_MUTED
+            theme::text_muted()
         } else {
-            theme::TEXT_PRIMARY
+            theme::text_primary()
         }))
         .child(if value.is_empty() {
             placeholder.to_owned()
@@ -324,9 +324,9 @@ pub fn toggle_switch(on: bool) -> Div {
         .flex_none()
         .rounded_full()
         .bg(rgb(if on {
-            theme::SUCCESS
+            theme::success()
         } else {
-            theme::CARD_BORDER
+            theme::card_border()
         }))
         .p(px(2.0))
         .flex()
@@ -336,7 +336,7 @@ pub fn toggle_switch(on: bool) -> Div {
             div()
                 .size(px(18.0))
                 .rounded_full()
-                .bg(rgb(theme::TEXT_PRIMARY)),
+                .bg(rgb(theme::text_primary())),
         )
 }
 
@@ -350,13 +350,13 @@ pub fn section_heading(title: impl Into<SharedString>, status: impl Into<SharedS
             div()
                 .text_size(px(18.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .child(title.into()),
         )
         .child(
             div()
                 .text_size(px(11.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(status.into()),
         )
 }
@@ -368,13 +368,13 @@ pub fn disabled_button(label: impl Into<SharedString>) -> Div {
         .px(px(16.0))
         .py(px(9.0))
         .rounded(px(theme::RADIUS_CONTROL))
-        .bg(rgb(theme::CARD_BACKGROUND))
+        .bg(rgb(theme::card_background()))
         .border_1()
-        .border_color(rgb(theme::CARD_BORDER))
+        .border_color(rgb(theme::card_border()))
         .opacity(0.45)
         .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(theme::text_muted()))
         .child(label.into())
 }
 
@@ -382,7 +382,7 @@ pub fn disabled_button(label: impl Into<SharedString>) -> Div {
 pub fn input_error(message: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(11.0))
-        .text_color(rgb(theme::DANGER))
+        .text_color(rgb(theme::danger()))
         .child(message.into())
 }
 
@@ -401,9 +401,9 @@ pub fn poster_card(
         .flex_none()
         .rounded(px(theme::RADIUS_CARD))
         .overflow_hidden()
-        .bg(rgb(theme::SURFACE_RAISED))
+        .bg(rgb(theme::surface_raised()))
         .border_1()
-        .border_color(rgb(theme::CARD_BORDER));
+        .border_color(rgb(theme::card_border()));
     artwork = if let Some(url) = art_url {
         artwork.child(img(url).size_full().object_fit(ObjectFit::Cover))
     } else {
@@ -414,7 +414,7 @@ pub fn poster_card(
                 .items_center()
                 .justify_center()
                 .text_size(px(11.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child("No artwork"),
         )
     };
@@ -426,12 +426,12 @@ pub fn poster_card(
                 .left(px(0.0))
                 .right(px(0.0))
                 .h(px(4.0))
-                .bg(rgb(theme::CARD_BACKGROUND))
+                .bg(rgb(theme::card_background()))
                 .child(
                     div()
                         .w(relative(progress.clamp(0.0, 1.0)))
                         .h_full()
-                        .bg(rgb(theme::ACCENT)),
+                        .bg(rgb(theme::accent())),
                 ),
         );
     }
@@ -444,10 +444,10 @@ pub fn poster_card(
                 .px(px(6.0))
                 .py(px(2.0))
                 .rounded_full()
-                .bg(rgb(theme::SUCCESS))
+                .bg(rgb(theme::success()))
                 .text_size(px(10.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::ACCENT_CONTRAST))
+                .text_color(rgb(theme::accent_contrast()))
                 .child("WATCHED"),
         );
     }
@@ -460,16 +460,16 @@ pub fn poster_card(
                 .px(px(6.0))
                 .py(px(2.0))
                 .rounded_full()
-                .bg(rgb(theme::ACCENT))
+                .bg(rgb(theme::accent()))
                 .text_size(px(10.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::ACCENT_CONTRAST))
+                .text_color(rgb(theme::accent_contrast()))
                 .child(format!("+{}", card.new_videos)),
         );
     }
 
     let meta_line = match (&card.release_info, &card.imdb_rating) {
-        (Some(release), Some(rating)) => format!("{release} · IMDb {rating}"),
+        (Some(release), Some(rating)) => format!("{release} Â· IMDb {rating}"),
         (Some(release), None) => release.clone(),
         (None, Some(rating)) => format!("IMDb {rating}"),
         (None, None) => card.media_type.clone(),
@@ -486,16 +486,16 @@ pub fn poster_card(
         .tab_index(0)
         .rounded(px(theme::RADIUS_CARD))
         .p(px(4.0))
-        .hover(|style| style.opacity(0.96).bg(rgb(theme::SURFACE_RAISED)))
-        .active(|style| style.opacity(0.82).bg(rgb(theme::CARD_BACKGROUND)))
-        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+        .hover(|style| style.opacity(0.96).bg(rgb(theme::surface_raised())))
+        .active(|style| style.opacity(0.82).bg(rgb(theme::card_background())))
+        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
         .child(artwork)
         .child(
             div()
                 .w_full()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .truncate()
                 .child(card.name.clone()),
         )
@@ -503,7 +503,7 @@ pub fn poster_card(
             div()
                 .w_full()
                 .text_size(px(11.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .truncate()
                 .child(meta_line),
         )
@@ -522,16 +522,16 @@ pub fn skeleton_block(prefix: &str, index: usize, width: f32, height: f32) -> St
                 .w(px(width))
                 .h(px(height))
                 .rounded(px(theme::RADIUS_CARD))
-                .bg(rgb(theme::CARD_BACKGROUND))
+                .bg(rgb(theme::card_background()))
                 .border_1()
-                .border_color(rgb(theme::CARD_BORDER)),
+                .border_color(rgb(theme::card_border())),
         )
         .child(
             div()
                 .w(px(width * 0.7))
                 .h(px(11.0))
                 .rounded(px(4.0))
-                .bg(rgb(theme::CARD_BACKGROUND)),
+                .bg(rgb(theme::card_background())),
         )
 }
 
@@ -559,7 +559,7 @@ pub fn state_panel(title: &str, message: &str, tone: u32) -> Div {
         .child(
             div()
                 .text_size(px(12.0))
-                .text_color(rgb(theme::TEXT_SECONDARY))
+                .text_color(rgb(theme::text_secondary()))
                 .child(message.to_owned()),
         )
 }
@@ -569,7 +569,7 @@ pub fn badge(label: impl Into<SharedString>, tone: u32) -> Div {
         .px(px(8.0))
         .py(px(3.0))
         .rounded(px(6.0))
-        .bg(rgba(theme::OVERLAY))
+        .bg(rgba(theme::overlay()))
         .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(tone))
@@ -577,5 +577,5 @@ pub fn badge(label: impl Into<SharedString>, tone: u32) -> Div {
 }
 
 pub fn divider() -> Div {
-    div().w_full().h(px(1.0)).bg(rgba(theme::DIVIDER))
+    div().w_full().h(px(1.0)).bg(rgba(theme::divider()))
 }

@@ -41,8 +41,8 @@ impl SenzoApp {
         let Some(details) = self.snapshot.details.clone() else {
             return state_panel(
                 "Loading details",
-                "Waiting for metadata from your connected add-ons…",
-                theme::ACCENT,
+                "Waiting for metadata from your connected add-onsâ€¦",
+                theme::accent(),
             );
         };
 
@@ -64,7 +64,7 @@ impl SenzoApp {
                 &format!(
                     "{error}. Check the add-on that provides this title or try another title."
                 ),
-                theme::DANGER,
+                theme::danger(),
             ));
         }
 
@@ -87,9 +87,9 @@ impl SenzoApp {
             .min_h(px(320.0))
             .rounded(px(16.0))
             .overflow_hidden()
-            .bg(rgb(theme::CARD_BACKGROUND))
+            .bg(rgb(theme::card_background()))
             .border_1()
-            .border_color(rgb(theme::CARD_BORDER));
+            .border_color(rgb(theme::card_border()));
         if let Some(url) = backdrop_url {
             hero = hero.child(
                 div()
@@ -122,9 +122,9 @@ impl SenzoApp {
                 .flex_none()
                 .rounded(px(theme::RADIUS_CARD))
                 .overflow_hidden()
-                .bg(rgb(theme::SURFACE_RAISED))
+                .bg(rgb(theme::surface_raised()))
                 .border_1()
-                .border_color(rgb(theme::CARD_BORDER))
+                .border_color(rgb(theme::card_border()))
                 .child(img(url.clone()).size_full().object_fit(ObjectFit::Cover))
         } else {
             div()
@@ -132,27 +132,27 @@ impl SenzoApp {
                 .h(px(250.0))
                 .flex_none()
                 .rounded(px(theme::RADIUS_CARD))
-                .bg(rgb(theme::SURFACE_RAISED))
+                .bg(rgb(theme::surface_raised()))
                 .border_1()
-                .border_color(rgb(theme::CARD_BORDER))
+                .border_color(rgb(theme::card_border()))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(12.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child("No artwork")
         };
 
         let mut meta = div().flex().items_center().gap(px(8.0)).flex_wrap();
-        meta = meta.child(badge(details.media_type.to_uppercase(), theme::ACCENT));
+        meta = meta.child(badge(details.media_type.to_uppercase(), theme::accent()));
         if let Some(release) = &details.release_info {
-            meta = meta.child(badge(release.clone(), theme::TEXT_SECONDARY));
+            meta = meta.child(badge(release.clone(), theme::text_secondary()));
         }
         if let Some(runtime) = &details.runtime {
-            meta = meta.child(badge(runtime.clone(), theme::TEXT_SECONDARY));
+            meta = meta.child(badge(runtime.clone(), theme::text_secondary()));
         }
         if let Some(rating) = &details.imdb_rating {
-            meta = meta.child(badge(format!("IMDb {rating}"), theme::WARNING));
+            meta = meta.child(badge(format!("IMDb {rating}"), theme::warning()));
         }
 
         let mut info = div()
@@ -174,15 +174,15 @@ impl SenzoApp {
             div()
                 .text_size(px(32.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .child(details.name.clone()),
         );
         if !details.genres.is_empty() {
             info = info.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::VIOLET))
-                    .child(details.genres.join(" · ")),
+                    .text_color(rgb(theme::violet()))
+                    .child(details.genres.join(" Â· ")),
             );
         }
         if !self.snapshot.settings.core.hide_spoilers || details.is_watched || details.is_in_library
@@ -191,7 +191,7 @@ impl SenzoApp {
                 info = info.child(
                     div()
                         .text_size(px(13.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .line_clamp(4)
                         .child(description.clone()),
                 );
@@ -200,7 +200,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("Spoilers are hidden. Add this title to your library or mark it watched to reveal the description."),
             );
         }
@@ -208,7 +208,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .line_clamp(2)
                     .child(format!("Cast: {}", details.cast.join(", "))),
             );
@@ -217,7 +217,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(format!("Directed by {}", details.directors.join(", "))),
             );
         }
@@ -314,7 +314,7 @@ impl SenzoApp {
         let search_field = text_input_shell(
             "episode-search",
             &self.episode_query,
-            "Search episodes…",
+            "Search episodesâ€¦",
             self.episode_query_focused,
             &self.episode_focus,
         )
@@ -386,24 +386,24 @@ impl SenzoApp {
                 .id(gpui::SharedString::from(format!("episode-row-{index}")))
                 .tab_index(0)
                 .aria_label(format!("Play episode {}", episode.episode))
-                .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
-                .active(|style| style.bg(rgb(theme::SURFACE_RAISED)))
+                .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
+                .active(|style| style.bg(rgb(theme::surface_raised())))
                 .w_full()
                 .p(px(10.0))
                 .rounded(px(theme::RADIUS_CONTROL))
                 .bg(rgb(if selected {
-                    theme::SURFACE_RAISED
+                    theme::surface_raised()
                 } else {
-                    theme::CARD_BACKGROUND
+                    theme::card_background()
                 }))
                 .border_1()
                 .border_color(rgb(if selected {
-                    theme::ACCENT
+                    theme::accent()
                 } else {
-                    theme::CARD_BORDER
+                    theme::card_border()
                 }))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::SURFACE_RAISED)))
+                .hover(|style| style.bg(rgb(theme::surface_raised())))
                 .flex()
                 .items_center()
                 .gap(px(12.0))
@@ -413,7 +413,7 @@ impl SenzoApp {
                         .flex_none()
                         .text_size(px(14.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(theme::ACCENT))
+                        .text_color(rgb(theme::accent()))
                         .child(format!("{:02}", episode.episode)),
                 )
                 .child(
@@ -427,7 +427,7 @@ impl SenzoApp {
                             div()
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .text_color(rgb(theme::text_primary()))
                                 .truncate()
                                 .child(if episode.title.is_empty() {
                                     format!("Episode {}", episode.episode)
@@ -438,7 +438,7 @@ impl SenzoApp {
                         .child(
                             div()
                                 .text_size(px(11.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .line_clamp(2)
                                 .child(
                                     episode
@@ -457,7 +457,7 @@ impl SenzoApp {
                         .flex_none()
                         .rounded(px(6.0))
                         .overflow_hidden()
-                        .bg(rgb(theme::SURFACE_RAISED))
+                        .bg(rgb(theme::surface_raised()))
                         .child(
                             img(thumbnail.clone())
                                 .size_full()
@@ -482,7 +482,7 @@ impl SenzoApp {
             episodes = episodes.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("No episodes match this search."),
             );
         }
@@ -502,7 +502,7 @@ impl SenzoApp {
                     .child(crate::components::section_heading(
                         "Episodes",
                         format!(
-                            "{} season(s) · {} episode(s)",
+                            "{} season(s) Â· {} episode(s)",
                             details.seasons.len(),
                             season_count
                         ),
@@ -518,7 +518,7 @@ impl SenzoApp {
         let stream_count =
             details.streams.len() + details.plugin_streams.len() + details.direct_streams.len();
         let status = if details.streams_loading || details.external_sources_loading {
-            format!("Searching · {stream_count} found")
+            format!("Searching Â· {stream_count} found")
         } else {
             format!("{stream_count} stream(s)")
         };
@@ -531,14 +531,14 @@ impl SenzoApp {
             if details.streams_loading || details.external_sources_loading {
                 return section.child(state_panel(
                     "Looking for streams",
-                    "Searching connected Stremio add-ons, enabled plugin providers, and your Direct Sources…",
-                    theme::ACCENT,
+                    "Searching connected Stremio add-ons, enabled plugin providers, and your Direct Sourcesâ€¦",
+                    theme::accent(),
                 ));
             }
             return section.child(state_panel(
                 "No streams available",
                 "No connected add-on or enabled external provider returned a stream for this selection. Check Plugins and Direct Sources in Settings.",
-                theme::TEXT_MUTED,
+                theme::text_muted(),
             ));
         }
 
@@ -596,11 +596,15 @@ impl SenzoApp {
             section = section.child(state_panel(
                 "Searching external providers",
                 "Plugin scripts and Direct Sources are being queried in the background.",
-                theme::ACCENT,
+                theme::accent(),
             ));
         }
         if let Some(error) = details.external_sources_error.as_deref() {
-            section = section.child(state_panel("Plugin lookup warning", error, theme::WARNING));
+            section = section.child(state_panel(
+                "Plugin lookup warning",
+                error,
+                theme::warning(),
+            ));
         }
         if !details.plugin_streams.is_empty() {
             section = section.child(crate::components::section_heading(
@@ -639,21 +643,21 @@ impl SenzoApp {
                 .items_center()
                 .gap(px(6.0))
                 .flex_wrap()
-                .child(badge(stream.provider_name.clone(), theme::VIOLET))
+                .child(badge(stream.provider_name.clone(), theme::violet()))
                 .child(badge(
                     stream
                         .format
                         .clone()
                         .unwrap_or_else(|| "PLUGIN".to_owned())
                         .to_uppercase(),
-                    theme::SUCCESS,
+                    theme::success(),
                 )),
         );
         info = info.child(
             div()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .child(if stream.name.is_empty() {
                     "Plugin stream".to_owned()
                 } else {
@@ -664,7 +668,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .line_clamp(2)
                     .child(stream.description.clone()),
             );
@@ -673,7 +677,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(10.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!("{seeders} seeders")),
             );
         }
@@ -757,7 +761,7 @@ impl SenzoApp {
                     }),
                 ),
             );
-            actions = actions.child(badge("Torrent · needs streaming server", theme::WARNING));
+            actions = actions.child(badge("Torrent Â· needs streaming server", theme::warning()));
         }
         panel()
             .p(px(12.0))
@@ -783,18 +787,18 @@ impl SenzoApp {
                 .items_center()
                 .gap(px(6.0))
                 .flex_wrap()
-                .child(badge(stream.provider_name.clone(), theme::VIOLET))
-                .child(badge(stream.quality.clone(), theme::SUCCESS))
+                .child(badge(stream.provider_name.clone(), theme::violet()))
+                .child(badge(stream.quality.clone(), theme::success()))
                 .child(badge(
                     stream.video_format.clone().to_uppercase(),
-                    theme::TEXT_SECONDARY,
+                    theme::text_secondary(),
                 )),
         );
         info = info.child(
             div()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .child(if stream.name.is_empty() {
                     title.to_owned()
                 } else {
@@ -805,7 +809,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(10.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(stream.language.clone()),
             );
         }
@@ -870,14 +874,14 @@ impl SenzoApp {
     fn render_stream_row(&self, index: usize, stream: &StreamView, cx: &mut Context<Self>) -> Div {
         let mut info = div().flex().flex_col().gap(px(4.0)).flex_1().min_w(px(0.0));
         let mut badges = div().flex().items_center().gap(px(6.0)).flex_wrap();
-        badges = badges.child(badge(stream.addon.clone(), theme::ACCENT));
+        badges = badges.child(badge(stream.addon.clone(), theme::accent()));
         if stream.is_torrent {
-            badges = badges.child(badge("TORRENT", theme::WARNING));
+            badges = badges.child(badge("TORRENT", theme::warning()));
         } else {
-            badges = badges.child(badge("DIRECT", theme::SUCCESS));
+            badges = badges.child(badge("DIRECT", theme::success()));
         }
         if stream.not_web_ready {
-            badges = badges.child(badge("NOT WEB READY", theme::TEXT_MUTED));
+            badges = badges.child(badge("NOT WEB READY", theme::text_muted()));
         }
         info = info.child(badges);
         if !stream.name.is_empty() {
@@ -885,7 +889,7 @@ impl SenzoApp {
                 div()
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .text_color(rgb(theme::text_primary()))
                     .child(stream.name.clone()),
             );
         }
@@ -893,7 +897,7 @@ impl SenzoApp {
             info = info.child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .line_clamp(2)
                     .child(stream.description.clone()),
             );

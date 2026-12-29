@@ -66,8 +66,8 @@ impl SenzoApp {
             .id(SharedString::from(id.to_owned()))
             .tab_index(0)
             .aria_label(format!("Toggle setting: {title}"))
-            .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
-            .active(|style| style.bg(rgb(theme::SURFACE_RAISED)))
+            .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
+            .active(|style| style.bg(rgb(theme::surface_raised())))
             .w_full()
             .py(px(10.0))
             .flex()
@@ -90,13 +90,13 @@ impl SenzoApp {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child(title.to_owned()),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(help.to_owned()),
                     ),
             )
@@ -185,13 +185,13 @@ impl SenzoApp {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child("Search history"),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Delete every recent search query stored in your profile."),
                     ),
             )
@@ -229,25 +229,25 @@ impl SenzoApp {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child("Streaming server"),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!("URL: {server_url}")),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!("Status: {server_status}")),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Needed for torrent/magnet/archive playback. Native server is not bundled in this GPUI build."),
                     ),
             )
@@ -397,14 +397,14 @@ impl SenzoApp {
                             div()
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .text_color(rgb(theme::text_primary()))
                                 .child("Subtitle size"),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child("Applied to MPV subtitles (10â€“100)."),
+                                .text_color(rgb(theme::text_muted()))
+                                .child("Applied to MPV subtitles (10-100)."),
                         ),
                 )
                 .child(
@@ -413,7 +413,7 @@ impl SenzoApp {
                         .items_center()
                         .gap(px(8.0))
                         .child(
-                            ghost_button("setting-sub-size-down", "âˆ’").on_click(cx.listener(
+                            ghost_button("setting-sub-size-down", "A-").on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.send(ServiceCommand::ApplyCoreSettings(smaller.clone()));
                                     cx.notify();
@@ -425,7 +425,7 @@ impl SenzoApp {
                                 .w(px(32.0))
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .text_color(rgb(theme::text_primary()))
                                 .child(size.to_string()),
                         )
                         .child(
@@ -456,13 +456,13 @@ impl SenzoApp {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child("Seek step"),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Seconds moved by the seek controls and arrow keys."),
                     ),
             );
@@ -498,8 +498,8 @@ impl SenzoApp {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Video shaders"))
-                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Anime4K/FSR presets for the embedded MPV player. Availability depends on shader files under the MPV config directory.")),
+                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_primary())).child("Video shaders"))
+                    .child(div().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Anime4K/FSR presets for the embedded MPV player. Availability depends on shader files under the MPV config directory.")),
             );
         let mut shader_chips = div().flex().items_center().gap(px(6.0)).flex_wrap();
         let selected_shader = self.snapshot.settings.app.shader_preset;
@@ -534,8 +534,8 @@ impl SenzoApp {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Spatial audio"))
-                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Select the MPV spatial-audio mode. Omniphony 3D requires the patched libmpv runtime; unavailable modes are reported honestly at playback time.")),
+                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_primary())).child("Spatial audio"))
+                    .child(div().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Select the MPV spatial-audio mode. Omniphony 3D requires the patched libmpv runtime; unavailable modes are reported honestly at playback time.")),
             );
         let mut spatial_chips = div().flex().items_center().gap(px(6.0)).flex_wrap();
         let selected_spatial = self.snapshot.settings.app.spatial_audio_mode;
@@ -569,7 +569,7 @@ impl SenzoApp {
                 .w_full()
                 .pt(px(10.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child("Embedded playback applies core profile settings (hardware decoding, subtitle style, audio passthrough, seek step) and GPUI playback settings (shader preset, spatial audio). Per-title chapter/track/delay/offset/HDR controls are available in the player panels; thumbnail seek preview is not wired in the GPUI build yet."),
         );
         panel()
@@ -601,9 +601,9 @@ impl SenzoApp {
                                 .h(px(36.0))
                                 .rounded_full()
                                 .bg(rgb(if profile.active {
-                                    theme::ACCENT
+                                    theme::accent()
                                 } else {
-                                    theme::SURFACE_RAISED
+                                    theme::surface_raised()
                                 }))
                                 .flex()
                                 .items_center()
@@ -611,9 +611,9 @@ impl SenzoApp {
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(if profile.active {
-                                    theme::ACCENT_CONTRAST
+                                    theme::accent_contrast()
                                 } else {
-                                    theme::TEXT_SECONDARY
+                                    theme::text_secondary()
                                 }))
                                 .child(
                                     profile
@@ -638,30 +638,30 @@ impl SenzoApp {
                                             div()
                                                 .text_size(px(14.0))
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                                .text_color(rgb(theme::text_primary()))
                                                 .child(profile.name.clone()),
                                         )
                                         .child(badge(
                                             profile.role.to_uppercase(),
                                             if profile.role == "owner" {
-                                                theme::ACCENT
+                                                theme::accent()
                                             } else if profile.role == "kids" {
-                                                theme::WARNING
+                                                theme::warning()
                                             } else {
-                                                theme::TEXT_SECONDARY
+                                                theme::text_secondary()
                                             },
                                         ))
                                         .when(profile.active, |row| {
-                                            row.child(badge("ACTIVE", theme::SUCCESS))
+                                            row.child(badge("ACTIVE", theme::success()))
                                         })
                                         .when(profile.has_pin, |row| {
-                                            row.child(badge("PIN", theme::TEXT_MUTED))
+                                            row.child(badge("PIN", theme::text_muted()))
                                         }),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(10.0))
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .text_color(rgb(theme::text_muted()))
                                         .child(profile.id.clone()),
                                 ),
                         ),
@@ -816,13 +816,13 @@ impl SenzoApp {
                     div()
                         .text_size(px(12.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .text_color(rgb(theme::text_primary()))
                         .child("Create a local profile"),
                 )
                 .child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("Profiles are stored in the shared SENZO database. Switching profiles rebuilds the core runtime with that profile's add-ons, library, and settings. PIN-protected profiles require the PIN before switching."),
                 )
                 .child(create_row),
@@ -844,7 +844,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(20.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child("Profiles"),
                     )
                     .child(
@@ -893,7 +893,7 @@ impl SenzoApp {
             div()
                 .text_size(px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .child("Rebindable shortcuts"),
         );
 
@@ -918,13 +918,13 @@ impl SenzoApp {
                         .child(
                             div()
                                 .text_size(px(12.0))
-                                .text_color(rgb(theme::TEXT_SECONDARY))
+                                .text_color(rgb(theme::text_secondary()))
                                 .child(label.to_owned()),
                         )
                         .child(
                             div()
                                 .text_size(px(10.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(format!("Current: {current}")),
                         ),
                 );
@@ -1070,7 +1070,7 @@ impl SenzoApp {
                 .mt(px(8.0))
                 .text_size(px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY))
+                .text_color(rgb(theme::text_primary()))
                 .child("Fixed shortcuts"),
         );
         for (keys, action) in fixed {
@@ -1086,18 +1086,18 @@ impl SenzoApp {
                             .px(px(8.0))
                             .py(px(3.0))
                             .rounded(px(6.0))
-                            .bg(rgb(theme::SURFACE_RAISED))
+                            .bg(rgb(theme::surface_raised()))
                             .border_1()
-                            .border_color(rgb(theme::CARD_BORDER))
+                            .border_color(rgb(theme::card_border()))
                             .text_size(px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::ACCENT))
+                            .text_color(rgb(theme::accent()))
                             .child(keys),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .child(action),
                     ),
             );
@@ -1116,7 +1116,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(20.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child("Keyboard shortcuts"),
                     )
                     .child(
@@ -1128,7 +1128,7 @@ impl SenzoApp {
             .child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("Core navigation shortcuts are fixed. The shortcuts below are saved per profile and applied to the GPUI player/command palette."),
             )
             .child(rows)
@@ -1150,8 +1150,8 @@ impl SenzoApp {
             .flex_col()
             .gap(px(12.0))
             .child(div().flex().flex_col().gap(px(2.0))
-                .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Appearance"))
-                .child(div().text_size(px(12.0)).text_color(rgb(theme::TEXT_SECONDARY)).child("Theme preset/export/import controls for the GPUI build. The SENZO navy/cyan identity remains the default."))
+                .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).text_color(rgb(theme::text_primary())).child("Appearance"))
+                .child(div().text_size(px(12.0)).text_color(rgb(theme::text_secondary())).child("Theme preset/export/import controls for the GPUI build. The SENZO navy/cyan identity remains the default."))
             )
             .child(info_line("Active preset", preset_name))
             .child(info_line("Theme config", path.display().to_string()))
@@ -1160,7 +1160,10 @@ impl SenzoApp {
                     .child(secondary_button("appearance-preset-default", "SENZO Default").on_click(cx.listener(|this, _, _, cx| {
                         let preset = gpui_theme_preset("SENZO Default");
                         match save_gpui_theme_config(&preset) {
-                            Ok(()) => this.push_notice("Theme preset saved (SENZO Default). Restart GPUI to apply static-token changes where applicable.".to_owned()),
+                            Ok(()) => {
+                                apply_gpui_theme_config(&preset);
+                                this.push_notice("Theme preset applied (SENZO Default).".to_owned());
+                            }
                             Err(e) => this.push_notice(format!("Could not save theme preset: {e}")),
                         }
                         cx.notify();
@@ -1168,7 +1171,10 @@ impl SenzoApp {
                     .child(secondary_button("appearance-preset-oled", "OLED Black").on_click(cx.listener(|this, _, _, cx| {
                         let preset = gpui_theme_preset("OLED Black");
                         match save_gpui_theme_config(&preset) {
-                            Ok(()) => this.push_notice("Theme preset saved (OLED Black). Restart GPUI to apply static-token changes where applicable.".to_owned()),
+                            Ok(()) => {
+                                apply_gpui_theme_config(&preset);
+                                this.push_notice("Theme preset applied (OLED Black).".to_owned());
+                            }
                             Err(e) => this.push_notice(format!("Could not save theme preset: {e}")),
                         }
                         cx.notify();
@@ -1176,7 +1182,10 @@ impl SenzoApp {
                     .child(secondary_button("appearance-preset-slate", "Slate").on_click(cx.listener(|this, _, _, cx| {
                         let preset = gpui_theme_preset("Slate");
                         match save_gpui_theme_config(&preset) {
-                            Ok(()) => this.push_notice("Theme preset saved (Slate). Restart GPUI to apply static-token changes where applicable.".to_owned()),
+                            Ok(()) => {
+                                apply_gpui_theme_config(&preset);
+                                this.push_notice("Theme preset applied (Slate).".to_owned());
+                            }
                             Err(e) => this.push_notice(format!("Could not save theme preset: {e}")),
                         }
                         cx.notify();
@@ -1205,7 +1214,10 @@ impl SenzoApp {
                         match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string())) {
                             Ok(value) => {
                                 match save_gpui_theme_config(&value) {
-                                    Ok(()) => this.push_notice(format!("Theme imported from {}. Restart GPUI to apply static-token changes where applicable.", path.display())),
+                                    Ok(()) => {
+                                        apply_gpui_theme_config(&value);
+                                        this.push_notice(format!("Theme imported and applied from {}.", path.display()));
+                                    }
                                     Err(e) => this.push_notice(format!("Could not save imported theme: {e}")),
                                 }
                             }
@@ -1216,8 +1228,14 @@ impl SenzoApp {
                     .child(secondary_button("appearance-reset", "Reset theme").on_click(cx.listener(|this, _, _, cx| {
                         let path = gpui_theme_config_path();
                         match std::fs::remove_file(&path) {
-                            Ok(()) => this.push_notice("Theme reset to SENZO default. Restart GPUI to apply.".to_owned()),
-                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => this.push_notice("Theme is already default.".to_owned()),
+                            Ok(()) => {
+                                theme::set_palette(theme::DARK);
+                                this.push_notice("Theme reset to SENZO default.".to_owned());
+                            }
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                                theme::set_palette(theme::DARK);
+                                this.push_notice("Theme is already default.".to_owned());
+                            }
                             Err(e) => this.push_notice(format!("Could not reset theme: {e}")),
                         }
                         cx.notify();
@@ -1232,16 +1250,16 @@ impl SenzoApp {
             .child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child("Current GPUI shell uses static SENZO tokens for rendering. Theme JSON export/import/preset is persisted for parity and future hot-apply; full live token editor and custom window chrome editor remain follow-up work."),
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Theme presets apply live to the GPUI shell colors. Export/import/reset are persisted to gpui-theme.json. Full per-token live editor and custom window chrome editor remain follow-up work."),
             )
             .child(
                 panel()
                     .p(px(12.0))
-                    .bg(rgb(theme::SURFACE_RAISED))
+                    .bg(rgb(theme::surface_raised()))
                     .child(div().flex().flex_col().gap(px(6.0))
-                        .child(div().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_SECONDARY)).child("Theme JSON (current)"))
-                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(json_preview))
+                        .child(div().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_secondary())).child("Theme JSON (current)"))
+                        .child(div().text_size(px(10.0)).text_color(rgb(theme::text_muted())).child(json_preview))
                     )
             )
     }
@@ -1261,8 +1279,8 @@ impl SenzoApp {
                 div()
                     .text_size(px(16.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY))
-                    .child("SENZO for Windows — GPUI frontend"),
+                    .text_color(rgb(theme::text_primary()))
+                    .child("SENZO for Windows - GPUI frontend"),
             )
             .child(info_line("Version", version))
             .child(info_line(
@@ -1281,7 +1299,7 @@ impl SenzoApp {
                 div()
                     .w_full()
                     .h(px(1.0))
-                    .bg(gpui::rgba(theme::DIVIDER)),
+                    .bg(gpui::rgba(theme::divider())),
             )
             .child(info_line("Logs", senzo_storage::paths::get().logs().display().to_string()))
             .child(info_line(
@@ -1403,7 +1421,7 @@ impl SenzoApp {
                 };
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(status)
             })
             .children(self.update_status.available_version.clone().map(|version| {
@@ -1424,7 +1442,7 @@ impl SenzoApp {
                 div()
                     .text_size(px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .text_color(rgb(theme::text_primary()))
                     .child("Known limitations in this GPUI build"),
             )
             .child(bullet("Torrent/magnet/archive playback (including plugin torrent/info-hash streams) resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (Settings > General shows status/URL and can reload or set local default)."))
@@ -1446,7 +1464,7 @@ fn info_line(label: &str, value: String) -> Div {
                 .flex_none()
                 .text_size(px(10.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(label.to_uppercase()),
         )
         .child(
@@ -1454,7 +1472,7 @@ fn info_line(label: &str, value: String) -> Div {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(12.0))
-                .text_color(rgb(theme::TEXT_SECONDARY))
+                .text_color(rgb(theme::text_secondary()))
                 .child(value),
         )
 }
@@ -1468,15 +1486,15 @@ fn bullet(text: &str) -> Div {
         .child(
             div()
                 .text_size(px(12.0))
-                .text_color(rgb(theme::ACCENT))
-                .child("â€¢"),
+                .text_color(rgb(theme::accent()))
+                .child("Ã¢â‚¬Â¢"),
         )
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(12.0))
-                .text_color(rgb(theme::TEXT_SECONDARY))
+                .text_color(rgb(theme::text_secondary()))
                 .child(text.to_owned()),
         )
 }
@@ -1498,8 +1516,8 @@ impl SenzoApp {
         content = content.child(
             div().w_full().flex().items_center().justify_between().gap(px(12.0))
                 .child(div().flex_1().flex().flex_col().gap(px(3.0))
-                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Provider execution"))
-                    .child(div().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Nuvio-compatible JavaScript runs in a bounded QuickJS sandbox. Installing a repository never executes its scripts.")))
+                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_primary())).child("Provider execution"))
+                    .child(div().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Nuvio-compatible JavaScript runs in a bounded QuickJS sandbox. Installing a repository never executes its scripts.")))
                 .child(
                     secondary_button("plugins-master-toggle", if plugins.config.enabled { "Disable providers" } else { "Enable providers" })
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1519,7 +1537,7 @@ impl SenzoApp {
                     div()
                         .flex_1()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("Group sources by repository"),
                 )
                 .child(
@@ -1620,12 +1638,12 @@ impl SenzoApp {
         );
 
         if let Some(error) = plugins.error.as_deref() {
-            content = content.child(state_panel("Plugin action failed", error, theme::DANGER));
+            content = content.child(state_panel("Plugin action failed", error, theme::danger()));
         } else if !plugins.message.is_empty() {
             content = content.child(state_panel(
                 "Plugin status",
                 &plugins.message,
-                theme::TEXT_SECONDARY,
+                theme::text_secondary(),
             ));
         }
 
@@ -1675,15 +1693,15 @@ impl SenzoApp {
                                         div()
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .text_color(rgb(theme::text_primary()))
                                             .child(repository.name.clone()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(10.0))
-                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .text_color(rgb(theme::text_muted()))
                                             .child(format!(
-                                                "{} Â· {} provider(s)",
+                                                "{} Ã‚Â· {} provider(s)",
                                                 repository.version, provider_count
                                             )),
                                     ),
@@ -1711,21 +1729,21 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(repository.manifest_url.clone()),
                     )
                     .child(if status.message.is_empty() {
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Not refreshed in this session")
                     } else {
                         div()
                             .text_size(px(10.0))
                             .text_color(rgb(if status.error {
-                                theme::DANGER
+                                theme::danger()
                             } else {
-                                theme::SUCCESS
+                                theme::success()
                             }))
                             .child(status.message)
                     })
@@ -1760,7 +1778,7 @@ impl SenzoApp {
             &format!("{} available", plugins.config.providers.len()),
         ));
         if plugins.config.providers.is_empty() {
-            content = content.child(state_panel("No plugin providers loaded", "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.", theme::TEXT_SECONDARY));
+            content = content.child(state_panel("No plugin providers loaded", "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.", theme::text_secondary()));
         }
         let mut provider_indices = (0..plugins.config.providers.len()).collect::<Vec<_>>();
         if plugins.config.group_by_repository {
@@ -1835,13 +1853,13 @@ impl SenzoApp {
                                         div()
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .text_color(rgb(theme::text_primary()))
                                             .child(provider.name.clone()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(10.0))
-                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .text_color(rgb(theme::text_muted()))
                                             .child(provider.description.clone()),
                                     ),
                             )
@@ -1864,9 +1882,9 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!(
-                                "{} Â· {} Â· {}",
+                                "{} Ã‚Â· {} Ã‚Â· {}",
                                 provider.supported_types.join(", "),
                                 if provider.languages.is_empty() {
                                     "languages unspecified".to_owned()
@@ -1883,15 +1901,15 @@ impl SenzoApp {
                     .child(if status.message.is_empty() {
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Not tested")
                     } else {
                         div()
                             .text_size(px(10.0))
                             .text_color(rgb(if status.error {
-                                theme::DANGER
+                                theme::danger()
                             } else {
-                                theme::SUCCESS
+                                theme::success()
                             }))
                             .child(status.message)
                     })
@@ -2014,7 +2032,7 @@ impl SenzoApp {
         ));
         content = content.child(
             div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                .child(div().flex_1().text_size(px(11.0)).text_color(rgb(theme::TEXT_MUTED)).child("Independent authorized providers. These do not install Stremio add-ons or execute remote scripts."))
+                .child(div().flex_1().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Independent authorized providers. These do not install Stremio add-ons or execute remote scripts."))
                 .child(secondary_button("direct-master-toggle", if direct.config.enabled { "Disable" } else { "Enable" })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.send(ServiceCommand::DirectSetMaster(!this.snapshot.direct_sources.config.enabled));
@@ -2022,12 +2040,12 @@ impl SenzoApp {
                     })))
         );
         if let Some(error) = direct.status.error.as_deref() {
-            content = content.child(state_panel("Direct Sources error", error, theme::DANGER));
+            content = content.child(state_panel("Direct Sources error", error, theme::danger()));
         } else {
             content = content.child(state_panel(
                 "Direct Sources status",
                 &direct.status.message,
-                theme::TEXT_SECONDARY,
+                theme::text_secondary(),
             ));
         }
         content = content.child(section_heading(
@@ -2062,19 +2080,19 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .text_color(rgb(theme::text_primary()))
                                     .child(definition.name),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(definition.description),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(health),
                             ),
                     )
@@ -2298,15 +2316,15 @@ impl SenzoApp {
                                         div()
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .text_color(rgb(theme::text_primary()))
                                             .child(source.name.clone()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(10.0))
-                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .text_color(rgb(theme::text_muted()))
                                             .child(format!(
-                                                "{} Â· {}",
+                                                "{} Ã‚Â· {}",
                                                 source.kind.label(),
                                                 source.url
                                             )),
@@ -2331,7 +2349,7 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(status),
                     )
                     .child(
@@ -2386,7 +2404,7 @@ impl SenzoApp {
 
         content = content.child(section_heading(
             "Discover a provider",
-            "Domain-restricted Â· robots.txt aware",
+            "Domain-restricted Ã‚Â· robots.txt aware",
         ));
         let discovery_input = text_input_shell(
             "direct-discovery-domain",
@@ -2466,19 +2484,22 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY))
+                                    .text_color(rgb(theme::text_primary()))
                                     .child(candidate.name.clone()),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(format!("{} Â· {}", candidate.method, candidate.status)),
+                                    .text_color(rgb(theme::text_muted()))
+                                    .child(format!(
+                                        "{} Ã‚Â· {}",
+                                        candidate.method, candidate.status
+                                    )),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(candidate.required_config.clone()),
                             ),
                     )
@@ -2522,15 +2543,15 @@ impl SenzoApp {
                             div()
                                 .text_size(px(17.0))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .text_color(rgb(theme::text_primary()))
                                 .child("Download queue"),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(format!(
-                                    "{} saved job(s) Â· active profile",
+                                    "{} saved job(s) Ã‚Â· active profile",
                                     downloads.jobs.len()
                                 )),
                         ),
@@ -2580,13 +2601,13 @@ impl SenzoApp {
                     div()
                         .text_size(px(12.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .text_color(rgb(theme::text_primary()))
                         .child("Bandwidth limit"),
                 )
                 .child(
                     div()
                         .text_size(px(10.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(
                             "Caps all active transfers; applies immediately and persists across restarts.",
                         ),
@@ -2595,12 +2616,12 @@ impl SenzoApp {
         );
 
         if let Some(error) = downloads.error.as_deref() {
-            content = content.child(state_panel("Downloads unavailable", error, theme::DANGER));
+            content = content.child(state_panel("Downloads unavailable", error, theme::danger()));
         } else if downloads.jobs.is_empty() {
             content = content.child(state_panel(
                 "No downloads yet",
                 "Use Download on a direct HTTP stream to keep a copy available offline. Queue state is persisted per profile.",
-                theme::TEXT_SECONDARY,
+                theme::text_secondary(),
             ));
         }
         for (index, job) in downloads.jobs.iter().enumerate() {
@@ -2678,11 +2699,11 @@ impl SenzoApp {
             };
             let progress = job.progress.clamp(0.0, 1.0);
             let status_color = if job.status.starts_with("Failed") {
-                theme::DANGER
+                theme::danger()
             } else if job.status == "Completed" {
-                theme::SUCCESS
+                theme::success()
             } else {
-                theme::ACCENT
+                theme::accent()
             };
             content = content.child(
                 panel()
@@ -2708,15 +2729,15 @@ impl SenzoApp {
                                         div()
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT_PRIMARY))
+                                            .text_color(rgb(theme::text_primary()))
                                             .child(job.title.clone()),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(10.0))
-                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .text_color(rgb(theme::text_muted()))
                                             .child(format!(
-                                                "{} Â· {}",
+                                                "{} Ã‚Â· {}",
                                                 job.filename, job.destination
                                             )),
                                     ),
@@ -2728,7 +2749,7 @@ impl SenzoApp {
                             .w_full()
                             .h(px(6.0))
                             .rounded_full()
-                            .bg(rgb(theme::CARD_BORDER))
+                            .bg(rgb(theme::card_border()))
                             .overflow_hidden()
                             .child(
                                 div()
@@ -2747,15 +2768,15 @@ impl SenzoApp {
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(bytes),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.0))
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(format!(
-                                        "{:.0}% Â· {}/s",
+                                        "{:.0}% Ã‚Â· {}/s",
                                         progress * 100.0,
                                         crate::downloads::format_bytes(job.bytes_per_second)
                                     )),
@@ -2786,6 +2807,116 @@ fn save_gpui_theme_config(value: &serde_json::Value) -> Result<(), String> {
     }
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+fn parse_hex_color(value: &str) -> Option<u32> {
+    let hex = value.trim().trim_start_matches('#');
+    match hex.len() {
+        6 => u32::from_str_radix(hex, 16).ok(),
+        8 => u32::from_str_radix(hex, 16).ok(),
+        _ => None,
+    }
+}
+
+fn apply_gpui_theme_config(value: &serde_json::Value) {
+    let preset = value.get("preset").and_then(|v| v.as_str()).unwrap_or("");
+    let mut palette = match preset {
+        "OLED Black" => theme::AMOLED,
+        "Slate" => theme::ThemePalette {
+            background: 0x0B1016,
+            secondary_background: 0x121924,
+            card_background: 0x151D2A,
+            card_border: 0x2A3445,
+            surface_raised: 0x1A2230,
+            text_primary: 0xEAF0F8,
+            text_secondary: 0xA8B4C7,
+            text_muted: 0x7E8A9C,
+            accent: 0x7DD3FC,
+            accent_hover: 0x38BDF8,
+            accent_contrast: 0x071018,
+            focus_ring: 0xBEE9FF,
+            ..theme::DARK
+        },
+        "SENZO Default" | "" => theme::DARK,
+        _ => theme::DARK,
+    };
+    if let Some(v) = value
+        .get("background")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.background = v;
+    }
+    if let Some(v) = value
+        .get("secondary_background")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.secondary_background = v;
+    }
+    if let Some(v) = value
+        .get("card_background")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.card_background = v;
+    }
+    if let Some(v) = value
+        .get("card_border")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.card_border = v;
+    }
+    if let Some(v) = value
+        .get("surface_raised")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.surface_raised = v;
+    }
+    if let Some(v) = value
+        .get("accent")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.accent = v;
+    }
+    if let Some(v) = value
+        .get("accent_hover")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.accent_hover = v;
+    }
+    if let Some(v) = value
+        .get("text_primary")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.text_primary = v;
+    }
+    if let Some(v) = value
+        .get("text_secondary")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.text_secondary = v;
+    }
+    if let Some(v) = value
+        .get("text_muted")
+        .and_then(|v| v.as_str())
+        .and_then(parse_hex_color)
+    {
+        palette.text_muted = v;
+    }
+    theme::set_palette(palette);
+}
+
+pub(crate) fn apply_saved_theme_config() {
+    if let Ok(cfg) = load_gpui_theme_config() {
+        apply_gpui_theme_config(&cfg);
+    }
 }
 
 fn gpui_theme_preset(name: &str) -> serde_json::Value {

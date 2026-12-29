@@ -1,4 +1,4 @@
-﻿//! GPUI-facing service host.
+//! GPUI-facing service host.
 //!
 //! Owns the Tokio runtime, opens SENZO's existing local database, hydrates the
 //! real Stremio core buckets, constructs the same `AppModel` used by the Slint
@@ -113,10 +113,9 @@ const LOCAL_SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
 /// Page opened by the streaming-server warning's install action.
 pub const STREAMING_SERVER_DOWNLOAD_URL: &str = "https://www.stremio.com/download-service";
-/// Visible notice shown when the user submits a magnet/torrent deep link that
-/// cannot be resolved without the native streaming-server stack.
-pub const MAGNET_DEEP_LINK_NOTICE: &str = "Magnet and torrent links need the native streaming server stack, which is not bundled in this GPUI build yet. Use a direct HTTP stream, or open the link in the Slint SENZO client.";
-pub const DEEP_LINK_NOTICE: &str = MAGNET_DEEP_LINK_NOTICE;
+/// Visible notice shown when a deep link cannot be resolved.
+pub const DEEP_LINK_NOTICE: &str =
+    "This link could not be opened. Use a direct HTTP(S) stream, magnet, or Stremio link.";
 
 /// Typed user intents dispatched from GPUI views to the real core runtime.
 #[derive(Clone, Debug)]
@@ -1419,10 +1418,16 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                         "Stremio deep links are handled from the app command path. Use the address bar or OS link handler.",
                     );
                 } else {
-                    startup::note_deep_link_rejected(&link);
-                    host.shutdown
-                        .hub
-                        .publish_notice(SnapshotTopic::Search, MAGNET_DEEP_LINK_NOTICE);
+                    // Magnet/torrent links are playable through the embedded streaming server.
+                    play_external_stream(
+                        host,
+                        &core,
+                        link.clone(),
+                        Vec::new(),
+                        "Torrent stream".to_owned(),
+                        link,
+                    )
+                    .await;
                 }
             }
             SearchInput::Query(query) => {
@@ -3372,10 +3377,33 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
         return;
     };
 
-    let direct_url = match &next_stream.source {
-        StreamSource::Url { url } => Some(url.to_string()),
-        StreamSource::YouTube { yt_id } => Some(format!("https://www.youtube.com/watch?v={yt_id}")),
-        _ => None,
+    let proxy_headers = next_stream
+        .behavior_hints
+        .proxy_headers
+        .as_ref()
+        .map(|headers| {
+            headers
+                .request
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let needs_server_proxy = !proxy_headers.is_empty() || next_stream.behavior_hints.not_web_ready;
+    let direct_url = if needs_server_proxy {
+        None
+    } else {
+        match &next_stream.source {
+            StreamSource::Url { url } => Some(url.to_string()),
+            StreamSource::YouTube { yt_id } => {
+                Some(format!("https://www.youtube.com/watch?v={yt_id}"))
+            }
+            StreamSource::External { external_url, .. } => external_url
+                .as_ref()
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+                .map(ToString::to_string),
+            _ => None,
+        }
     };
 
     dispatch(
@@ -3401,7 +3429,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
         title: next_title.clone(),
         subtitle: String::new(),
         poster: None,
-        headers: Vec::new(),
+        headers: proxy_headers,
         core: CoreStreamContext {
             active: true,
             stream: Some(next_stream),
@@ -4823,10 +4851,35 @@ async fn play_stream(
         return;
     };
 
-    let direct_url = match &resolved.stream.source {
-        StreamSource::Url { url } => Some(url.to_string()),
-        StreamSource::YouTube { yt_id } => Some(format!("https://www.youtube.com/watch?v={yt_id}")),
-        _ => None,
+    let proxy_headers = resolved
+        .stream
+        .behavior_hints
+        .proxy_headers
+        .as_ref()
+        .map(|headers| {
+            headers
+                .request
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let needs_server_proxy =
+        !proxy_headers.is_empty() || resolved.stream.behavior_hints.not_web_ready;
+    let direct_url = if needs_server_proxy {
+        None
+    } else {
+        match &resolved.stream.source {
+            StreamSource::Url { url } => Some(url.to_string()),
+            StreamSource::YouTube { yt_id } => {
+                Some(format!("https://www.youtube.com/watch?v={yt_id}"))
+            }
+            StreamSource::External { external_url, .. } => external_url
+                .as_ref()
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+                .map(ToString::to_string),
+            _ => None,
+        }
     };
 
     // Register the selected stream with the core player model so library
@@ -4851,7 +4904,7 @@ async fn play_stream(
         title: resolved.title,
         subtitle: resolved.subtitle,
         poster: resolved.poster.clone(),
-        headers: Vec::new(),
+        headers: proxy_headers,
         core: CoreStreamContext {
             active: true,
             stream: Some(resolved.stream.clone()),

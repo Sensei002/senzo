@@ -701,9 +701,9 @@ impl SenzoApp {
                                 || message.to_lowercase().contains("cannot")
                                 || message.to_lowercase().contains("not available")
                             {
-                                theme::DANGER
+                                theme::danger()
                             } else {
-                                theme::ACCENT
+                                theme::accent()
                             };
                             app.toasts.push(Toast {
                                 message,
@@ -881,20 +881,20 @@ impl SenzoApp {
             }
             AppCommand::Open(value) => {
                 let lower = value.to_ascii_lowercase();
-                if lower.starts_with("magnet:") || lower.ends_with(".torrent") {
-                    self.push_notice(
-                        "Magnet and torrent links need the native streaming server stack, which is not bundled in this GPUI build yet. Use a direct HTTP stream, or open the link in the Slint SENZO client.".to_owned(),
-                    );
-                    logging::warn(&format!(
-                        "magnet/torrent deep link not supported in GPUI build: {value}"
-                    ));
-                    return;
-                }
-                if lower.starts_with("http://") || lower.starts_with("https://") {
+                if lower.starts_with("magnet:")
+                    || lower.ends_with(".torrent")
+                    || lower.starts_with("http://")
+                    || lower.starts_with("https://")
+                {
+                    let is_torrent = lower.starts_with("magnet:") || lower.ends_with(".torrent");
                     self.send(ServiceCommand::PlayExternalStream {
                         url: value.clone(),
                         headers: Vec::new(),
-                        title: "External stream".to_owned(),
+                        title: if is_torrent {
+                            "Torrent stream".to_owned()
+                        } else {
+                            "External stream".to_owned()
+                        },
                         subtitle: value.clone(),
                     });
                     self.navigate(Route::Player, cx);
@@ -946,9 +946,9 @@ impl SenzoApp {
             || message.to_lowercase().contains("unsupported")
             || message.to_lowercase().contains("not wired")
         {
-            theme::DANGER
+            theme::danger()
         } else {
-            theme::ACCENT
+            theme::accent()
         };
         self.toasts.push(Toast {
             message,
@@ -1527,7 +1527,7 @@ impl SenzoApp {
         let brand_meta = if metrics.narrow {
             None
         } else {
-            Some(div().w(px(1.0)).h(px(22.0)).bg(rgba(theme::DIVIDER)))
+            Some(div().w(px(1.0)).h(px(22.0)).bg(rgba(theme::divider())))
         };
         let profile_meta = if metrics.narrow {
             None
@@ -1536,7 +1536,7 @@ impl SenzoApp {
                 div()
                     .text_size(px(10.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(if living_room {
                         "LIVING ROOM".to_owned()
                     } else {
@@ -1554,14 +1554,14 @@ impl SenzoApp {
                 div()
                     .text_size(px(24.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::ACCENT))
+                    .text_color(rgb(theme::accent()))
                     .child("SENZO"),
             )
             .children(brand_meta)
             .children(profile_meta);
 
         let search_placeholder = if metrics.narrow {
-            "Searchâ€¦"
+            "SearchÃ¢â‚¬Â¦"
         } else {
             "Search or paste link"
         };
@@ -1589,8 +1589,8 @@ impl SenzoApp {
                     div()
                         .flex_none()
                         .text_size(px(15.0))
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("âŒ•"),
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Ã¢Å’â€¢"),
                 ),
             );
 
@@ -1605,9 +1605,9 @@ impl SenzoApp {
                 .w(px(metrics.search_width))
                 .p(px(6.0))
                 .rounded(px(theme::RADIUS_CARD))
-                .bg(rgb(theme::CARD_BACKGROUND))
+                .bg(rgb(theme::card_background()))
                 .border_1()
-                .border_color(rgb(theme::CARD_BORDER))
+                .border_color(rgb(theme::card_border()))
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
@@ -1620,22 +1620,22 @@ impl SenzoApp {
                         .id(SharedString::from(format!("header-suggestion-{index}")))
                         .tab_index(0)
                         .aria_label(format!("Search suggestion: {title}"))
-                        .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+                        .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
                         .px(px(10.0))
                         .py(px(7.0))
                         .rounded(px(6.0))
                         .cursor_pointer()
-                        .hover(|style| style.bg(rgb(theme::SURFACE_RAISED)))
+                        .hover(|style| style.bg(rgb(theme::surface_raised())))
                         .flex()
                         .items_center()
                         .justify_between()
                         .text_size(px(13.0))
-                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .text_color(rgb(theme::text_primary()))
                         .child(title)
                         .child(
                             div()
                                 .text_size(px(10.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(suggestion.media_type.clone()),
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1653,7 +1653,7 @@ impl SenzoApp {
             "Profile".to_owned()
         } else {
             format!(
-                "{} Â· {}",
+                "{} Ã‚Â· {}",
                 profile_label,
                 self.snapshot.settings.profiles.len().max(1)
             )
@@ -1661,11 +1661,10 @@ impl SenzoApp {
         let profile_button = components::secondary_button("topbar-profile", profile_button_label)
             .on_click(cx.listener(|this, _, _, cx| this.open_modal(Modal::Profiles, cx)));
 
-        let fullscreen_button = components::ghost_button("topbar-fullscreen", "â›¶").on_click(
-            cx.listener(|_this, _, window, _cx| {
+        let fullscreen_button = components::ghost_button("topbar-fullscreen", "Fullscreen")
+            .on_click(cx.listener(|_this, _, window, _cx| {
                 window.toggle_fullscreen();
-            }),
-        );
+            }));
 
         div()
             .w_full()
@@ -1733,7 +1732,7 @@ impl SenzoApp {
                 if query.is_empty() {
                     "Search across all connected catalogs from one place.".to_owned()
                 } else {
-                    format!("Results for â€œ{query}â€ across your connected catalogs.")
+                    format!("Results for Ã¢â‚¬Å“{query}Ã¢â‚¬Â across your connected catalogs.")
                 },
             ),
             Route::Details { id, media_type, .. } => {
@@ -1755,7 +1754,7 @@ impl SenzoApp {
 
         let back_button = if self.history_index > 0 {
             Some(
-                components::ghost_button("header-back", "â† Back")
+                components::ghost_button("header-back", "< Back")
                     .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
             )
         } else {
@@ -1763,7 +1762,7 @@ impl SenzoApp {
         };
         let forward_button = if self.history_index + 1 < self.history.len() {
             Some(
-                components::ghost_button("header-forward", "â†’")
+                components::ghost_button("header-forward", "Forward >")
                     .on_click(cx.listener(|this, _, _, cx| this.forward(cx))),
             )
         } else {
@@ -1777,10 +1776,10 @@ impl SenzoApp {
                     .py(px(5.0))
                     .rounded_full()
                     .border_1()
-                    .border_color(rgb(theme::CARD_BORDER))
+                    .border_color(rgb(theme::card_border()))
                     .text_size(px(10.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child("LIVING ROOM CONSOLE"),
             )
         } else {
@@ -1807,14 +1806,14 @@ impl SenzoApp {
                         div()
                             .text_size(px(10.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::ACCENT))
+                            .text_color(rgb(theme::accent()))
                             .child(eyebrow),
                     )
                     .child(
                         div()
                             .text_size(px(metrics.page_title_size))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .truncate()
                             .child(title),
                     )
@@ -1822,7 +1821,7 @@ impl SenzoApp {
                         Some(
                             div()
                                 .text_size(px(12.0))
-                                .text_color(rgb(theme::TEXT_SECONDARY))
+                                .text_color(rgb(theme::text_secondary()))
                                 .truncate()
                                 .child(subtitle),
                         )
@@ -1863,9 +1862,9 @@ impl SenzoApp {
                     .px(px(14.0))
                     .py(px(10.0))
                     .rounded(px(theme::RADIUS_CONTROL))
-                    .bg(rgb(theme::CARD_BACKGROUND))
+                    .bg(rgb(theme::card_background()))
                     .border_1()
-                    .border_color(rgb(theme::CARD_BORDER))
+                    .border_color(rgb(theme::card_border()))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
@@ -1881,7 +1880,7 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child(toast.message.clone()),
                     )
                     .with_animation(
@@ -2118,7 +2117,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(20.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child(title),
                     )
                     .child(
@@ -2129,7 +2128,7 @@ impl SenzoApp {
             .child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(format!("{description} ({target_name})")),
             )
             .child(
@@ -2203,7 +2202,7 @@ impl SenzoApp {
             list = list.child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("No matching command."),
             );
         } else {
@@ -2219,18 +2218,18 @@ impl SenzoApp {
                         .py(px(10.0))
                         .rounded(px(8.0))
                         .cursor_pointer()
-                        .hover(|style| style.bg(rgb(theme::SURFACE_RAISED)))
+                        .hover(|style| style.bg(rgb(theme::surface_raised())))
                         .child(
                             div()
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .text_color(rgb(theme::text_primary()))
                                 .child(label),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(detail),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -2283,7 +2282,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(20.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .child("Command palette"),
                     )
                     .child(
@@ -2322,13 +2321,13 @@ impl SenzoApp {
                 div()
                     .text_size(px(24.0))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .text_color(rgb(theme::text_primary()))
                     .child("Welcome to SENZO"),
             )
             .child(
                 div()
                     .text_size(px(13.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child("This is the Windows GPUI build. Your profiles, library, settings, and add-ons use the same SENZO data as the existing desktop app."),
             )
             .child(
@@ -2365,7 +2364,7 @@ impl SenzoApp {
                 .top(px(0.0))
                 .left(px(0.0))
                 .size_full()
-                .bg(rgba(theme::SCRIM))
+                .bg(rgba(theme::scrim()))
                 .occlude()
                 .flex()
                 .items_center()
@@ -2376,6 +2375,11 @@ impl SenzoApp {
                         this.close_modal(cx);
                     }),
                 )
+                .with_animation(
+                    "modal-backdrop-enter",
+                    Animation::new(Duration::from_millis(160)).with_easing(|t| t),
+                    |el, delta| el.opacity(delta),
+                )
                 .child(
                     div()
                         .id("modal-scroll")
@@ -2383,9 +2387,9 @@ impl SenzoApp {
                         .max_h(px(metrics.modal_max_height))
                         .overflow_y_scroll()
                         .rounded(px(16.0))
-                        .bg(rgb(theme::CARD_BACKGROUND))
+                        .bg(rgb(theme::card_background()))
                         .border_1()
-                        .border_color(rgb(theme::CARD_BORDER))
+                        .border_color(rgb(theme::card_border()))
                         .p(px(22.0))
                         .flex()
                         .flex_col()
@@ -2424,14 +2428,14 @@ impl Render for SenzoApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgb(theme::BACKGROUND))
+                .bg(rgb(theme::background()))
                 .p(px(40.0))
                 .child(components::state_panel(
                     "SENZO services could not start",
                     &format!(
                         "{error}. The existing SENZO database and core runtime are required to load real data. Fix the error above and relaunch the application."
                     ),
-                    theme::DANGER,
+                    theme::danger(),
                 ));
         }
         if self.route != Route::Player && self.player_fullscreen {
@@ -2456,8 +2460,8 @@ impl Render for SenzoApp {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(theme::BACKGROUND))
-            .text_color(rgb(theme::TEXT_PRIMARY))
+            .bg(rgb(theme::background()))
+            .text_color(rgb(theme::text_primary()))
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_root_key(event, window, cx);

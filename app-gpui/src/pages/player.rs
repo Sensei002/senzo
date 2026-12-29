@@ -72,7 +72,7 @@ impl SenzoApp {
             .flex()
             .flex_col()
             .bg(rgb(0x000000))
-            .text_color(rgb(theme::TEXT_PRIMARY))
+            .text_color(rgb(theme::text_primary()))
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
@@ -99,7 +99,7 @@ impl SenzoApp {
                 .child(crate::components::state_panel(
                     "No playback is active",
                     "Pick a stream from a title's details page to start playback here. Direct HTTP streams play inside the SENZO window; torrent streams require the streaming server.",
-                    theme::ACCENT,
+                    theme::accent(),
                 ));
         }
         root = root.child(video_area);
@@ -110,22 +110,22 @@ impl SenzoApp {
         } else if player.ended {
             "Playback ended".to_owned()
         } else if player.loading {
-            "Loading streamâ€¦".to_owned()
+            "Loading streamÃ¢â‚¬Â¦".to_owned()
         } else if player.buffering {
-            "Bufferingâ€¦".to_owned()
+            "BufferingÃ¢â‚¬Â¦".to_owned()
         } else if player.paused {
             "Paused".to_owned()
         } else {
             "Playing".to_owned()
         };
         let status_tone = if player.error.is_some() {
-            theme::DANGER
+            theme::danger()
         } else if player.ended {
-            theme::WARNING
+            theme::warning()
         } else if player.buffering || player.loading {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::SUCCESS
+            theme::success()
         };
 
         let title_row = div()
@@ -146,7 +146,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(14.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                            .text_color(rgb(theme::text_primary()))
                             .truncate()
                             .child(if player.title.is_empty() {
                                 "SENZO Player".to_owned()
@@ -157,12 +157,12 @@ impl SenzoApp {
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::TEXT_SECONDARY))
+                            .text_color(rgb(theme::text_secondary()))
                             .truncate()
                             .child(if player.subtitle.is_empty() {
                                 status_text.clone()
                             } else {
-                                format!("{} Â· {}", player.subtitle, status_text)
+                                format!("{} Ã‚Â· {}", player.subtitle, status_text)
                             }),
                     ),
             )
@@ -227,7 +227,7 @@ impl SenzoApp {
         let seek_bar = div()
             .id("player-seek-bar")
             .tab_index(0)
-            .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
+            .focus_visible(|style| style.border_color(rgb(theme::focus_ring())))
             .w_full()
             .h(px(16.0))
             .flex()
@@ -280,14 +280,14 @@ impl SenzoApp {
                     .w_full()
                     .h(px(6.0))
                     .rounded_full()
-                    .bg(rgb(theme::CARD_BORDER))
+                    .bg(rgb(theme::card_border()))
                     .overflow_hidden()
                     .child(
                         div()
                             .w(relative(fraction))
                             .h_full()
                             .rounded_full()
-                            .bg(rgb(theme::ACCENT)),
+                            .bg(rgb(theme::accent())),
                     ),
             );
 
@@ -300,9 +300,9 @@ impl SenzoApp {
                 .gap(px(4.0))
                 .p(px(6.0))
                 .rounded(px(8.0))
-                .bg(rgba(theme::OVERLAY))
+                .bg(rgba(theme::overlay()))
                 .border_1()
-                .border_color(rgb(theme::CARD_BORDER));
+                .border_color(rgb(theme::card_border()));
             if !preview.image_path.is_empty() {
                 preview_card = preview_card.child(
                     img(preview.image_path.clone())
@@ -317,13 +317,13 @@ impl SenzoApp {
                     div()
                         .text_size(px(11.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .text_color(rgb(theme::text_primary()))
                         .child(format_time(hover_seconds.saturating_mul(1000))),
                 )
                 .child(
                     div()
                         .text_size(px(10.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .child(if preview.status.is_empty() {
                             "Seek preview".to_owned()
                         } else {
@@ -350,7 +350,7 @@ impl SenzoApp {
                     .w(px(if narrow { 40.0 } else { 52.0 }))
                     .flex_none()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(format_time(player.position_ms)),
             )
             .child(div().flex_1().min_w(px(0.0)).child(seek_column))
@@ -359,7 +359,7 @@ impl SenzoApp {
                     .w(px(if narrow { 40.0 } else { 52.0 }))
                     .flex_none()
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(format_time(player.duration_ms)),
             );
 
@@ -517,9 +517,9 @@ impl SenzoApp {
             .h(px(controls_height))
             .px(px(side_padding))
             .py(px(if narrow { 8.0 } else { 10.0 }))
-            .bg(rgb(theme::SECONDARY_BACKGROUND))
+            .bg(rgb(theme::secondary_background()))
             .border_1()
-            .border_color(rgb(theme::CARD_BORDER))
+            .border_color(rgb(theme::card_border()))
             .flex()
             .flex_col()
             .gap(px(6.0))
@@ -659,7 +659,7 @@ fn render_player_panel(
                 content = content.child(
                     div()
                         .text_size(px(12.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .child("No chapters reported by MPV."),
                 );
             } else {
@@ -696,7 +696,7 @@ fn render_player_panel(
             for track in player.audio_tracks.iter().cloned() {
                 let id = track.id.clone();
                 let label = if track.selected {
-                    format!("â— {}", track.label)
+                    format!("Ã¢â€”Â {}", track.label)
                 } else {
                     track.label.clone()
                 };
@@ -720,7 +720,7 @@ fn render_player_panel(
                 secondary_button(
                     "sub-off",
                     if player.subtitle_track.is_none() {
-                        "â— Off"
+                        "Ã¢â€”Â Off"
                     } else {
                         "Off"
                     }
@@ -734,7 +734,7 @@ fn render_player_panel(
             for track in player.subtitle_tracks.iter().cloned() {
                 let id = track.id.clone();
                 let label = if track.selected {
-                    format!("â— {}", track.label)
+                    format!("Ã¢â€”Â {}", track.label)
                 } else {
                     track.label.clone()
                 };
@@ -896,7 +896,7 @@ fn render_player_panel(
                 .child(
                     div()
                         .text_size(px(12.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .child(format!(
                             "HDR: {} (content: {}, passthrough: {})",
                             crate::player_features::hdr_mode_label(player.hdr_mode),
@@ -938,7 +938,7 @@ fn render_player_panel(
                 .child(
                     div()
                         .text_size(px(12.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .child(format!("Shaders: {}", player.shader_status)),
                 );
             for preset in crate::player_features::ShaderPreset::ALL {
@@ -1034,7 +1034,7 @@ fn render_player_panel(
                 list = list.child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .child(line),
                 );
             }
@@ -1094,7 +1094,7 @@ fn render_player_panel(
                 list = list.child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::TEXT_SECONDARY))
+                        .text_color(rgb(theme::text_secondary()))
                         .child(line),
                 );
             }
@@ -1119,5 +1119,5 @@ fn format_time(ms: u64) -> String {
 
 #[allow(dead_code)]
 fn _keep_rgba() {
-    let _ = rgba(theme::OVERLAY);
+    let _ = rgba(theme::overlay());
 }

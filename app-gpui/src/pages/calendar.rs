@@ -23,7 +23,7 @@ impl SenzoApp {
                     div()
                         .text_size(px(20.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .text_color(rgb(theme::text_primary()))
                         .child(calendar.month_label.clone()),
                 )
                 .child(
@@ -31,20 +31,18 @@ impl SenzoApp {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .child(secondary_button("calendar-prev", "← Previous").on_click(
+                        .child(secondary_button("calendar-prev", "â† Previous").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.send(ServiceCommand::CalendarPrev);
                                 cx.notify();
                             }),
                         ))
-                        .child(
-                            secondary_button("calendar-next", "Next →").on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.send(ServiceCommand::CalendarNext);
-                                    cx.notify();
-                                },
-                            )),
-                        ),
+                        .child(secondary_button("calendar-next", "Next â†’").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.send(ServiceCommand::CalendarNext);
+                                cx.notify();
+                            }),
+                        )),
                 );
 
         let mut content = div().w_full().flex().flex_col().gap(px(16.0)).child(header);
@@ -61,7 +59,7 @@ impl SenzoApp {
             return content.child(state_panel(
                 "No upcoming episodes this month",
                 "Library series with release dates appear here when their metadata add-ons provide them. Add series to your library to track upcoming episodes.",
-                theme::TEXT_MUTED,
+                theme::text_muted(),
             ));
         }
 
@@ -103,7 +101,7 @@ impl SenzoApp {
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::ACCENT))
+                            .text_color(rgb(theme::accent()))
                             .child(format!("Day {}", day.day)),
                     )
                     .child(row),
