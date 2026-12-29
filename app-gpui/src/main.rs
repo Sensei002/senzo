@@ -46,9 +46,12 @@ fn main() {
         .map(|context| context.start_hidden)
         .unwrap_or(false);
 
-    if startup_context.is_some() {
+    let window_chrome = if startup_context.is_some() {
         pages::settings::apply_saved_theme_config();
-    }
+        pages::settings::window_chrome_mode()
+    } else {
+        "system".to_owned()
+    };
 
     let (backend, backend_error) = if startup_stage_error.is_none() {
         match backend::start() {
@@ -69,12 +72,14 @@ fn main() {
         .with_http_client(http_client::shared_client())
         .run(move |cx: &mut App| {
             let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
+            let compact_chrome = window_chrome == "compact";
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some("SENZO".into()),
-                        ..Default::default()
+                        appears_transparent: compact_chrome,
+                        traffic_light_position: None,
                     }),
                     ..Default::default()
                 },

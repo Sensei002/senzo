@@ -244,14 +244,47 @@ jobs:
           VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
         run: cargo +1.100.0 build --release --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc
 
+      - name: Stage GPUI artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = '${{ github.workspace }}'
+          $stage = Join-Path $root 'artifacts\senzo-windows-gpui'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $exe = Get-ChildItem -Path (Join-Path $root 'app-gpui\target') -Recurse -Filter 'senzo-gpui.exe' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x86_64-pc-windows-msvc\\release\\senzo-gpui\.exe$' } |
+            Select-Object -First 1
+          if (-not $exe) {
+            $exe = Get-ChildItem -Path (Join-Path $root 'target') -Recurse -Filter 'senzo-gpui.exe' -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\release\\senzo-gpui\.exe$' } |
+              Select-Object -First 1
+          }
+          if (-not $exe) { throw 'senzo-gpui.exe not found after build' }
+          Copy-Item $exe.FullName (Join-Path $stage 'senzo-gpui.exe') -Force
+          $releaseDir = $exe.DirectoryName
+          $mpv = Join-Path $releaseDir 'libmpv-2.dll'
+          if (-not (Test-Path $mpv)) {
+            $cached = Get-ChildItem -Path (Join-Path $root '.senzo-mpv-cache') -Recurse -Filter 'libmpv-2.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($cached) { $mpv = $cached.FullName }
+          }
+          if (-not $mpv -or -not (Test-Path $mpv)) { throw 'libmpv-2.dll not found (release dir or mpv cache)' }
+          Copy-Item $mpv (Join-Path $stage 'libmpv-2.dll') -Force
+          $licenseDir = Join-Path $releaseDir 'licenses\mpv'
+          if (-not (Test-Path $licenseDir)) {
+            $cachedLicense = Get-ChildItem -Path (Join-Path $root '.senzo-mpv-cache') -Recurse -Directory -Filter 'mpv' -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match 'licenses[\\/]mpv$' } | Select-Object -First 1
+            if ($cachedLicense) { $licenseDir = $cachedLicense.FullName }
+          }
+          if ($licenseDir -and (Test-Path $licenseDir)) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $stage 'licenses\mpv') | Out-Null
+            Copy-Item (Join-Path $licenseDir '*') (Join-Path $stage 'licenses\mpv') -Force -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem -Recurse $stage | Select-Object FullName,Length
+
       - name: Upload GPUI development executable
         uses: actions/upload-artifact@v7
         with:
           name: senzo-windows-gpui
-          path: |
-            app-gpui/target/x86_64-pc-windows-msvc/release/senzo-gpui.exe
-            app-gpui/target/x86_64-pc-windows-msvc/release/libmpv-2.dll
-            app-gpui/target/x86_64-pc-windows-msvc/release/licenses/mpv/LICENSE.GPL
-            app-gpui/target/x86_64-pc-windows-msvc/release/licenses/mpv/LICENSE.LGPL
+          path: artifacts/senzo-windows-gpui
           if-no-files-found: error
           compression-level: 1

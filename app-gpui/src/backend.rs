@@ -4363,18 +4363,37 @@ async fn play_external_stream(
         return;
     }
 
-    let parsed = match url::Url::parse(trimmed) {
+    let (play_url, details_url) = match url::Url::parse(trimmed) {
         Ok(parsed)
-            if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() =>
+            if matches!(
+                parsed.scheme(),
+                "http"
+                    | "https"
+                    | "rtmp"
+                    | "rtmps"
+                    | "rtsp"
+                    | "rtsps"
+                    | "ftp"
+                    | "ftps"
+                    | "mms"
+                    | "mmsh"
+                    | "file"
+            ) =>
         {
-            parsed
+            (parsed.to_string(), parsed.to_string())
         }
         _ => {
-            host.notice(
-                SnapshotTopic::Player,
-                "This external stream does not contain a valid HTTP(S) media URL.",
-            );
-            return;
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                // Some plugin URLs contain characters url::Url rejects; MPV can still try them.
+                (trimmed.to_owned(), trimmed.to_owned())
+            } else {
+                host.notice(
+                    SnapshotTopic::Player,
+                    "This external stream does not contain a supported media URL.",
+                );
+                return;
+            }
         }
     };
     let safe_headers = headers
@@ -4391,7 +4410,7 @@ async fn play_external_stream(
         .take(24)
         .collect::<Vec<_>>();
     let pending = PendingPlayback {
-        url: parsed.to_string(),
+        url: play_url,
         start_at: None,
         title: if title.trim().is_empty() {
             "SENZO".to_owned()
@@ -4403,7 +4422,7 @@ async fn play_external_stream(
         headers: safe_headers,
         core: CoreStreamContext::default(),
         stream_source: "External URL".to_owned(),
-        stream_details: parsed.to_string(),
+        stream_details: details_url,
         awaiting_streaming_server: false,
     };
     publish_player_snapshot(

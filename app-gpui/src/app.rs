@@ -423,6 +423,11 @@ pub struct SenzoApp {
     pub(crate) shortcut_input: String,
     pub(crate) shortcut_input_focused: bool,
     pub(crate) shortcut_input_focus: FocusHandle,
+    // Appearance editor
+    pub(crate) theme_editor_token: String,
+    pub(crate) theme_editor_hex: String,
+    pub(crate) theme_editor_focused: bool,
+    pub(crate) theme_editor_focus: FocusHandle,
     // Board hero carousel and lazy shelf loading
     pub(crate) hero_index: usize,
     pub(crate) hero_hovered: bool,
@@ -537,6 +542,10 @@ impl SenzoApp {
             shortcut_input: String::new(),
             shortcut_input_focused: false,
             shortcut_input_focus: cx.focus_handle(),
+            theme_editor_token: "accent".to_owned(),
+            theme_editor_hex: "#3AD7F2".to_owned(),
+            theme_editor_focused: false,
+            theme_editor_focus: cx.focus_handle(),
             hero_index: 0,
             hero_hovered: false,
             board_range_inflight: None,
@@ -1103,10 +1112,13 @@ impl SenzoApp {
         self.addon_search_focused = false;
         self.profile_name_focused = false;
         self.plugin_repo_focused = false;
+        self.plugin_settings_focused = false;
         self.direct_source_name_focused = false;
         self.direct_source_url_focused = false;
         self.direct_discover_focused = false;
         self.local_root_focused = false;
+        self.shortcut_input_focused = false;
+        self.theme_editor_focused = false;
     }
 
     fn sync_discord_page(&self) {
@@ -1300,6 +1312,54 @@ impl SenzoApp {
         self.close_modal(cx);
     }
 
+    pub(crate) fn handle_theme_editor_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = event.keystroke.key.as_str();
+        match key {
+            "enter" => {
+                cx.stop_propagation();
+                crate::pages::settings::apply_theme_token_hex(
+                    &self.theme_editor_token,
+                    &self.theme_editor_hex,
+                );
+                let _ = crate::pages::settings::save_current_theme_config(
+                    &self.theme_editor_token,
+                    &self.theme_editor_hex,
+                );
+                self.push_notice(format!("Applied token {}.", self.theme_editor_token));
+                cx.notify();
+            }
+            "escape" => {
+                cx.stop_propagation();
+                self.theme_editor_focused = false;
+                window.focus(&self.root_focus, cx);
+                cx.notify();
+            }
+            "backspace" => {
+                cx.stop_propagation();
+                self.theme_editor_hex.pop();
+                cx.notify();
+            }
+            _ => {
+                if let Some(ch) = event.keystroke.key_char.as_deref()
+                    && !ch.is_empty()
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                {
+                    if self.theme_editor_hex.chars().count() < 16 {
+                        self.theme_editor_hex.push_str(ch);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }
+        }
+    }
     pub(crate) fn handle_search_key(
         &mut self,
         event: &KeyDownEvent,
@@ -1561,7 +1621,7 @@ impl SenzoApp {
             .children(profile_meta);
 
         let search_placeholder = if metrics.narrow {
-            "SearchÃ¢â‚¬Â¦"
+            "SearchÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
         } else {
             "Search or paste link"
         };
@@ -1590,7 +1650,7 @@ impl SenzoApp {
                         .flex_none()
                         .text_size(px(15.0))
                         .text_color(rgb(theme::text_muted()))
-                        .child("Ã¢Å’â€¢"),
+                        .child("ÃƒÂ¢Ã…â€™Ã¢â‚¬Â¢"),
                 ),
             );
 
@@ -1653,7 +1713,7 @@ impl SenzoApp {
             "Profile".to_owned()
         } else {
             format!(
-                "{} Ã‚Â· {}",
+                "{} Ãƒâ€šÃ‚Â· {}",
                 profile_label,
                 self.snapshot.settings.profiles.len().max(1)
             )
@@ -1732,7 +1792,9 @@ impl SenzoApp {
                 if query.is_empty() {
                     "Search across all connected catalogs from one place.".to_owned()
                 } else {
-                    format!("Results for Ã¢â‚¬Å“{query}Ã¢â‚¬Â across your connected catalogs.")
+                    format!(
+                        "Results for ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ{query}ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â across your connected catalogs."
+                    )
                 },
             ),
             Route::Details { id, media_type, .. } => {

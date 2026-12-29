@@ -12,28 +12,25 @@ use crate::{
 /// Named mutex held for the lifetime of the primary GPUI process.
 pub const SINGLE_INSTANCE_MUTEX: &str = "Local\\SENZO-GPUI-Desktop";
 
-/// Whether the bundled streaming server is available in this build. The GPUI
-/// crate deliberately does not link `stream-server` (it pulls the root
-/// workspace dependency graph), so the stage is reported honestly instead of
-/// being silently skipped.
+/// Embedded streaming-server stage for the GPUI build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamServerStage {
-    NotBundled,
+    Embedded,
 }
 
 impl StreamServerStage {
-    pub const CURRENT: Self = Self::NotBundled;
+    pub const CURRENT: Self = Self::Embedded;
 
     pub const fn is_available(self) -> bool {
         match self {
-            Self::NotBundled => false,
+            Self::Embedded => true,
         }
     }
 
     pub const fn status_message(self) -> &'static str {
         match self {
-            Self::NotBundled => {
-                "streaming server is not bundled in this GPUI build; torrent and local-server playback stay unavailable until the M10 playback milestone"
+            Self::Embedded => {
+                "embedded streaming server is bundled; torrent/magnet/archive playback routes through the local server"
             }
         }
     }
