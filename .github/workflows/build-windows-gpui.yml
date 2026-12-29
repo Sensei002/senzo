@@ -19,6 +19,7 @@ on:
       - "triplets/**"
       - "vcpkg-overlays/**"
       - "vendor/enginefs/**"
+      - "vendor/server/**"
       - ".github/workflows/build-windows-gpui.yml"
 
 permissions:
