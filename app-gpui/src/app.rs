@@ -446,8 +446,11 @@ pub struct SenzoApp {
     pub(crate) hero_index: usize,
     pub(crate) hero_hovered: bool,
     pub(crate) board_range_inflight: Option<usize>,
-    // Player
+    // Player / details sources
     pub(crate) stream_filter: Option<String>,
+    pub(crate) details_sources_open: bool,
+    pub(crate) sources_ranking_mode: String,
+    pub(crate) sources_show_filtered: bool,
     pub(crate) player_surface: Option<crate::platform::win32::ChildWindow>,
     pub(crate) player_surface_bounds: (i32, i32, i32, i32),
     pub(crate) player_fullscreen: bool,
@@ -576,6 +579,9 @@ impl SenzoApp {
             hero_hovered: false,
             board_range_inflight: None,
             stream_filter: None,
+            details_sources_open: false,
+            sources_ranking_mode: "Smart".to_owned(),
+            sources_show_filtered: false,
             player_surface: None,
             player_surface_bounds: (0, 0, 0, 0),
             player_fullscreen: false,
@@ -1180,6 +1186,7 @@ impl SenzoApp {
             self.episode_query_focused = false;
             self.active_season = 0;
             self.stream_filter = None;
+            self.details_sources_open = false;
         }
         self.history.truncate(self.history_index + 1);
         self.history.push(route.clone());
@@ -1235,6 +1242,7 @@ impl SenzoApp {
             self.episode_query_focused = false;
             self.active_season = 0;
             self.stream_filter = None;
+            self.details_sources_open = false;
         }
         if self.route == Route::Player && route != Route::Player {
             self.leave_player();

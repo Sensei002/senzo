@@ -100,7 +100,6 @@ use crate::{
             PlayerTrackView, ProfileView, SnapshotExtras, SnapshotView, build_snapshot_full,
         },
     },
-    startup,
 };
 
 static SERVICE_RUNTIME: OnceLock<TokioRuntime> = OnceLock::new();
@@ -863,7 +862,7 @@ impl ServiceHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some(mut server) = stream_server {
+        if let Some(server) = stream_server {
             if let Err(error) = server.shutdown() {
                 logging::warn(&format!("stream-server was already stopped: {error}"));
             }
@@ -2650,6 +2649,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             refresh_profiles(host).await;
         }
         ServiceCommand::PlayStream { stream_index } => {
+            crate::logging::info(&format!("player: PlayStream command index={stream_index}"));
             play_stream(host, &core, stream_index).await;
         }
         ServiceCommand::PlayExternalStream {
@@ -2666,6 +2666,10 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             title,
             subtitle,
         } => {
+            crate::logging::info(&format!(
+                "player: PlayTorrentStream command hash={} file_idx={:?} title={:?}",
+                info_hash, file_idx, title
+            ));
             play_torrent_stream(host, &core, info_hash, file_idx, title, subtitle).await;
         }
         ServiceCommand::AttachPlayerSurface { hwnd } => {
@@ -5024,16 +5028,39 @@ async fn play_stream(
             })
             .unwrap_or_default();
         let meta_request = details.meta_items.first().map(|item| item.request.clone());
-        let (item, stream) = details.streams.iter().find_map(|item| {
-            item.content
-                .as_ref()
-                .and_then(Loadable::ready)
-                .and_then(|streams| {
-                    streams
-                        .get(stream_index)
-                        .map(|stream| (item, stream.clone()))
-                })
-        })?;
+        let mut remaining = stream_index;
+        let mut found: Option<(
+            &stremio_core::models::meta_details::Streams,
+            stremio_core::types::resource::Stream,
+        )> = None;
+        for item in &details.streams {
+            let Some(ready) = item.content.as_ref().and_then(Loadable::ready) else {
+                continue;
+            };
+            if remaining < ready.len() {
+                found = Some((item, ready[remaining].clone()));
+                break;
+            }
+            remaining -= ready.len();
+        }
+        let Some((item, stream)) = found else {
+            crate::logging::warn(&format!(
+                "player: stream index {} out of range (total groups={})",
+                stream_index,
+                details.streams.len()
+            ));
+            return None;
+        };
+        crate::logging::info(&format!(
+            "player: resolved addon stream index={} addon={} name={:?} torrent={}",
+            stream_index,
+            item.request.base.as_str(),
+            stream.name,
+            matches!(
+                stream.source,
+                stremio_core::types::resource::StreamSource::Torrent { .. }
+            )
+        ));
         let start_at = details
             .library_item
             .as_ref()
@@ -5264,6 +5291,10 @@ fn resolve_pending_streaming_playback(
     match stream_loadable {
         Loadable::Ready((stream_urls, _converted)) => {
             if let Some(url) = stream_urls.streaming_url.as_ref().map(ToString::to_string) {
+                crate::logging::info(&format!(
+                    "player: streaming server resolved url={} title={:?}",
+                    url, pending.title
+                ));
                 drop(model);
                 let mut pending = pending;
                 pending.url = url;
@@ -5278,6 +5309,10 @@ fn resolve_pending_streaming_playback(
                     start_pending_playback_now(&host2, &core2).await;
                 });
             } else {
+                crate::logging::warn(&format!(
+                    "player: streaming server returned no URL for {:?}",
+                    pending.title
+                ));
                 drop(model);
                 *host
                     .pending_playback
@@ -5305,6 +5340,10 @@ fn resolve_pending_streaming_playback(
         }
         Loadable::Err(error) => {
             let message = format!("{error}");
+            crate::logging::warn(&format!(
+                "player: streaming server resolve error for {:?}: {}",
+                pending.title, message
+            ));
             drop(model);
             *host
                 .pending_playback
@@ -5327,7 +5366,12 @@ fn resolve_pending_streaming_playback(
                 format!("Streaming server could not resolve this stream: {message}"),
             );
         }
-        Loadable::Loading => {}
+        Loadable::Loading => {
+            crate::logging::debug(&format!(
+                "player: streaming server still resolving {:?}",
+                pending.title
+            ));
+        }
     }
 }
 
@@ -5937,7 +5981,15 @@ fn project_snapshot(core: &CoreRuntime<DesktopEnv, AppModel>, host: &ServiceHost
             &details.media_type,
             details.selected_video_id.as_deref(),
         );
-        if key == external.query_key {
+        let fallback_movie_key =
+            details_source_key(&details.id, &details.media_type, Some(details.id.as_str()));
+        let fallback_none_key = details_source_key(&details.id, &details.media_type, None);
+        let same_item_prefix = format!("{}:{}:", details.media_type, details.id);
+        let matches = key == external.query_key
+            || fallback_movie_key == external.query_key
+            || fallback_none_key == external.query_key
+            || (external.loading && external.query_key.starts_with(&same_item_prefix));
+        if matches {
             details.plugin_streams = external
                 .plugin_streams
                 .iter()
@@ -6771,7 +6823,6 @@ fn hash_profile_pin(pin: &str) -> anyhow::Result<String> {
 }
 
 fn verify_profile_pin(pin: &str, stored: &str) -> bool {
-    use argon2::PasswordVerifier as _;
     let Ok(parsed) = argon2::PasswordHash::new(stored) else {
         return false;
     };

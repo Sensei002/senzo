@@ -36,15 +36,44 @@ fn supports_direct_download(url: &str, format: Option<&str>) -> bool {
     .any(|extension| path.ends_with(*extension))
 }
 
+fn infer_quality_label(name: &str, description: &str) -> Option<&'static str> {
+    let hay = format!(
+        "{} {}",
+        name.to_ascii_lowercase(),
+        description.to_ascii_lowercase()
+    );
+    if hay.contains("2160") || hay.contains("4k") || hay.contains("uhd") {
+        Some("4K")
+    } else if hay.contains("1080") {
+        Some("1080p")
+    } else if hay.contains("720") {
+        Some("720p")
+    } else if hay.contains("480")
+        || hay.contains("576")
+        || hay.contains("cam")
+        || hay.contains("telesync")
+    {
+        Some("SD")
+    } else {
+        None
+    }
+}
+
 impl SenzoApp {
     pub(super) fn render_details(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(details) = self.snapshot.details.clone() else {
             return state_panel(
                 "Loading details",
-                "Waiting for metadata from your connected add-onsâ€¦",
+                "Waiting for metadata from your connected add-ons...",
                 theme::accent(),
             );
         };
+
+        if self.details_sources_open {
+            let mut content = div().w_full().flex().flex_col().gap(px(18.0));
+            content = content.child(self.render_sources_page(&details, cx));
+            return content;
+        }
 
         let mut content = div().w_full().flex().flex_col().gap(px(22.0));
         content = content.child(self.render_details_hero(&details, cx));
@@ -72,7 +101,7 @@ impl SenzoApp {
             content = content.child(self.render_episodes(&details, cx));
         }
 
-        content = content.child(self.render_streams(&details, cx));
+        content = content.child(self.render_sources_entry(&details, cx));
         content
     }
 
@@ -182,7 +211,7 @@ impl SenzoApp {
                 div()
                     .text_size(px(12.0))
                     .text_color(rgb(theme::violet()))
-                    .child(details.genres.join(" Â· ")),
+                    .child(details.genres.join(" Ã‚Â· ")),
             );
         }
         if !self.snapshot.settings.core.hide_spoilers || details.is_watched || details.is_in_library
@@ -223,16 +252,40 @@ impl SenzoApp {
         }
 
         let mut actions = div().flex().items_center().gap(px(8.0)).flex_wrap();
+        let total_sources =
+            details.streams.len() + details.plugin_streams.len() + details.direct_streams.len();
+        let play_label = if total_sources > 0 {
+            format!("Play ({total_sources})")
+        } else if details.streams_loading || details.external_sources_loading {
+            "Play (loading...)".to_owned()
+        } else {
+            "Play".to_owned()
+        };
+        actions = actions.child(
+            pill_button("details-open-sources", &play_label, true).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.details_sources_open = true;
+                    cx.notify();
+                },
+            )),
+        );
+        actions = actions.child(
+            secondary_button("details-open-sources-secondary", "Sources").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.details_sources_open = true;
+                    cx.notify();
+                },
+            )),
+        );
         let library = details.clone();
         actions = actions.child(
-            pill_button(
+            secondary_button(
                 "details-library",
                 if details.is_in_library {
                     "Remove from Library"
                 } else {
                     "Add to Library"
                 },
-                true,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.send(ServiceCommand::ToggleLibrary {
@@ -314,7 +367,7 @@ impl SenzoApp {
         let search_field = text_input_shell(
             "episode-search",
             &self.episode_query,
-            "Search episodesâ€¦",
+            "Search episodesÃ¢â‚¬Â¦",
             self.episode_query_focused,
             &self.episode_focus,
         )
@@ -502,7 +555,7 @@ impl SenzoApp {
                     .child(crate::components::section_heading(
                         "Episodes",
                         format!(
-                            "{} season(s) Â· {} episode(s)",
+                            "{} season(s) Ã‚Â· {} episode(s)",
                             details.seasons.len(),
                             season_count
                         ),
@@ -513,34 +566,256 @@ impl SenzoApp {
             .child(episodes)
     }
 
-    fn render_streams(&self, details: &DetailsSnapshot, cx: &mut Context<Self>) -> Div {
-        let mut section = div().w_full().flex().flex_col().gap(px(12.0));
-        let stream_count =
+    fn render_sources_entry(&self, details: &DetailsSnapshot, cx: &mut Context<Self>) -> Div {
+        let total =
             details.streams.len() + details.plugin_streams.len() + details.direct_streams.len();
-        let status = if details.streams_loading || details.external_sources_loading {
-            format!("Searching Â· {stream_count} found")
+        let loading = details.streams_loading || details.external_sources_loading;
+        let status = if loading {
+            format!("Loading sources... {total} found so far")
         } else {
-            format!("{stream_count} stream(s)")
+            format!("{total} source(s) available")
         };
-        section = section.child(crate::components::section_heading("Streams", status));
-
-        if details.streams.is_empty()
-            && details.plugin_streams.is_empty()
-            && details.direct_streams.is_empty()
-        {
-            if details.streams_loading || details.external_sources_loading {
-                return section.child(state_panel(
-                    "Looking for streams",
-                    "Searching connected Stremio add-ons, enabled plugin providers, and your Direct Sourcesâ€¦",
-                    theme::accent(),
-                ));
-            }
-            return section.child(state_panel(
-                "No streams available",
-                "No connected add-on or enabled external provider returned a stream for this selection. Check Plugins and Direct Sources in Settings.",
+        let mut body = div().w_full().flex().flex_col().gap(px(10.0));
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(crate::components::section_heading("Sources", status))
+                .child(
+                    primary_button("details-sources-open", "Open sources").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.details_sources_open = true;
+                            cx.notify();
+                        },
+                    )),
+                ),
+        );
+        if loading {
+            body = body.child(state_panel(
+                "Searching sources",
+                "Checking connected add-ons, enabled plugins, and Direct Sources for this title.",
+                theme::accent(),
+            ));
+        } else if total == 0 {
+            body = body.child(state_panel(
+                "No sources yet",
+                "Open Sources to reload, or check Add-ons, Plugins, and Direct Sources in Settings.",
                 theme::text_muted(),
             ));
         }
+        body
+    }
+
+    fn render_sources_page(&self, details: &DetailsSnapshot, cx: &mut Context<Self>) -> Div {
+        let total =
+            details.streams.len() + details.plugin_streams.len() + details.direct_streams.len();
+        let loading = details.streams_loading || details.external_sources_loading;
+        let status = if loading {
+            let mut parts = Vec::new();
+            if details.streams_loading {
+                parts.push("add-ons still answering".to_owned());
+            }
+            if details.external_sources_loading {
+                parts.push("plugins/direct sources searching".to_owned());
+            }
+            if parts.is_empty() {
+                format!("Loading sources... {total} found")
+            } else {
+                format!("Loading sources... {} ({total} found)", parts.join(" + "))
+            }
+        } else if total == 0 {
+            "No sources found for this title.".to_owned()
+        } else {
+            format!("{total} source(s) ready")
+        };
+
+        let mut header = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(ghost_button("sources-back", "< Back").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.details_sources_open = false;
+                    cx.notify();
+                },
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .text_size(px(22.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(theme::text_primary()))
+                                    .child("SENZO SOURCES"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::text_muted()))
+                                    .child(format!("{total} FILES")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(28.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(theme::text_primary()))
+                            .child(details.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(theme::text_secondary()))
+                            .child(if loading {
+                                status.clone()
+                            } else {
+                                "Every source for this title, ranked and ready to play.".to_owned()
+                            }),
+                    ),
+            );
+
+        let mut header_actions = div().flex().items_center().gap(px(8.0)).flex_none();
+        // Play Best: first visible addon stream, else first plugin, else first direct.
+        if let Some((index, s)) = details.streams.iter().enumerate().find(|(_, s)| {
+            self.stream_filter
+                .as_ref()
+                .map(|f| &s.addon == f)
+                .unwrap_or(true)
+        }) {
+            let quality = infer_quality_label(&s.name, &s.description);
+            let label = quality
+                .map(|q| format!("Play best · {q}"))
+                .unwrap_or_else(|| "Play best".to_owned());
+            header_actions =
+                header_actions.child(primary_button("sources-play-best", &label).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::PlayStream {
+                            stream_index: index,
+                        });
+                        this.navigate(crate::app::Route::Player, cx);
+                        cx.notify();
+                    }),
+                ));
+        } else if let Some(stream) = details.plugin_streams.first() {
+            let quality = infer_quality_label(&stream.name, &stream.description);
+            let label = quality
+                .map(|q| format!("Play best · {q}"))
+                .unwrap_or_else(|| "Play best".to_owned());
+            if let Some(url) = stream.url.clone() {
+                let headers = stream.headers.clone();
+                let play_title = if stream.name.is_empty() {
+                    details.name.clone()
+                } else {
+                    stream.name.clone()
+                };
+                let label = label.clone();
+                header_actions = header_actions.child(
+                    primary_button("sources-play-best-plugin", &label).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.send(ServiceCommand::PlayExternalStream {
+                                url: url.clone(),
+                                headers: headers.clone(),
+                                title: play_title.clone(),
+                                subtitle: String::new(),
+                            });
+                            this.navigate(crate::app::Route::Player, cx);
+                            cx.notify();
+                        },
+                    )),
+                );
+            } else if let Some(info_hash) = stream.info_hash.clone() {
+                let play_title = if stream.name.is_empty() {
+                    details.name.clone()
+                } else {
+                    stream.name.clone()
+                };
+                let subtitle = stream.description.clone();
+                let label = label.clone();
+                header_actions = header_actions.child(
+                    primary_button("sources-play-best-plugin-torrent", &label).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.send(ServiceCommand::PlayTorrentStream {
+                                info_hash: info_hash.clone(),
+                                file_idx: None,
+                                title: play_title.clone(),
+                                subtitle: subtitle.clone(),
+                            });
+                            this.navigate(crate::app::Route::Player, cx);
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+        } else if let Some(stream) = details.direct_streams.first() {
+            let url = stream.url.clone();
+            let headers = stream.headers.clone();
+            let title = if stream.title.is_empty() {
+                details.name.clone()
+            } else {
+                stream.title.clone()
+            };
+            let quality = infer_quality_label(&stream.title, &stream.url);
+            let label = quality
+                .map(|q| format!("Play best · {q}"))
+                .unwrap_or_else(|| "Play best".to_owned());
+            header_actions =
+                header_actions.child(primary_button("sources-play-best-direct", &label).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::PlayExternalStream {
+                            url: url.clone(),
+                            headers: headers.clone(),
+                            title: title.clone(),
+                            subtitle: String::new(),
+                        });
+                        this.navigate(crate::app::Route::Player, cx);
+                        cx.notify();
+                    }),
+                ));
+        }
+        let reload_id = details.id.clone();
+        let reload_type = details.media_type.clone();
+        let reload_video = details.selected_video_id.clone();
+        header_actions =
+            header_actions.child(secondary_button("sources-reload", "Reload").on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.send(ServiceCommand::OpenDetails {
+                        id: reload_id.clone(),
+                        media_type: reload_type.clone(),
+                        video_id: reload_video.clone(),
+                    });
+                    cx.notify();
+                }),
+            ));
+        header = header.child(header_actions);
+
+        let mut page = div().w_full().flex().flex_col().gap(px(14.0));
+        page = page.child(header);
+        page = page.child(self.render_sources_controls(&details, cx));
+        page = page.child(self.render_streams(&details, cx));
+        page
+    }
+
+    fn render_sources_controls(&self, details: &DetailsSnapshot, cx: &mut Context<Self>) -> Div {
+        let mut controls = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0));
 
         // Provider filter chips.
         let mut addons: Vec<String> = Vec::new();
@@ -549,16 +824,22 @@ impl SenzoApp {
                 addons.push(stream.addon.clone());
             }
         }
+        for stream in &details.plugin_streams {
+            let label = format!("Plugin: {}", stream.provider_name);
+            if !addons.contains(&label) {
+                addons.push(label);
+            }
+        }
+        for stream in &details.direct_streams {
+            let label = format!("Direct: {}", stream.provider_name);
+            if !addons.contains(&label) {
+                addons.push(label);
+            }
+        }
         if addons.len() > 1 {
-            let mut chips = div()
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.0));
-            chips = chips.child(
+            controls = controls.child(
                 chip(
-                    "stream-filter-all",
+                    "sources-filter-all",
                     "All providers",
                     self.stream_filter.is_none(),
                 )
@@ -570,8 +851,8 @@ impl SenzoApp {
             for (index, addon) in addons.iter().enumerate() {
                 let selected = self.stream_filter.as_deref() == Some(addon.as_str());
                 let value = addon.clone();
-                chips = chips.child(
-                    chip(format!("stream-filter-{index}"), addon.clone(), selected).on_click(
+                controls = controls.child(
+                    chip(format!("sources-filter-{index}"), addon.clone(), selected).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.stream_filter = Some(value.clone());
                             cx.notify();
@@ -579,53 +860,127 @@ impl SenzoApp {
                     ),
                 );
             }
-            section = section.child(chips);
         }
 
+        // Ranking mode toggle (local UX parity control).
+        let smart = self.sources_ranking_mode != "Original";
+        controls = controls.child(
+            chip("sources-ranking-smart", "Smart ranking", smart).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.sources_ranking_mode = "Smart".to_owned();
+                    cx.notify();
+                },
+            )),
+        );
+        controls = controls.child(
+            chip("sources-ranking-original", "Original order", !smart).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.sources_ranking_mode = "Original".to_owned();
+                    cx.notify();
+                },
+            )),
+        );
+
+        controls = controls.child(
+            chip(
+                "sources-show-filtered",
+                "Show suspicious/filtered",
+                self.sources_show_filtered,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sources_show_filtered = !self.sources_show_filtered;
+                cx.notify();
+            })),
+        );
+
+        if details.streams_loading || details.external_sources_loading {
+            controls = controls.child(badge("Loading sources...", theme::accent()));
+        }
+        controls
+    }
+
+    fn render_streams(&self, details: &DetailsSnapshot, cx: &mut Context<Self>) -> Div {
+        let mut section = div().w_full().flex().flex_col().gap(px(8.0));
+
+        if details.streams.is_empty()
+            && details.plugin_streams.is_empty()
+            && details.direct_streams.is_empty()
+        {
+            if details.streams_loading || details.external_sources_loading {
+                return section.child(state_panel(
+                    "Loading sources...",
+                    "Searching connected add-ons, enabled plugin providers, and Direct Sources for this title.",
+                    theme::accent(),
+                ));
+            }
+            return section.child(state_panel(
+                "No sources available",
+                "No connected add-on or enabled external provider returned a source for this selection. Check Add-ons, Plugins, and Direct Sources in Settings.",
+                theme::text_muted(),
+            ));
+        }
+
+        let filter = self.stream_filter.clone();
+        let mut shown = 0usize;
         let mut list = div().w_full().flex().flex_col().gap(px(8.0));
+
         for (index, stream) in details.streams.iter().enumerate() {
-            if let Some(filter) = &self.stream_filter
-                && &stream.addon != filter
-            {
-                continue;
+            if let Some(filter) = &filter {
+                if &stream.addon != filter {
+                    continue;
+                }
             }
             list = list.child(self.render_stream_row(index, stream, cx));
+            shown += 1;
         }
-        section = section.child(list);
-        if details.external_sources_loading {
+
+        for (index, stream) in details.plugin_streams.iter().enumerate() {
+            let provider_label = format!("Plugin: {}", stream.provider_name);
+            if let Some(filter) = &filter {
+                if filter != &provider_label && filter != &stream.provider_name {
+                    continue;
+                }
+            }
+            list = list.child(self.render_plugin_stream_row(index, stream, &details.name, cx));
+            shown += 1;
+        }
+
+        for (index, stream) in details.direct_streams.iter().enumerate() {
+            let provider_label = format!("Direct: {}", stream.provider_name);
+            if let Some(filter) = &filter {
+                if filter != &provider_label && filter != &stream.provider_name {
+                    continue;
+                }
+            }
+            list = list.child(self.render_direct_stream_row(index, stream, &details.name, cx));
+            shown += 1;
+        }
+
+        if shown == 0 {
             section = section.child(state_panel(
-                "Searching external providers",
-                "Plugin scripts and Direct Sources are being queried in the background.",
+                "No sources match this filter",
+                "Clear the provider filter to see all sources.",
+                theme::text_muted(),
+            ));
+        } else {
+            section = section.child(list);
+        }
+
+        if details.streams_loading || details.external_sources_loading {
+            section = section.child(state_panel(
+                "Still searching sources...",
+                "Add-ons, plugins, and Direct Sources may still be responding.",
                 theme::accent(),
             ));
         }
         if let Some(error) = details.external_sources_error.as_deref() {
             section = section.child(state_panel(
-                "Plugin lookup warning",
+                "Source lookup warning",
                 error,
                 theme::warning(),
             ));
         }
-        if !details.plugin_streams.is_empty() {
-            section = section.child(crate::components::section_heading(
-                "Plugin providers",
-                format!("{} result(s)", details.plugin_streams.len()),
-            ));
-            for (index, stream) in details.plugin_streams.iter().enumerate() {
-                section =
-                    section.child(self.render_plugin_stream_row(index, stream, &details.name, cx));
-            }
-        }
-        if !details.direct_streams.is_empty() {
-            section = section.child(crate::components::section_heading(
-                "Direct Sources",
-                format!("{} result(s)", details.direct_streams.len()),
-            ));
-            for (index, stream) in details.direct_streams.iter().enumerate() {
-                section =
-                    section.child(self.render_direct_stream_row(index, stream, &details.name, cx));
-            }
-        }
+
         section
     }
 
@@ -761,7 +1116,10 @@ impl SenzoApp {
                     }),
                 ),
             );
-            actions = actions.child(badge("Torrent Â· needs streaming server", theme::warning()));
+            actions = actions.child(badge(
+                "Torrent Ã‚Â· needs streaming server",
+                theme::warning(),
+            ));
         }
         panel()
             .p(px(12.0))
@@ -931,9 +1289,7 @@ impl SenzoApp {
                     this.send(ServiceCommand::PlayStream {
                         stream_index: index,
                     });
-                    if direct {
-                        this.navigate(crate::app::Route::Player, cx);
-                    }
+                    this.navigate(crate::app::Route::Player, cx);
                     cx.notify();
                 },
             )),

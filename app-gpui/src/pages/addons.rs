@@ -703,8 +703,8 @@ impl SenzoApp {
                 div()
                     .px(px(10.0))
                     .py(px(7.0))
-                    .rounded(px(theme::radius_sm()))
-                    .bg(rgb(theme::surface_3()))
+                    .rounded(px(theme::RADIUS_CONTROL))
+                    .bg(rgb(theme::surface_raised()))
                     .text_size(px(11.0))
                     .text_color(rgb(theme::success()))
                     .child("Adult add-ons unlocked"),
