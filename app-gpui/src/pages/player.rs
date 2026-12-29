@@ -20,6 +20,10 @@ const CONTROLS_HEIGHT: f32 = 140.0;
 impl SenzoApp {
     pub(crate) fn render_player(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let player = self.snapshot.player.clone();
+        let actual_fullscreen = window.is_fullscreen();
+        if self.player_fullscreen != actual_fullscreen {
+            self.player_fullscreen = actual_fullscreen;
+        }
         let viewport = window.viewport_size();
         let viewport_width = viewport.width.to_f64() as f32;
         let viewport_height = viewport.height.to_f64() as f32;
@@ -110,9 +114,9 @@ impl SenzoApp {
         } else if player.ended {
             "Playback ended".to_owned()
         } else if player.loading {
-            "Loading streamÃ¢â‚¬Â¦".to_owned()
+            "Loading stream...".to_owned()
         } else if player.buffering {
-            "BufferingÃ¢â‚¬Â¦".to_owned()
+            "Buffering...".to_owned()
         } else if player.paused {
             "Paused".to_owned()
         } else {
@@ -128,6 +132,19 @@ impl SenzoApp {
             theme::success()
         };
 
+        let fullscreen_label = if narrow {
+            if self.player_fullscreen {
+                "Exit full"
+            } else {
+                "Full"
+            }
+        } else if self.player_fullscreen {
+            "Exit fullscreen (Esc)"
+        } else {
+            "Fullscreen (F)"
+        };
+        let back_label = if narrow { "Back" } else { "Back (Esc)" };
+
         let title_row = div()
             .w_full()
             .flex()
@@ -137,33 +154,52 @@ impl SenzoApp {
             .flex_wrap()
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(if narrow { 6.0 } else { 10.0 }))
                     .flex_1()
                     .min_w(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
                     .child(
-                        div()
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(theme::text_primary()))
-                            .truncate()
-                            .child(if player.title.is_empty() {
-                                "SENZO Player".to_owned()
-                            } else {
-                                player.title.clone()
-                            }),
+                        secondary_button("player-back", back_label).on_click(cx.listener(
+                            |this, _, window, cx| {
+                                if this.player_fullscreen || window.is_fullscreen() {
+                                    this.set_player_fullscreen(false, window, cx);
+                                }
+                                this.leave_player();
+                                this.back(cx);
+                            },
+                        )),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(theme::text_secondary()))
-                            .truncate()
-                            .child(if player.subtitle.is_empty() {
-                                status_text.clone()
-                            } else {
-                                format!("{} Ã‚Â· {}", player.subtitle, status_text)
-                            }),
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(theme::text_primary()))
+                                    .truncate()
+                                    .child(if player.title.is_empty() {
+                                        "SENZO Player".to_owned()
+                                    } else {
+                                        player.title.clone()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(theme::text_secondary()))
+                                    .truncate()
+                                    .child(if player.subtitle.is_empty() {
+                                        status_text.clone()
+                                    } else {
+                                        format!("{} · {}", player.subtitle, status_text)
+                                    }),
+                            ),
                     ),
             )
             .child(
@@ -180,34 +216,28 @@ impl SenzoApp {
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(status_tone))
-                                .child(status_text),
+                                .child(status_text.clone()),
                         )
                     })
-                    .child(
-                        secondary_button(
-                            "player-fullscreen",
-                            if narrow {
-                                if self.player_fullscreen {
-                                    "Exit full"
-                                } else {
-                                    "Full"
-                                }
-                            } else if self.player_fullscreen {
-                                "Exit fullscreen"
-                            } else {
-                                "Fullscreen"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
+                    .child({
+                        let btn = if self.player_fullscreen {
+                            primary_button("player-fullscreen", fullscreen_label)
+                        } else {
+                            secondary_button("player-fullscreen", fullscreen_label)
+                        };
+                        btn.on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_player_fullscreen(window, cx);
-                        })),
-                    )
+                        }))
+                    })
                     .child(
                         ghost_button(
                             "player-close",
                             if narrow { "Close" } else { "Close player" },
                         )
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.player_fullscreen || window.is_fullscreen() {
+                                this.set_player_fullscreen(false, window, cx);
+                            }
                             this.leave_player();
                             this.back(cx);
                         })),
@@ -534,10 +564,23 @@ impl SenzoApp {
         root.child(strip)
     }
 
-    pub(crate) fn toggle_player_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.toggle_fullscreen();
-        self.player_fullscreen = !self.player_fullscreen;
+    pub(crate) fn set_player_fullscreen(
+        &mut self,
+        fullscreen: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let actual = window.is_fullscreen();
+        if actual != fullscreen {
+            window.toggle_fullscreen();
+        }
+        self.player_fullscreen = window.is_fullscreen();
         cx.notify();
+    }
+
+    pub(crate) fn toggle_player_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = !window.is_fullscreen();
+        self.set_player_fullscreen(next, window, cx);
     }
 
     pub(crate) fn handle_player_key(
@@ -626,6 +669,14 @@ impl SenzoApp {
                     crate::app::PlayerPanelTab::Chapters
                 };
                 cx.notify();
+            }
+            "escape" => {
+                if self.player_fullscreen || window.is_fullscreen() {
+                    self.set_player_fullscreen(false, window, cx);
+                } else {
+                    self.leave_player();
+                    self.back(cx);
+                }
             }
             _ => {}
         }

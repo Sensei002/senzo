@@ -197,6 +197,20 @@ pub enum ServiceCommand {
     InstallRemoteAddon {
         transport_url: String,
     },
+    InstallDirectoryAddon {
+        manifest_url: String,
+    },
+    OpenAddonConfiguration {
+        manifest_url: String,
+        configuration_url: Option<String>,
+    },
+    LoadCommunityDirectory {
+        sort: crate::community_addons::AddonSort,
+        category: Option<String>,
+        query: Option<String>,
+        page: u32,
+        append: bool,
+    },
     UninstallAddon {
         transport_url: String,
     },
@@ -221,6 +235,13 @@ pub enum ServiceCommand {
     PluginRemoveRepository(String),
     PluginSetRepositoryEnabled {
         url: String,
+        enabled: bool,
+    },
+    PluginSetRepositoryProvidersEnabled {
+        url: String,
+        enabled: bool,
+    },
+    PluginSetAllProvidersEnabled {
         enabled: bool,
     },
     PluginSetProviderEnabled {
@@ -1715,6 +1736,124 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
         ServiceCommand::InstallAddonFromUrl(raw) => {
             install_addon_from_url(host, &core, raw).await;
         }
+        ServiceCommand::InstallDirectoryAddon { manifest_url } => {
+            install_addon_from_url(host, &core, manifest_url).await;
+        }
+        ServiceCommand::OpenAddonConfiguration {
+            manifest_url,
+            configuration_url,
+        } => {
+            let candidate = configuration_url
+                .clone()
+                .unwrap_or_else(|| manifest_url.replace("manifest.json", "configure"));
+            match crate::community_addons::validate_configuration_url(&manifest_url, &candidate) {
+                Ok(url) => {
+                    if let Err(error) = open::that(url.as_str()) {
+                        host.notice(
+                            SnapshotTopic::Addons,
+                            format!("Could not open configuration page: {error}"),
+                        );
+                    }
+                }
+                Err(error) => {
+                    host.notice(
+                        SnapshotTopic::Addons,
+                        format!("Configuration URL was blocked: {error}"),
+                    );
+                }
+            }
+        }
+        ServiceCommand::LoadCommunityDirectory {
+            sort,
+            category,
+            query,
+            page,
+            append,
+        } => {
+            let include_nsfw = core
+                .model()
+                .ok()
+                .is_some_and(|model| model.ctx.profile.settings.addons_adult_unlocked());
+            host.update_extras(|extras| {
+                extras.addon_directory_loading = true;
+                extras.addon_directory_error = None;
+                if !append {
+                    extras.addon_directory.clear();
+                    extras.addon_directory_has_next = false;
+                    extras.addon_directory_page = page;
+                }
+            });
+            let filters = crate::community_addons::CommunityAddonFilters {
+                sort,
+                category,
+                query,
+                include_nsfw,
+                page,
+            };
+            let result = crate::community_addons::default_client()
+                .fetch(&filters)
+                .await;
+            match result {
+                Ok(page_data) => {
+                    let installed_urls: Vec<String> = core
+                        .model()
+                        .ok()
+                        .map(|model| {
+                            model
+                                .ctx
+                                .profile
+                                .addons
+                                .iter()
+                                .map(|addon| addon.transport_url.to_string())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let mapped = page_data.addons.iter().map(|addon| {
+                        let installed = installed_urls.iter().any(|url| {
+                            crate::community_addons::addon_matches(url, &addon.manifest_url)
+                        });
+                        crate::services::snapshot::CommunityAddonView {
+                            name: addon.name.clone(),
+                            description: addon.description.clone(),
+                            manifest_url: addon.manifest_url.clone(),
+                            logo: addon.logo.clone(),
+                            version: addon.version.clone(),
+                            resource_types: addon.resource_types.clone(),
+                            categories: addon.categories.clone(),
+                            stars: addon.stars,
+                            recent_stars: addon.recent_stars,
+                            adult: addon.adult,
+                            configurable: addon.configurable,
+                            configuration_required: addon.configuration_required,
+                            configuration_url: addon.configuration_url.clone(),
+                            installed,
+                        }
+                    });
+                    host.update_extras(|extras| {
+                        if append {
+                            extras.addon_directory.extend(mapped);
+                        } else {
+                            extras.addon_directory = mapped.collect();
+                        }
+                        extras.addon_directory_loading = false;
+                        extras.addon_directory_has_next = page_data.has_next_page;
+                        extras.addon_directory_error = None;
+                        extras.addon_directory_page = filters.page;
+                    });
+                }
+                Err(error) => {
+                    host.update_extras(|extras| {
+                        extras.addon_directory_loading = false;
+                        extras.addon_directory_error =
+                            Some(format!("The add-on directory is unavailable: {error}"));
+                        if !append {
+                            extras.addon_directory.clear();
+                            extras.addon_directory_has_next = false;
+                        }
+                    });
+                }
+            }
+        }
         ServiceCommand::InstallRemoteAddon { transport_url } => {
             let descriptor = core.model().ok().and_then(|model| {
                 model
@@ -1735,12 +1874,12 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             match descriptor {
                 Some(descriptor) => {
                     let already = core.model().ok().is_some_and(|model| {
-                        model
-                            .ctx
-                            .profile
-                            .addons
-                            .iter()
-                            .any(|addon| addon.transport_url == descriptor.transport_url)
+                        model.ctx.profile.addons.iter().any(|addon| {
+                            crate::community_addons::addon_matches(
+                                addon.transport_url.as_str(),
+                                descriptor.transport_url.as_str(),
+                            )
+                        })
                     });
                     if already {
                         host.notice(
@@ -1748,13 +1887,22 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                             format!("{} is already installed.", descriptor.manifest.name),
                         );
                     } else if descriptor.manifest.behavior_hints.configuration_required {
+                        let manifest_url = descriptor.transport_url.to_string();
+                        let configuration_url = manifest_url.replace("manifest.json", "configure");
                         host.notice(
                             SnapshotTopic::Addons,
                             format!(
-                                "{} requires configuration before it can be installed.",
+                                "{} requires configuration. Open Configure, finish setup, then install the configured manifest URL.",
                                 descriptor.manifest.name
                             ),
                         );
+                        // Best-effort: open config page directly when safe.
+                        if let Ok(url) = crate::community_addons::validate_configuration_url(
+                            &manifest_url,
+                            &configuration_url,
+                        ) {
+                            let _ = open::that(url.as_str());
+                        }
                     } else {
                         let name = descriptor.manifest.name.clone();
                         dispatch(
@@ -1969,6 +2117,29 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 host.notice(
                     SnapshotTopic::Plugins,
                     format!("Could not update repository: {error:#}"),
+                );
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginSetRepositoryProvidersEnabled { url, enabled } => {
+            let service = host.plugins();
+            if let Err(error) = service
+                .set_repository_providers_enabled(&url, enabled)
+                .await
+            {
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not update repository providers: {error:#}"),
+                );
+            }
+            host.refresh();
+        }
+        ServiceCommand::PluginSetAllProvidersEnabled { enabled } => {
+            let service = host.plugins();
+            if let Err(error) = service.set_all_providers_enabled(enabled).await {
+                host.notice(
+                    SnapshotTopic::Plugins,
+                    format!("Could not update providers: {error:#}"),
                 );
             }
             host.refresh();
@@ -5438,12 +5609,9 @@ async fn install_addon_from_url(
     let result: anyhow::Result<String> = async {
         let url = parse_manifest_url(&raw)?;
         let already_installed = core.model().ok().is_some_and(|model| {
-            model
-                .ctx
-                .profile
-                .addons
-                .iter()
-                .any(|addon| addon.transport_url == url)
+            model.ctx.profile.addons.iter().any(|addon| {
+                crate::community_addons::addon_matches(addon.transport_url.as_str(), url.as_str())
+            })
         });
         if already_installed {
             anyhow::bail!("This add-on is already installed.");
@@ -5455,7 +5623,9 @@ async fn install_addon_from_url(
             .await
             .map_err(|error| anyhow::anyhow!("could not fetch the add-on manifest: {error}"))?;
         if manifest.behavior_hints.configuration_required {
-            anyhow::bail!("This add-on requires configuration before it can be installed.");
+            anyhow::bail!(
+                "This add-on requires configuration. Open Configure, complete setup, then install the configured manifest URL."
+            );
         }
         let name = manifest.name.clone();
         let descriptor = Descriptor {

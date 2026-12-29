@@ -40,6 +40,33 @@ impl SenzoApp {
                     if tab == AddonTab::Browse && this.snapshot.addons.remote.is_empty() {
                         this.send(ServiceCommand::LoadRemoteAddons);
                     }
+                    if tab == AddonTab::Directory && !this.addon_directory_loaded {
+                        this.addon_directory_loaded = true;
+                        this.addon_directory_page = 1;
+                        this.send(ServiceCommand::LoadCommunityDirectory {
+                            sort: this.addon_directory_sort,
+                            category: crate::community_addons::category_slug(
+                                &this.addon_directory_category,
+                            )
+                            .map(str::to_owned)
+                            .or_else(|| {
+                                crate::community_addons::type_category_slug(
+                                    &this.addon_directory_type,
+                                )
+                                .map(str::to_owned)
+                            }),
+                            query: {
+                                let q = this.addon_search.trim();
+                                if q.is_empty() {
+                                    None
+                                } else {
+                                    Some(q.to_owned())
+                                }
+                            },
+                            page: 1,
+                            append: false,
+                        });
+                    }
                     cx.notify();
                 })),
             );
@@ -221,6 +248,9 @@ impl SenzoApp {
                     }
                 }
             }
+            AddonTab::Directory => {
+                content = content.child(self.render_addon_directory(&addons, cx));
+            }
         }
         content
     }
@@ -293,7 +323,7 @@ impl SenzoApp {
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(theme::text_muted()))
-                    .child("The manifest is fetched through the shared SENZO core environment and added to your active profile. Add-ons that require configuration are rejected until configuration is ported."),
+                    .child("The manifest is fetched through the shared SENZO core and added to your active profile. If an add-on requires configuration, use Configure to open its setup page, then paste the configured manifest URL here."),
             )
             .child(
                 div()
@@ -470,6 +500,484 @@ impl SenzoApp {
                             .text_color(rgb(theme::text_muted()))
                             .truncate()
                             .child(addon.transport_url.clone()),
+                    ),
+            )
+            .child(actions)
+    }
+
+    fn render_addon_directory(
+        &self,
+        addons: &crate::services::snapshot::AddonsSnapshot,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut section = div().w_full().flex().flex_col().gap(px(12.0));
+
+        // Filters
+        let mut filters = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.0))
+            .items_center();
+        let type_options = ["All", "Movie", "Series", "Anime", "TV Channel"];
+        for opt in type_options {
+            let selected = self.addon_directory_type == opt;
+            let value = opt.to_owned();
+            filters = filters.child(
+                chip(format!("addon-dir-type-{opt}"), opt, selected).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.addon_directory_type = value.clone();
+                        this.addon_directory_page = 1;
+                        this.addon_directory_loaded = true;
+                        this.send(ServiceCommand::LoadCommunityDirectory {
+                            sort: this.addon_directory_sort,
+                            category: crate::community_addons::category_slug(
+                                &this.addon_directory_category,
+                            )
+                            .map(str::to_owned)
+                            .or_else(|| {
+                                crate::community_addons::type_category_slug(
+                                    &this.addon_directory_type,
+                                )
+                                .map(str::to_owned)
+                            }),
+                            query: {
+                                let q = this.addon_search.trim();
+                                if q.is_empty() {
+                                    None
+                                } else {
+                                    Some(q.to_owned())
+                                }
+                            },
+                            page: 1,
+                            append: false,
+                        });
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+
+        let sort_options = [
+            crate::community_addons::AddonSort::Rising,
+            crate::community_addons::AddonSort::Stars,
+            crate::community_addons::AddonSort::Newest,
+        ];
+        for opt in sort_options {
+            let selected = self.addon_directory_sort == opt;
+            filters = filters.child(
+                chip(
+                    format!("addon-dir-sort-{}", opt.label()),
+                    opt.label(),
+                    selected,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.addon_directory_sort = opt;
+                    this.addon_directory_page = 1;
+                    this.addon_directory_loaded = true;
+                    this.send(ServiceCommand::LoadCommunityDirectory {
+                        sort: this.addon_directory_sort,
+                        category: crate::community_addons::category_slug(
+                            &this.addon_directory_category,
+                        )
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            crate::community_addons::type_category_slug(&this.addon_directory_type)
+                                .map(str::to_owned)
+                        }),
+                        query: {
+                            let q = this.addon_search.trim();
+                            if q.is_empty() {
+                                None
+                            } else {
+                                Some(q.to_owned())
+                            }
+                        },
+                        page: 1,
+                        append: false,
+                    });
+                    cx.notify();
+                })),
+            );
+        }
+
+        let category_options = [
+            "All categories",
+            "Movies",
+            "TV shows",
+            "Anime",
+            "Live TV",
+            "Debrid support",
+            "HTTP streams",
+            "Metadata",
+            "Subtitles",
+            "Torrents",
+            "Usenet",
+            "NSFW",
+        ];
+        for opt in category_options {
+            let selected = self.addon_directory_category == opt;
+            let value = opt.to_owned();
+            filters = filters.child(
+                chip(
+                    format!("addon-dir-cat-{}", opt.replace(' ', "-").to_lowercase()),
+                    opt,
+                    selected,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.addon_directory_category = value.clone();
+                    this.addon_directory_page = 1;
+                    this.addon_directory_loaded = true;
+                    this.send(ServiceCommand::LoadCommunityDirectory {
+                        sort: this.addon_directory_sort,
+                        category: crate::community_addons::category_slug(
+                            &this.addon_directory_category,
+                        )
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            crate::community_addons::type_category_slug(&this.addon_directory_type)
+                                .map(str::to_owned)
+                        }),
+                        query: {
+                            let q = this.addon_search.trim();
+                            if q.is_empty() {
+                                None
+                            } else {
+                                Some(q.to_owned())
+                            }
+                        },
+                        page: 1,
+                        append: false,
+                    });
+                    cx.notify();
+                })),
+            );
+        }
+
+        section = section.child(
+            panel()
+                .p(px(14.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_primary())).child("Add-on Directory"))
+                .child(div().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Real community directory from stremio-addons.net. Search, filter, configure, and install without leaving SENZO."))
+                .child(filters)
+                .child(
+                    div().flex().flex_wrap().gap(px(8.0))
+                        .child(
+                            secondary_button("addon-dir-search", "Search directory").on_click(cx.listener(|this, _, _, cx| {
+                                this.addon_directory_page = 1;
+                                this.addon_directory_loaded = true;
+                                this.send(ServiceCommand::LoadCommunityDirectory {
+                                    sort: this.addon_directory_sort,
+                                    category: crate::community_addons::category_slug(&this.addon_directory_category)
+                                        .map(str::to_owned)
+                                        .or_else(|| crate::community_addons::type_category_slug(&this.addon_directory_type).map(str::to_owned)),
+                                    query: {
+                                        let q = this.addon_search.trim();
+                                        if q.is_empty() { None } else { Some(q.to_owned()) }
+                                    },
+                                    page: 1,
+                                    append: false,
+                                });
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            ghost_button("addon-dir-open-web", "Open directory site").on_click(cx.listener(|_, _, _, _| {
+                                let _ = open::that("https://stremio-addons.net");
+                            })),
+                        ),
+                ),
+        );
+
+        if addons.directory_loading && addons.directory.is_empty() {
+            section = section.child(skeleton_row(
+                "addons-directory-loading",
+                4,
+                theme::POSTER_WIDTH,
+                theme::POSTER_HEIGHT,
+            ));
+        } else if let Some(error) = &addons.directory_error {
+            if addons.directory.is_empty() {
+                section = section.child(state_panel(
+                    "Add-on directory unavailable",
+                    error,
+                    theme::danger(),
+                ));
+            } else {
+                section = section.child(state_panel(
+                    "Directory refresh issue",
+                    error,
+                    theme::danger(),
+                ));
+            }
+            section = section.child(
+                secondary_button("addons-directory-retry", "Retry").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.addon_directory_loaded = true;
+                        this.send(ServiceCommand::LoadCommunityDirectory {
+                            sort: this.addon_directory_sort,
+                            category: crate::community_addons::category_slug(
+                                &this.addon_directory_category,
+                            )
+                            .map(str::to_owned)
+                            .or_else(|| {
+                                crate::community_addons::type_category_slug(
+                                    &this.addon_directory_type,
+                                )
+                                .map(str::to_owned)
+                            }),
+                            query: {
+                                let q = this.addon_search.trim();
+                                if q.is_empty() {
+                                    None
+                                } else {
+                                    Some(q.to_owned())
+                                }
+                            },
+                            page: this.addon_directory_page.max(1),
+                            append: false,
+                        });
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+
+        if !addons.directory.is_empty() {
+            section = section.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::text_muted()))
+                    .child(format!(
+                        "{} add-on(s) from the directory",
+                        addons.directory.len()
+                    )),
+            );
+            let mut list = div().w_full().flex().flex_col().gap(px(10.0));
+            for (index, addon) in addons.directory.iter().enumerate() {
+                list = list.child(self.render_directory_addon(index, addon, cx));
+            }
+            section = section.child(list);
+        } else if !addons.directory_loading && addons.directory_error.is_none() {
+            section = section.child(state_panel(
+                "No directory add-ons found",
+                "Try a different search, category, or sort. Torrentio and other community add-ons appear here when the directory returns them.",
+                theme::text_muted(),
+            ));
+        }
+
+        if addons.directory_has_next {
+            section = section.child(
+                secondary_button(
+                    "addons-directory-more",
+                    if addons.directory_loading {
+                        "Loading..."
+                    } else {
+                        "Load more"
+                    },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.snapshot.addons.directory_loading {
+                        return;
+                    }
+                    let next_page = this.addon_directory_page.max(1) + 1;
+                    this.addon_directory_page = next_page;
+                    this.send(ServiceCommand::LoadCommunityDirectory {
+                        sort: this.addon_directory_sort,
+                        category: crate::community_addons::category_slug(
+                            &this.addon_directory_category,
+                        )
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            crate::community_addons::type_category_slug(&this.addon_directory_type)
+                                .map(str::to_owned)
+                        }),
+                        query: {
+                            let q = this.addon_search.trim();
+                            if q.is_empty() {
+                                None
+                            } else {
+                                Some(q.to_owned())
+                            }
+                        },
+                        page: next_page,
+                        append: true,
+                    });
+                    cx.notify();
+                })),
+            );
+        }
+
+        section
+    }
+
+    fn render_directory_addon(
+        &self,
+        index: usize,
+        addon: &crate::services::snapshot::CommunityAddonView,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let manifest_url = addon.manifest_url.clone();
+        let install_url = addon.manifest_url.clone();
+        let configure_manifest = addon.manifest_url.clone();
+        let configure_url = addon.configuration_url.clone();
+        let details_url = addon.manifest_url.clone();
+        let mut actions = div().flex().flex_col().gap(px(6.0)).flex_none();
+        if addon.installed {
+            actions = actions.child(badge("INSTALLED", theme::success()));
+        } else if addon.configuration_required || addon.configurable {
+            actions = actions.child(
+                secondary_button(format!("dir-configure-{index}"), "Configure").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::OpenAddonConfiguration {
+                            manifest_url: configure_manifest.clone(),
+                            configuration_url: configure_url.clone(),
+                        });
+                        this.addon_show_url_form = true;
+                        this.addon_url_focused = true;
+                        cx.notify();
+                    }),
+                ),
+            );
+            actions = actions.child(
+                primary_button(format!("dir-install-{index}"), "Install manifest").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::InstallDirectoryAddon {
+                            manifest_url: install_url.clone(),
+                        });
+                        cx.notify();
+                    }),
+                ),
+            );
+        } else {
+            actions = actions.child(
+                primary_button(format!("dir-install-{index}"), "Install").on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.send(ServiceCommand::InstallDirectoryAddon {
+                            manifest_url: install_url.clone(),
+                        });
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        actions = actions.child(
+            ghost_button(format!("dir-details-{index}"), "Details").on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.send(ServiceCommand::OpenAddonDetails {
+                        transport_url: details_url.clone(),
+                    });
+                    this.open_modal(Modal::AddonDetails, cx);
+                },
+            )),
+        );
+
+        let logo = if let Some(logo) = &addon.logo {
+            div()
+                .w(px(48.0))
+                .h(px(48.0))
+                .flex_none()
+                .rounded(px(theme::RADIUS_CONTROL))
+                .overflow_hidden()
+                .bg(rgb(theme::surface_raised()))
+                .child(img(logo.clone()).size_full().object_fit(ObjectFit::Contain))
+        } else {
+            div()
+                .w(px(48.0))
+                .h(px(48.0))
+                .flex_none()
+                .rounded(px(theme::RADIUS_CONTROL))
+                .bg(rgb(theme::surface_raised()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(20.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(theme::accent()))
+                .child(
+                    addon
+                        .name
+                        .chars()
+                        .next()
+                        .map(|ch| ch.to_uppercase().collect::<String>())
+                        .unwrap_or_else(|| "?".to_owned()),
+                )
+        };
+
+        let meta = {
+            let mut parts = Vec::new();
+            if !addon.resource_types.is_empty() {
+                parts.push(addon.resource_types.join(", "));
+            }
+            if !addon.categories.is_empty() {
+                parts.push(addon.categories.join(", "));
+            }
+            if addon.stars > 0 {
+                parts.push(format!("{}★", addon.stars));
+            }
+            if addon.adult {
+                parts.push("NSFW".to_owned());
+            }
+            parts.join(" · ")
+        };
+
+        panel()
+            .p(px(14.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(14.0))
+            .child(logo)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(15.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::text_primary()))
+                                    .child(addon.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(theme::text_muted()))
+                                    .child(if addon.version.is_empty() {
+                                        "community".to_owned()
+                                    } else {
+                                        format!("v{}", addon.version)
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::accent()))
+                            .child(meta),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::text_secondary()))
+                            .child(addon.description.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::text_muted()))
+                            .child(manifest_url),
                     ),
             )
             .child(actions)
@@ -678,15 +1186,40 @@ impl SenzoApp {
                     },
                 )),
         );
-        if details.configuration_required {
+        if details.configuration_required || details.configurable {
+            let note = if details.configuration_required {
+                "This add-on requires configuration. Open Configure, complete setup on the provider page, then paste the configured manifest URL into Add add-on."
+            } else {
+                "This add-on supports configuration. Open Configure to customize it, then install the configured manifest URL if the provider generates one."
+            };
             body = body.child(
                 div()
                     .text_size(px(12.0))
                     .text_color(rgb(theme::warning()))
-                    .child("This add-on requires configuration before installation. Add-on configuration UI is not ported to GPUI yet."),
+                    .child(note),
             );
         }
-        let mut actions = div().flex().items_center().gap(px(8.0));
+        let mut actions = div().flex().items_center().gap(px(8.0)).flex_wrap();
+        if details.configurable
+            || details.configuration_required
+            || details.configuration_url.is_some()
+        {
+            let manifest_url = details.transport_url.clone();
+            let configuration_url = details.configuration_url.clone();
+            actions = actions.child(
+                secondary_button("addon-modal-configure", "Configure").on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.send(ServiceCommand::OpenAddonConfiguration {
+                            manifest_url: manifest_url.clone(),
+                            configuration_url: configuration_url.clone(),
+                        });
+                        this.addon_show_url_form = true;
+                        this.addon_url_focused = true;
+                        cx.notify();
+                    },
+                )),
+            );
+        }
         if details.installed {
             if details.update_available {
                 let url = details.transport_url.clone();

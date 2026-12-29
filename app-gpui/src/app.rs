@@ -185,15 +185,17 @@ enum PaletteAction {
 pub enum AddonTab {
     Installed,
     Browse,
+    Directory,
 }
 
 impl AddonTab {
-    pub const ALL: [Self; 2] = [Self::Installed, Self::Browse];
+    pub const ALL: [Self; 3] = [Self::Installed, Self::Browse, Self::Directory];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Installed => "Installed",
             Self::Browse => "Browse catalog",
+            Self::Directory => "Add-on Directory",
         }
     }
 }
@@ -380,6 +382,11 @@ pub struct SenzoApp {
     pub(crate) addon_search_focus: FocusHandle,
     pub(crate) addon_show_url_form: bool,
     pub(crate) addon_tab: AddonTab,
+    pub(crate) addon_directory_sort: crate::community_addons::AddonSort,
+    pub(crate) addon_directory_category: String,
+    pub(crate) addon_directory_type: String,
+    pub(crate) addon_directory_page: u32,
+    pub(crate) addon_directory_loaded: bool,
     // Plugins and Direct Sources
     pub(crate) plugin_repo_input: String,
     pub(crate) plugin_repo_focused: bool,
@@ -388,6 +395,12 @@ pub struct SenzoApp {
     pub(crate) plugin_settings_input: String,
     pub(crate) plugin_settings_focused: bool,
     pub(crate) plugin_settings_focus: FocusHandle,
+    pub(crate) plugin_provider_search: String,
+    pub(crate) plugin_provider_search_focused: bool,
+    pub(crate) plugin_provider_search_focus: FocusHandle,
+    pub(crate) plugin_filter_type: String,
+    pub(crate) plugin_filter_enabled: String,
+    pub(crate) plugin_filter_repo: String,
     pub(crate) direct_source_name_input: String,
     pub(crate) direct_source_edit_id: Option<String>,
     pub(crate) direct_source_name_focused: bool,
@@ -437,6 +450,7 @@ pub struct SenzoApp {
     pub(crate) player_surface: Option<crate::platform::win32::ChildWindow>,
     pub(crate) player_surface_bounds: (i32, i32, i32, i32),
     pub(crate) player_fullscreen: bool,
+    pub(crate) player_exit_fullscreen_requested: bool,
     pub(crate) player_seek_hover_ratio: Option<f32>,
     pub(crate) player_seek_hover_seconds: Option<u64>,
     pub(crate) player_seek_hover_last_sent_ms: u64,
@@ -503,6 +517,11 @@ impl SenzoApp {
             addon_search_focus: cx.focus_handle(),
             addon_show_url_form: false,
             addon_tab: AddonTab::Installed,
+            addon_directory_sort: crate::community_addons::AddonSort::Rising,
+            addon_directory_category: "All categories".to_owned(),
+            addon_directory_type: "All".to_owned(),
+            addon_directory_page: 1,
+            addon_directory_loaded: false,
             plugin_repo_input: String::new(),
             plugin_repo_focused: false,
             plugin_repo_focus: cx.focus_handle(),
@@ -510,6 +529,12 @@ impl SenzoApp {
             plugin_settings_input: String::new(),
             plugin_settings_focused: false,
             plugin_settings_focus: cx.focus_handle(),
+            plugin_provider_search: String::new(),
+            plugin_provider_search_focused: false,
+            plugin_provider_search_focus: cx.focus_handle(),
+            plugin_filter_type: "all".to_owned(),
+            plugin_filter_enabled: "all".to_owned(),
+            plugin_filter_repo: "all".to_owned(),
             direct_source_name_input: String::new(),
             direct_source_edit_id: None,
             direct_source_name_focused: false,
@@ -553,6 +578,7 @@ impl SenzoApp {
             player_surface: None,
             player_surface_bounds: (0, 0, 0, 0),
             player_fullscreen: false,
+            player_exit_fullscreen_requested: false,
             player_seek_hover_ratio: None,
             player_seek_hover_seconds: None,
             player_seek_hover_last_sent_ms: 0,
@@ -1113,6 +1139,7 @@ impl SenzoApp {
         self.profile_name_focused = false;
         self.plugin_repo_focused = false;
         self.plugin_settings_focused = false;
+        self.plugin_provider_search_focused = false;
         self.direct_source_name_focused = false;
         self.direct_source_url_focused = false;
         self.direct_discover_focused = false;
@@ -1193,6 +1220,7 @@ impl SenzoApp {
     pub(crate) fn leave_player(&mut self) {
         self.send(ServiceCommand::StopPlayback);
         self.player_fullscreen = false;
+        self.player_exit_fullscreen_requested = true;
     }
 
     pub(crate) fn forward(&mut self, cx: &mut Context<Self>) {
@@ -1455,8 +1483,17 @@ impl SenzoApp {
             if self.modal.is_some() {
                 self.close_modal(cx);
             } else if self.route == Route::Player {
-                if self.snapshot.settings.core.esc_exit_fullscreen && self.player_fullscreen {
-                    self.toggle_player_fullscreen(window, cx);
+                let window_fullscreen = window.is_fullscreen();
+                if self.player_fullscreen || window_fullscreen {
+                    if self.snapshot.settings.core.esc_exit_fullscreen || window_fullscreen {
+                        self.set_player_fullscreen(false, window, cx);
+                    } else {
+                        self.leave_player();
+                        self.back(cx);
+                    }
+                } else {
+                    self.leave_player();
+                    self.back(cx);
                 }
             } else if self.history_index > 0 {
                 self.back(cx);
@@ -2504,9 +2541,22 @@ impl Render for SenzoApp {
                     theme::danger(),
                 ));
         }
-        if self.route != Route::Player && self.player_fullscreen {
-            window.toggle_fullscreen();
-            self.player_fullscreen = false;
+        if self.route != Route::Player
+            && (self.player_fullscreen || self.player_exit_fullscreen_requested)
+        {
+            let actual = window.is_fullscreen();
+            if actual {
+                window.toggle_fullscreen();
+            }
+            self.player_fullscreen = window.is_fullscreen();
+            self.player_exit_fullscreen_requested = false;
+        } else if self.player_exit_fullscreen_requested {
+            let actual = window.is_fullscreen();
+            if actual {
+                window.toggle_fullscreen();
+            }
+            self.player_fullscreen = window.is_fullscreen();
+            self.player_exit_fullscreen_requested = false;
         }
         if self.route != Route::Player
             && !self.snapshot.player.active

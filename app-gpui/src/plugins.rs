@@ -181,6 +181,7 @@ pub struct ProviderStatus {
     pub message: String,
     pub error: bool,
     pub checked_at: Option<i64>,
+    pub busy: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PluginsSnapshot {
@@ -287,31 +288,29 @@ impl PluginsService {
 
     pub fn snapshot(&self) -> PluginsSnapshot {
         let config = self.config();
-        let status = self
-            .status
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        let busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
         let repository_status = config
             .repositories
             .iter()
             .map(|repo| {
-                (
-                    repo.manifest_url.clone(),
-                    status.get(&repo.manifest_url).cloned().unwrap_or_default(),
-                )
+                let mut item = status.get(&repo.manifest_url).cloned().unwrap_or_default();
+                item.busy = busy.contains(&repo.manifest_url);
+                (repo.manifest_url.clone(), item)
             })
             .collect();
         let provider_status = config
             .providers
             .iter()
             .map(|provider| {
-                (
-                    provider.key.clone(),
-                    status.get(&provider.key).cloned().unwrap_or_default(),
-                )
+                let mut item = status.get(&provider.key).cloned().unwrap_or_default();
+                item.busy = busy.contains(&provider.key);
+                (provider.key.clone(), item)
             })
             .collect();
+        let busy_any = !busy.is_empty();
+        drop(busy);
+        drop(status);
         let (message, error) = self
             .message
             .lock()
@@ -323,11 +322,7 @@ impl PluginsService {
             provider_status,
             message,
             error,
-            busy: !self
-                .busy
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_empty(),
+            busy: busy_any,
         }
     }
 
@@ -437,6 +432,113 @@ impl PluginsService {
         }
         self.invalidate_results();
         self.persist().await
+    }
+
+    pub async fn set_repository_providers_enabled(
+        &self,
+        url: &str,
+        enabled: bool,
+    ) -> anyhow::Result<()> {
+        let (changed, blocked, missing) = {
+            let mut config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
+            if !config
+                .repositories
+                .iter()
+                .any(|repo| repo.manifest_url == url)
+            {
+                (0usize, 0usize, true)
+            } else {
+                let mut changed = 0usize;
+                let mut blocked = 0usize;
+                for provider in config
+                    .providers
+                    .iter_mut()
+                    .filter(|provider| provider.repository_url == url)
+                {
+                    if enabled && !provider.manifest_enabled {
+                        blocked += 1;
+                        continue;
+                    }
+                    if provider.enabled != enabled {
+                        provider.enabled = enabled;
+                        changed += 1;
+                    }
+                }
+                (changed, blocked, false)
+            }
+        };
+        if missing {
+            anyhow::bail!("Repository is no longer installed.");
+        }
+        if changed == 0 {
+            let message = if blocked > 0 {
+                "That repository does not allow its providers to be enabled."
+            } else if enabled {
+                "Every provider in that repository is already enabled."
+            } else {
+                "Every provider in that repository is already disabled."
+            };
+            self.set_message(message, blocked > 0);
+            return Ok(());
+        }
+        self.invalidate_results();
+        self.persist().await?;
+        let message = if enabled {
+            if blocked > 0 {
+                format!(
+                    "Enabled {changed} provider(s) in that repository. {blocked} blocked by manifest."
+                )
+            } else {
+                format!("Enabled {changed} provider(s) in that repository.")
+            }
+        } else {
+            format!("Disabled {changed} provider(s) in that repository.")
+        };
+        self.set_message(message, false);
+        Ok(())
+    }
+
+    pub async fn set_all_providers_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        let (changed, blocked) = {
+            let mut config = self.config.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut changed = 0usize;
+            let mut blocked = 0usize;
+            for provider in &mut config.providers {
+                if enabled && !provider.manifest_enabled {
+                    blocked += 1;
+                    continue;
+                }
+                if provider.enabled != enabled {
+                    provider.enabled = enabled;
+                    changed += 1;
+                }
+            }
+            (changed, blocked)
+        };
+        if changed == 0 {
+            let message = if blocked > 0 {
+                "Providers that can be enabled are already enabled; some are blocked by manifest."
+            } else if enabled {
+                "All providers are already enabled."
+            } else {
+                "All providers are already disabled."
+            };
+            self.set_message(message, blocked > 0);
+            return Ok(());
+        }
+        self.invalidate_results();
+        self.persist().await?;
+        let message = if enabled {
+            if blocked > 0 {
+                format!("Enabled {changed} provider(s). {blocked} blocked by manifest.")
+            } else {
+                format!("Enabled {changed} provider(s).")
+            }
+        } else {
+            format!("Disabled {changed} provider(s).")
+        };
+        self.set_message(message, false);
+        Ok(())
     }
     pub async fn set_provider_enabled(&self, key: &str, enabled: bool) -> anyhow::Result<()> {
         {
@@ -857,6 +959,53 @@ fn now_seconds() -> u64 {
         .map(|v| v.as_secs())
         .unwrap_or_default()
 }
+
+fn apply_repository_providers_enabled(
+    config: &mut PluginsConfig,
+    url: &str,
+    enabled: bool,
+) -> (usize, usize, bool) {
+    if !config
+        .repositories
+        .iter()
+        .any(|repo| repo.manifest_url == url)
+    {
+        return (0, 0, true);
+    }
+    let mut changed = 0usize;
+    let mut blocked = 0usize;
+    for provider in config
+        .providers
+        .iter_mut()
+        .filter(|provider| provider.repository_url == url)
+    {
+        if enabled && !provider.manifest_enabled {
+            blocked += 1;
+            continue;
+        }
+        if provider.enabled != enabled {
+            provider.enabled = enabled;
+            changed += 1;
+        }
+    }
+    (changed, blocked, false)
+}
+
+fn apply_all_providers_enabled(config: &mut PluginsConfig, enabled: bool) -> (usize, usize) {
+    let mut changed = 0usize;
+    let mut blocked = 0usize;
+    for provider in &mut config.providers {
+        if enabled && !provider.manifest_enabled {
+            blocked += 1;
+            continue;
+        }
+        if provider.enabled != enabled {
+            provider.enabled = enabled;
+            changed += 1;
+        }
+    }
+    (changed, blocked)
+}
 fn retired_settings_refs(
     previous: &[PluginProvider],
     current: &[PluginProvider],
@@ -1182,5 +1331,65 @@ mod tests {
             config.providers[0].settings,
             r#"{"apiKey":"top-secret-token"}"#
         );
+    }
+
+    #[test]
+    fn bulk_enable_repository_respects_manifest_disabled_providers() {
+        let mut config = PluginsConfig::default();
+        config.repositories.push(PluginRepository {
+            manifest_url: "https://repo.example/manifest.json".to_owned(),
+            name: "Repo".to_owned(),
+            version: "1".to_owned(),
+            enabled: true,
+            installed_at: 0,
+        });
+        config.providers.push(PluginProvider {
+            key: "a".to_owned(),
+            repository_url: "https://repo.example/manifest.json".to_owned(),
+            name: "A".to_owned(),
+            manifest_enabled: true,
+            enabled: false,
+            ..Default::default()
+        });
+        config.providers.push(PluginProvider {
+            key: "b".to_owned(),
+            repository_url: "https://repo.example/manifest.json".to_owned(),
+            name: "B".to_owned(),
+            manifest_enabled: false,
+            enabled: false,
+            ..Default::default()
+        });
+
+        let (changed, blocked, missing) = apply_repository_providers_enabled(
+            &mut config,
+            "https://repo.example/manifest.json",
+            true,
+        );
+        assert!(!missing);
+        assert_eq!(changed, 1);
+        assert_eq!(blocked, 1);
+        assert!(config.providers[0].enabled);
+        assert!(!config.providers[1].enabled);
+    }
+
+    #[test]
+    fn bulk_disable_all_providers_disables_everything() {
+        let mut config = PluginsConfig::default();
+        config.providers.push(PluginProvider {
+            key: "a".to_owned(),
+            enabled: true,
+            manifest_enabled: true,
+            ..Default::default()
+        });
+        config.providers.push(PluginProvider {
+            key: "b".to_owned(),
+            enabled: true,
+            manifest_enabled: false,
+            ..Default::default()
+        });
+        let (changed, blocked) = apply_all_providers_enabled(&mut config, false);
+        assert_eq!(changed, 2);
+        assert_eq!(blocked, 0);
+        assert!(config.providers.iter().all(|p| !p.enabled));
     }
 }

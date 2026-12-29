@@ -45,6 +45,7 @@ hmac = "0.13"
 md-5 = "0.11"
 pbkdf2 = "0.13"
 rand = "0.10.2"
+open = "5.3.3"
 rfd = "0.17.2"
 rquickjs = "0.14"
 scraper = { version = "0.24", default-features = false }

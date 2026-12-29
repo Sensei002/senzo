@@ -9871,6 +9871,7 @@ dependencies = [
  "keepawake",
  "md-5",
  "notify",
+ "open",
  "pbkdf2",
  "playback-mpv",
  "rand 0.10.5",

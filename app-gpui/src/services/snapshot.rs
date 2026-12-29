@@ -529,8 +529,27 @@ pub struct AddonDetailsView {
     pub latest_version: Option<String>,
     pub configuration_required: bool,
     pub configurable: bool,
+    pub configuration_url: Option<String>,
     pub loading: bool,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommunityAddonView {
+    pub name: String,
+    pub description: String,
+    pub manifest_url: String,
+    pub logo: Option<String>,
+    pub version: String,
+    pub resource_types: Vec<String>,
+    pub categories: Vec<String>,
+    pub stars: u64,
+    pub recent_stars: Option<u64>,
+    pub adult: bool,
+    pub configurable: bool,
+    pub configuration_required: bool,
+    pub configuration_url: Option<String>,
+    pub installed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -540,6 +559,11 @@ pub struct AddonsSnapshot {
     pub remote_loading: bool,
     pub remote_has_next: bool,
     pub remote_error: Option<String>,
+    pub directory: Vec<CommunityAddonView>,
+    pub directory_loading: bool,
+    pub directory_has_next: bool,
+    pub directory_error: Option<String>,
+    pub directory_page: u32,
     pub details: Option<AddonDetailsView>,
 }
 
@@ -682,6 +706,11 @@ pub struct SnapshotExtras {
     pub active_profile_id: String,
     pub player: PlayerSnapshot,
     pub version: String,
+    pub addon_directory: Vec<CommunityAddonView>,
+    pub addon_directory_loading: bool,
+    pub addon_directory_has_next: bool,
+    pub addon_directory_error: Option<String>,
+    pub addon_directory_page: u32,
 }
 
 /// Full projection including host-owned state (add-ons, settings, profiles,
@@ -704,7 +733,23 @@ pub fn build_snapshot_full(
     let library = project_library(&model.library, model);
     let calendar = project_calendar(&model.calendar);
     let details = project_details(model);
-    let addons = project_addons(model);
+    let mut addons = project_addons(model);
+    addons.directory = extras.addon_directory.clone();
+    addons.directory_loading = extras.addon_directory_loading;
+    addons.directory_has_next = extras.addon_directory_has_next;
+    addons.directory_error = extras.addon_directory_error.clone();
+    addons.directory_page = extras.addon_directory_page;
+    // Keep installed status in directory in sync with installed addons (identity/host match).
+    let installed_urls: Vec<String> = addons
+        .installed
+        .iter()
+        .map(|addon| addon.transport_url.clone())
+        .collect();
+    for item in &mut addons.directory {
+        item.installed = installed_urls
+            .iter()
+            .any(|installed| crate::community_addons::addon_matches(installed, &item.manifest_url));
+    }
     let settings = SettingsSnapshot {
         core: model.ctx.profile.settings.clone(),
         app: extras.app_settings.clone(),
@@ -1752,12 +1797,12 @@ fn project_addons(model: &AppModel) -> AddonsSnapshot {
                     if !seen.insert(key) {
                         continue;
                     }
-                    let installed = model
-                        .ctx
-                        .profile
-                        .addons
-                        .iter()
-                        .any(|addon| addon.transport_url == descriptor.transport_url);
+                    let installed = model.ctx.profile.addons.iter().any(|addon| {
+                        crate::community_addons::addon_matches(
+                            addon.transport_url.as_str(),
+                            descriptor.transport_url.as_str(),
+                        )
+                    });
                     remote.push(addon_view(descriptor, installed));
                 }
             }
@@ -1806,12 +1851,21 @@ fn project_addon_details(model: &AppModel) -> Option<AddonDetailsView> {
         });
     };
     let manifest = &descriptor.manifest;
-    let installed = model
-        .ctx
-        .profile
-        .addons
-        .iter()
-        .any(|addon| addon.transport_url == selected.transport_url);
+    let installed = model.ctx.profile.addons.iter().any(|addon| {
+        crate::community_addons::addon_matches(
+            addon.transport_url.as_str(),
+            selected.transport_url.as_str(),
+        )
+    });
+    let configuration_url =
+        if manifest.behavior_hints.configurable || manifest.behavior_hints.configuration_required {
+            let candidate = transport_url.replace("manifest.json", "configure");
+            crate::community_addons::validate_configuration_url(&transport_url, &candidate)
+                .ok()
+                .map(|url| url.to_string())
+        } else {
+            None
+        };
     Some(AddonDetailsView {
         transport_url,
         name: manifest.name.clone(),
@@ -1841,6 +1895,7 @@ fn project_addon_details(model: &AppModel) -> Option<AddonDetailsView> {
         latest_version,
         configuration_required: manifest.behavior_hints.configuration_required,
         configurable: manifest.behavior_hints.configurable,
+        configuration_url,
         loading: false,
         error: None,
     })

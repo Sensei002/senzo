@@ -1561,31 +1561,90 @@ impl SenzoApp {
         let direct = self.snapshot.direct_sources.clone();
         let mut content = div().w_full().flex().flex_col().gap(px(18.0));
 
+        let enabled_provider_count = plugins
+            .config
+            .providers
+            .iter()
+            .filter(|p| p.enabled)
+            .count();
+        let total_provider_count = plugins.config.providers.len();
+
         content = content.child(section_heading(
             "Nuvio-compatible plugin providers",
-            if plugins.config.enabled {
-                "ENABLED"
-            } else {
-                "DISABLED"
-            },
+            &format!(
+                "{} · {}/{} enabled",
+                if plugins.config.enabled {
+                    "ENABLED"
+                } else {
+                    "DISABLED"
+                },
+                enabled_provider_count,
+                total_provider_count
+            ),
         ));
         content = content.child(
-            div().w_full().flex().items_center().justify_between().gap(px(12.0))
-                .child(div().flex_1().flex().flex_col().gap(px(3.0))
-                    .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_primary())).child("Provider execution"))
-                    .child(div().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Nuvio-compatible JavaScript runs in a bounded QuickJS sandbox. Installing a repository never executes its scripts.")))
+            div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
                 .child(
-                    secondary_button("plugins-master-toggle", if plugins.config.enabled { "Disable providers" } else { "Enable providers" })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.send(ServiceCommand::PluginSetMaster(!this.snapshot.plugins.config.enabled));
-                            cx.notify();
-                        }))
+                    div()
+                        .flex_1()
+                        .min_w(px(260.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::text_primary()))
+                                .child("Provider execution"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(theme::text_muted()))
+                                .child("Nuvio-compatible JavaScript runs in a bounded QuickJS sandbox. Installing a repository never executes its scripts."),
+                        ),
                 )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            secondary_button(
+                                "plugins-master-toggle",
+                                if plugins.config.enabled { "Disable providers" } else { "Enable providers" },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.send(ServiceCommand::PluginSetMaster(!this.snapshot.plugins.config.enabled));
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            secondary_button("plugins-enable-all", "Enable all sources").on_click(cx.listener(|this, _, _, cx| {
+                                this.send(ServiceCommand::PluginSetAllProvidersEnabled { enabled: true });
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            secondary_button("plugins-disable-all", "Disable all sources").on_click(cx.listener(|this, _, _, cx| {
+                                this.send(ServiceCommand::PluginSetAllProvidersEnabled { enabled: false });
+                                cx.notify();
+                            })),
+                        ),
+                ),
         );
         content = content.child(
             div()
                 .w_full()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
@@ -1597,28 +1656,34 @@ impl SenzoApp {
                         .child("Group sources by repository"),
                 )
                 .child(
-                    secondary_button(
-                        "plugins-group-toggle",
-                        if plugins.config.group_by_repository {
-                            "Grouped"
-                        } else {
-                            "Flat list"
-                        },
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(ServiceCommand::PluginSetGrouped(
-                            !this.snapshot.plugins.config.group_by_repository,
-                        ));
-                        cx.notify();
-                    })),
-                )
-                .child(
-                    secondary_button("plugins-refresh-all", "Refresh all").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.send(ServiceCommand::PluginRefreshAll);
-                            cx.notify();
-                        },
-                    )),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            secondary_button(
+                                "plugins-group-toggle",
+                                if plugins.config.group_by_repository {
+                                    "Grouped"
+                                } else {
+                                    "Flat list"
+                                },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.send(ServiceCommand::PluginSetGrouped(
+                                    !this.snapshot.plugins.config.group_by_repository,
+                                ));
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            secondary_button("plugins-refresh-all", "Refresh all").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.send(ServiceCommand::PluginRefreshAll);
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
                 ),
         );
 
@@ -1630,8 +1695,11 @@ impl SenzoApp {
             &self.plugin_repo_focus,
         )
         .flex_1()
+        .min_w(px(220.0))
         .on_click(cx.listener(|this, _, window, cx| {
             this.plugin_repo_focused = true;
+            this.plugin_provider_search_focused = false;
+            this.plugin_settings_focused = false;
             window.focus(&this.plugin_repo_focus, cx);
             cx.notify();
         }))
@@ -1676,6 +1744,7 @@ impl SenzoApp {
             panel()
                 .p(px(14.0))
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(10.0))
                 .child(repo_input)
@@ -1711,7 +1780,10 @@ impl SenzoApp {
             let url = repository.manifest_url.clone();
             let toggle_url = url.clone();
             let refresh_url = url.clone();
+            let refresh_url_busy = url.clone();
             let remove_url = url.clone();
+            let enable_all_url = url.clone();
+            let disable_all_url = url.clone();
             let repository_enabled = repository.enabled;
             let provider_count = plugins
                 .config
@@ -1719,12 +1791,19 @@ impl SenzoApp {
                 .iter()
                 .filter(|provider| provider.repository_url == url)
                 .count();
+            let enabled_count = plugins
+                .config
+                .providers
+                .iter()
+                .filter(|provider| provider.repository_url == url && provider.enabled)
+                .count();
             let status = plugins
                 .repository_status
                 .iter()
                 .find(|(key, _)| key == &url)
                 .map(|(_, status)| status.clone())
                 .unwrap_or_default();
+            let is_refreshing = status.busy;
             content = content.child(
                 panel()
                     .p(px(14.0))
@@ -1735,13 +1814,14 @@ impl SenzoApp {
                         div()
                             .w_full()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_between()
                             .gap(px(12.0))
                             .child(
                                 div()
                                     .flex_1()
-                                    .min_w(px(0.0))
+                                    .min_w(px(220.0))
                                     .flex()
                                     .flex_col()
                                     .gap(px(3.0))
@@ -1757,29 +1837,31 @@ impl SenzoApp {
                                             .text_size(px(10.0))
                                             .text_color(rgb(theme::text_muted()))
                                             .child(format!(
-                                                "{} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {} provider(s)",
-                                                repository.version, provider_count
+                                                "{} · {}/{} provider(s) enabled",
+                                                repository.version, enabled_count, provider_count
                                             )),
                                     ),
                             )
                             .child(
-                                secondary_button(
-                                    format!("plugin-repo-toggle-{index}"),
-                                    if repository.enabled {
-                                        "Enabled"
-                                    } else {
-                                        "Disabled"
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.send(ServiceCommand::PluginSetRepositoryEnabled {
-                                            url: toggle_url.clone(),
-                                            enabled: !repository_enabled,
-                                        });
-                                        cx.notify();
-                                    },
-                                )),
+                                div().flex().flex_wrap().gap(px(8.0)).child(
+                                    secondary_button(
+                                        format!("plugin-repo-toggle-{index}"),
+                                        if repository.enabled {
+                                            "Repo enabled"
+                                        } else {
+                                            "Repo disabled"
+                                        },
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.send(ServiceCommand::PluginSetRepositoryEnabled {
+                                                url: toggle_url.clone(),
+                                                enabled: !repository_enabled,
+                                            });
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
                             ),
                     )
                     .child(
@@ -1806,15 +1888,69 @@ impl SenzoApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap(px(8.0))
                             .child(
-                                secondary_button(format!("plugin-repo-refresh-{index}"), "Refresh")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                secondary_button(
+                                    format!("plugin-repo-refresh-{index}"),
+                                    if is_refreshing {
+                                        "Refreshing..."
+                                    } else {
+                                        "Refresh"
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        let busy = this
+                                            .snapshot
+                                            .plugins
+                                            .repository_status
+                                            .iter()
+                                            .find(|(key, _)| key == &refresh_url_busy)
+                                            .is_some_and(|(_, status)| status.busy);
+                                        if busy {
+                                            return;
+                                        }
                                         this.send(ServiceCommand::PluginRefreshRepository(
                                             refresh_url.clone(),
                                         ));
                                         cx.notify();
-                                    })),
+                                    },
+                                )),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("plugin-repo-enable-all-{index}"),
+                                    "Enable all",
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(
+                                            ServiceCommand::PluginSetRepositoryProvidersEnabled {
+                                                url: enable_all_url.clone(),
+                                                enabled: true,
+                                            },
+                                        );
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                secondary_button(
+                                    format!("plugin-repo-disable-all-{index}"),
+                                    "Disable all",
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.send(
+                                            ServiceCommand::PluginSetRepositoryProvidersEnabled {
+                                                url: disable_all_url.clone(),
+                                                enabled: false,
+                                            },
+                                        );
+                                        cx.notify();
+                                    },
+                                )),
                             )
                             .child(
                                 secondary_button(format!("plugin-repo-remove-{index}"), "Remove")
@@ -1829,14 +1965,184 @@ impl SenzoApp {
             );
         }
 
-        content = content.child(section_heading(
-            "Providers",
-            &format!("{} available", plugins.config.providers.len()),
-        ));
-        if plugins.config.providers.is_empty() {
-            content = content.child(state_panel("No plugin providers loaded", "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.", theme::text_secondary()));
+        let search_input = text_input_shell(
+            "plugin-provider-search",
+            &self.plugin_provider_search,
+            "Search providers by name or description",
+            self.plugin_provider_search_focused,
+            &self.plugin_provider_search_focus,
+        )
+        .flex_1()
+        .min_w(px(220.0))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.plugin_provider_search_focused = true;
+            this.plugin_repo_focused = false;
+            this.plugin_settings_focused = false;
+            window.focus(&this.plugin_provider_search_focus, cx);
+            cx.notify();
+        }))
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            match event.keystroke.key.as_str() {
+                "backspace" => {
+                    cx.stop_propagation();
+                    this.plugin_provider_search.pop();
+                    cx.notify();
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    this.plugin_provider_search.clear();
+                    this.plugin_provider_search_focused = false;
+                    cx.notify();
+                }
+                _ => {
+                    if let Some(ch) = event.keystroke.key_char.as_deref()
+                        && !ch.is_empty()
+                        && !event.keystroke.modifiers.control
+                        && !event.keystroke.modifiers.platform
+                        && !event.keystroke.modifiers.alt
+                    {
+                        cx.stop_propagation();
+                        this.plugin_provider_search.push_str(ch);
+                        cx.notify();
+                    }
+                }
+            }
+        }));
+
+        let type_options = ["all", "movie", "series", "anime", "tv"];
+        let enabled_options = ["all", "enabled", "disabled"];
+        let mut repo_options = vec!["all".to_owned()];
+        for repo in &plugins.config.repositories {
+            repo_options.push(repo.manifest_url.clone());
         }
+        if !repo_options.iter().any(|v| v == &self.plugin_filter_repo) {
+            self.plugin_filter_repo = "all".to_owned();
+        }
+
+        let mut filter_row = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.0))
+            .items_center()
+            .child(search_input);
+        for opt in type_options {
+            let selected = self.plugin_filter_type == opt;
+            let value = opt.to_owned();
+            filter_row = filter_row.child(
+                secondary_button(
+                    format!("plugin-filter-type-{opt}"),
+                    if opt == "all" { "All types" } else { opt },
+                )
+                .when(selected, |d| {
+                    d.bg(rgb(theme::accent())).text_color(rgb(0x041216))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.plugin_filter_type = value.clone();
+                    cx.notify();
+                })),
+            );
+        }
+        for opt in enabled_options {
+            let selected = self.plugin_filter_enabled == opt;
+            let value = opt.to_owned();
+            let label = match opt {
+                "all" => "All states",
+                "enabled" => "Enabled only",
+                "disabled" => "Disabled only",
+                _ => opt,
+            };
+            filter_row = filter_row.child(
+                secondary_button(format!("plugin-filter-enabled-{opt}"), label)
+                    .when(selected, |d| {
+                        d.bg(rgb(theme::accent())).text_color(rgb(0x041216))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.plugin_filter_enabled = value.clone();
+                        cx.notify();
+                    })),
+            );
+        }
+        for (repo_index, opt) in repo_options.iter().enumerate() {
+            let selected = &self.plugin_filter_repo == opt;
+            let value = opt.clone();
+            let label = if opt == "all" {
+                "All repos".to_owned()
+            } else {
+                plugins
+                    .config
+                    .repositories
+                    .iter()
+                    .find(|r| &r.manifest_url == opt)
+                    .map(|r| r.name.clone())
+                    .unwrap_or_else(|| opt.clone())
+            };
+            filter_row = filter_row.child(
+                secondary_button(format!("plugin-filter-repo-{repo_index}"), label)
+                    .when(selected, |d| {
+                        d.bg(rgb(theme::accent())).text_color(rgb(0x041216))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.plugin_filter_repo = value.clone();
+                        cx.notify();
+                    })),
+            );
+        }
+
+        content = content.child(
+            panel()
+                .p(px(14.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Provider filters"),
+                )
+                .child(filter_row),
+        );
+
+        let query = self.plugin_provider_search.trim().to_lowercase();
         let mut provider_indices = (0..plugins.config.providers.len()).collect::<Vec<_>>();
+        provider_indices.retain(|index| {
+            let provider = &plugins.config.providers[*index];
+            if self.plugin_filter_enabled == "enabled" && !provider.enabled {
+                return false;
+            }
+            if self.plugin_filter_enabled == "disabled" && provider.enabled {
+                return false;
+            }
+            if self.plugin_filter_type != "all"
+                && !provider
+                    .supported_types
+                    .iter()
+                    .any(|t| t.eq_ignore_ascii_case(&self.plugin_filter_type))
+            {
+                return false;
+            }
+            if self.plugin_filter_repo != "all"
+                && provider.repository_url != self.plugin_filter_repo
+            {
+                return false;
+            }
+            if !query.is_empty() {
+                let hay = format!(
+                    "{} {} {} {} {}",
+                    provider.name,
+                    provider.description,
+                    provider.repository_url,
+                    provider.supported_types.join(" "),
+                    provider.languages.join(" ")
+                )
+                .to_lowercase();
+                if !hay.contains(&query) {
+                    return false;
+                }
+            }
+            true
+        });
         if plugins.config.group_by_repository {
             provider_indices.sort_by_key(|index| {
                 plugins
@@ -1849,6 +2155,34 @@ impl SenzoApp {
                     .unwrap_or(usize::MAX)
             });
         }
+
+        let filtered_enabled = provider_indices
+            .iter()
+            .filter(|index| plugins.config.providers[**index].enabled)
+            .count();
+        content = content.child(section_heading(
+            "Providers",
+            &format!(
+                "{} shown · {} enabled / {} total",
+                provider_indices.len(),
+                filtered_enabled,
+                total_provider_count
+            ),
+        ));
+        if plugins.config.providers.is_empty() {
+            content = content.child(state_panel(
+                "No plugin providers loaded",
+                "Refresh the built-in SENZO repository or add a compatible Nuvio/CloudStream repository. Providers stay inactive until you enable them.",
+                theme::text_secondary(),
+            ));
+        } else if provider_indices.is_empty() {
+            content = content.child(state_panel(
+                "No providers match the current filters",
+                "Clear the search or filter selections to see more providers.",
+                theme::text_secondary(),
+            ));
+        }
+
         let mut active_provider_repository: Option<String> = None;
         for index in provider_indices {
             let provider = &plugins.config.providers[index];
@@ -1869,9 +2203,15 @@ impl SenzoApp {
                     .iter()
                     .filter(|item| item.repository_url == provider.repository_url)
                     .count();
+                let enabled_in_repo = plugins
+                    .config
+                    .providers
+                    .iter()
+                    .filter(|item| item.repository_url == provider.repository_url && item.enabled)
+                    .count();
                 content = content.child(section_heading(
                     &repository_name,
-                    &format!("{count} provider(s)"),
+                    &format!("{enabled_in_repo}/{count} enabled"),
                 ));
             }
             let key = provider.key.clone();
@@ -1895,13 +2235,14 @@ impl SenzoApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_between()
                             .gap(px(10.0))
                             .child(
                                 div()
                                     .flex_1()
-                                    .min_w(px(0.0))
+                                    .min_w(px(220.0))
                                     .flex()
                                     .flex_col()
                                     .gap(px(2.0))
@@ -1920,19 +2261,78 @@ impl SenzoApp {
                                     ),
                             )
                             .child(
-                                secondary_button(
-                                    format!("plugin-provider-toggle-{index}"),
-                                    if enabled { "Enabled" } else { "Enable" },
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.send(ServiceCommand::PluginSetProviderEnabled {
-                                            key: toggle_key.clone(),
-                                            enabled: !enabled,
-                                        });
-                                        cx.notify();
-                                    },
-                                )),
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(8.0))
+                                    .child(
+                                        secondary_button(
+                                            format!("plugin-provider-toggle-{index}"),
+                                            if enabled { "Enabled" } else { "Enable" },
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.send(
+                                                    ServiceCommand::PluginSetProviderEnabled {
+                                                        key: toggle_key.clone(),
+                                                        enabled: !enabled,
+                                                    },
+                                                );
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                    .child({
+                                        let is_testing = status.busy;
+                                        secondary_button(
+                                            format!("plugin-provider-test-{index}"),
+                                            if is_testing {
+                                                "Testing..."
+                                            } else {
+                                                "Test script"
+                                            },
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                let busy = this
+                                                    .snapshot
+                                                    .plugins
+                                                    .provider_status
+                                                    .iter()
+                                                    .find(|(item, _)| item == &test_key)
+                                                    .is_some_and(|(_, item_status)| {
+                                                        item_status.busy
+                                                    });
+                                                if busy {
+                                                    return;
+                                                }
+                                                this.send(ServiceCommand::PluginTestProvider(
+                                                    test_key.clone(),
+                                                ));
+                                                cx.notify();
+                                            }),
+                                        )
+                                    })
+                                    .child(if provider.has_settings {
+                                        secondary_button(
+                                            format!("plugin-provider-settings-edit-{index}"),
+                                            "Settings",
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.plugin_settings_key =
+                                                    Some(settings_key.clone());
+                                                this.plugin_settings_input =
+                                                    provider_settings.clone();
+                                                this.plugin_settings_focused = true;
+                                                this.plugin_repo_focused = false;
+                                                this.plugin_provider_search_focused = false;
+                                                cx.notify();
+                                            }),
+                                        )
+                                    } else {
+                                        div()
+                                    }),
                             ),
                     )
                     .child(
@@ -1940,7 +2340,7 @@ impl SenzoApp {
                             .text_size(px(10.0))
                             .text_color(rgb(theme::text_muted()))
                             .child(format!(
-                                "{} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {}",
+                                "{} · {} · {}",
                                 provider.supported_types.join(", "),
                                 if provider.languages.is_empty() {
                                     "languages unspecified".to_owned()
@@ -1970,14 +2370,9 @@ impl SenzoApp {
                             .child(status.message)
                     })
                     .child(
-                        secondary_button(format!("plugin-provider-test-{index}"), "Test script")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ServiceCommand::PluginTestProvider(test_key.clone()));
-                                cx.notify();
-                            })),
-                    )
-                    .child(if provider.has_settings {
-                        if self.plugin_settings_key.as_deref() == Some(provider.key.as_str()) {
+                        if provider.has_settings
+                            && self.plugin_settings_key.as_deref() == Some(provider.key.as_str())
+                        {
                             let settings_input = text_input_shell(
                                 format!("plugin-provider-settings-{index}"),
                                 &self.plugin_settings_input,
@@ -1986,8 +2381,11 @@ impl SenzoApp {
                                 &self.plugin_settings_focus,
                             )
                             .flex_1()
+                            .min_w(px(220.0))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.plugin_settings_focused = true;
+                                this.plugin_provider_search_focused = false;
+                                this.plugin_repo_focused = false;
                                 window.focus(&this.plugin_settings_focus, cx);
                                 cx.notify();
                             }))
@@ -2032,6 +2430,7 @@ impl SenzoApp {
                             }));
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .items_center()
                                 .gap(px(8.0))
                                 .child(settings_input)
@@ -2057,24 +2456,9 @@ impl SenzoApp {
                                     )),
                                 )
                         } else {
-                            div().child(
-                                secondary_button(
-                                    format!("plugin-provider-settings-edit-{index}"),
-                                    "Settings",
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.plugin_settings_key = Some(settings_key.clone());
-                                        this.plugin_settings_input = provider_settings.clone();
-                                        this.plugin_settings_focused = false;
-                                        cx.notify();
-                                    },
-                                )),
-                            )
-                        }
-                    } else {
-                        div()
-                    }),
+                            div()
+                        },
+                    ),
             );
         }
 

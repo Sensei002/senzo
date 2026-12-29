@@ -9,6 +9,7 @@ use gpui_platform::application;
 mod app;
 mod backend;
 mod backup;
+mod community_addons;
 mod components;
 mod direct_sources;
 mod discord;
