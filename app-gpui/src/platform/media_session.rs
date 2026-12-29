@@ -6,6 +6,8 @@
 //! SENZO instance over the local single-instance command channel.
 
 use std::{
+    io::Read as _,
+    path::PathBuf,
     sync::mpsc::{self, Sender},
     time::Duration,
 };
@@ -187,6 +189,7 @@ impl Worker {
         cover_url: Option<&str>,
         duration: Duration,
     ) {
+        let resolved_cover = cover_url.and_then(resolve_cover_url);
         if let Some(controls) = self.controls.as_mut() {
             let duration_opt = if duration.is_zero() {
                 None
@@ -197,7 +200,7 @@ impl Worker {
                 title: Some(title),
                 artist: Some("SENZO"),
                 album,
-                cover_url,
+                cover_url: resolved_cover.as_deref().or(cover_url),
                 duration: duration_opt,
             });
             if let Err(error) = result {
@@ -310,4 +313,91 @@ fn send_local_command(command: &str) {
         let _ = stream.write_all(payload.as_bytes());
         let _ = stream.flush();
     });
+}
+
+fn resolve_cover_url(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("file://") {
+        return Some(trimmed.to_owned());
+    }
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return None;
+    }
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    use std::hash::{Hash, Hasher};
+    trimmed.hash(&mut hasher);
+    let hash = hasher.finish();
+
+    let ext = cover_extension_from_url(trimmed);
+    let cache_dir = std::env::temp_dir().join("senzo-gpui-media-covers");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let path: PathBuf = cache_dir.join(format!("{hash:016x}.{ext}"));
+    if path.is_file() {
+        return Some(path.to_string_lossy().into_owned());
+    }
+
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .user_agent("senzo-gpui/media-session")
+        .build()
+        .ok()?;
+    let mut response = client.get(trimmed).send().ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let ext = if content_type.contains("png") {
+        "png"
+    } else if content_type.contains("webp") {
+        "webp"
+    } else if content_type.contains("jpeg") || content_type.contains("jpg") {
+        "jpg"
+    } else {
+        ext
+    };
+    let path: PathBuf = cache_dir.join(format!("{hash:016x}.{ext}"));
+    if path.is_file() {
+        return Some(path.to_string_lossy().into_owned());
+    }
+
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; 8192];
+    let mut total = 0usize;
+    const MAX_COVER_BYTES: usize = 2 * 1024 * 1024;
+    loop {
+        let n = response.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        total += n;
+        if total > MAX_COVER_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+    }
+    if bytes.is_empty() {
+        return None;
+    }
+    std::fs::write(&path, bytes).ok()?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+fn cover_extension_from_url(url: &str) -> &'static str {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains(".png") {
+        "png"
+    } else if lower.contains(".webp") {
+        "webp"
+    } else {
+        "jpg"
+    }
 }

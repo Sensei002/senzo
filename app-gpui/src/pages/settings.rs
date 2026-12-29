@@ -254,6 +254,7 @@ impl SenzoApp {
                 div()
                     .flex()
                     .gap(px(8.0))
+                    .flex_wrap()
                     .child(
                         secondary_button("setting-reload-streaming-server", "Reload").on_click(
                             cx.listener(|this, _, _, cx| {
@@ -272,6 +273,17 @@ impl SenzoApp {
                                     this.send(ServiceCommand::ReloadStreamingServer);
                                     this.push_notice("Streaming server URL set to local default (http://127.0.0.1:11470/).".to_owned());
                                 }
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        secondary_button("setting-download-streaming-server", "Download server").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                let _ = std::process::Command::new("explorer")
+                                    .arg(crate::backend::STREAMING_SERVER_DOWNLOAD_URL)
+                                    .spawn();
+                                this.push_notice("Opened streaming server download page.".to_owned());
                                 cx.notify();
                             }),
                         ),
