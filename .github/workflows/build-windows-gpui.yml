@@ -1,4 +1,4 @@
-name: Windows GPUI development build
+﻿name: Windows GPUI development build
 
 on:
   workflow_dispatch:
@@ -15,6 +15,10 @@ on:
       - "app/src/paths.rs"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "vcpkg.json"
+      - "triplets/**"
+      - "vcpkg-overlays/**"
+      - "vendor/enginefs/**"
       - ".github/workflows/build-windows-gpui.yml"
 
 permissions:
@@ -27,19 +31,27 @@ concurrency:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 10
+  CARGO_HTTP_MULTIPLEXING: false
+  VCPKG_BINARY_SOURCES: "clear"
+  SENZO_MPV_CACHE_DIR: ${{ github.workspace }}/.senzo-mpv-cache
 
 jobs:
   windows-gpui:
-    name: Windows x64 · GPUI
+    name: Windows x64 Ã¢Â€Â” GPUI
     runs-on: windows-2025
     # The repository root .cargo/config.toml enables nightly-only
     # profile-scoped rustflags for the existing Slint workspace. Cargo reads
     # config from the working directory upward, so run the standalone GPUI
     # commands from runner.temp with an absolute manifest path to keep the
     # Rust 1.100.0 build isolated from that nightly configuration.
+    # VCPKG env vars are passed explicitly because runner.temp does not inherit
+    # the repo .cargo/config.toml env table.
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
       - name: Install GPUI-compatible Rust toolchain
         uses: dtolnay/rust-toolchain@master
@@ -48,12 +60,148 @@ jobs:
           targets: x86_64-pc-windows-msvc
           components: rustfmt
 
+      - name: Detect MSVC toolset version for native dependency cache
+        id: msvc-version
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+            throw "vswhere.exe not found: $vswhere"
+          }
+          $vsPath = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+          if ([string]::IsNullOrWhiteSpace($vsPath)) {
+            throw 'No Visual Studio installation with the x64 C++ toolset was found'
+          }
+          $toolsRoot = Join-Path $vsPath 'VC\Tools\MSVC'
+          $toolset = Get-ChildItem -LiteralPath $toolsRoot -Directory |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          if ($null -eq $toolset) {
+            throw "No versioned MSVC toolset directory found under $toolsRoot"
+          }
+          Write-Output "Detected MSVC toolset: $($toolset.Name)"
+          "version=$($toolset.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Restore vcpkg cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: vcpkg_installed
+          key: Windows-vcpkg-84bab45d-x86-64-v5-msvc-${{ steps.msvc-version.outputs.version }}-static-md-release-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
+          restore-keys: |
+            Windows-vcpkg-84bab45d-x86-64-v5-msvc-${{ steps.msvc-version.outputs.version }}-static-md-release-
+
+      - name: Prepare vcpkg with retries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $dir = Join-Path $env:GITHUB_WORKSPACE 'vcpkg'
+          $commit = '84bab45d415d22042bd0b9081aea57f362da3f35'
+          function Invoke-WithRetry {
+            param([string] $What, [scriptblock] $Action)
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              & $Action
+              if ($LASTEXITCODE -eq 0) { return }
+              Write-Output "$What failed with exit $LASTEXITCODE (attempt $attempt of 5)"
+              Start-Sleep -Seconds (5 * $attempt)
+            }
+            throw "$What did not succeed after 5 attempts"
+          }
+          if (-not (Test-Path (Join-Path $dir '.git'))) {
+            Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Invoke-WithRetry 'vcpkg clone' {
+              git clone https://github.com/microsoft/vcpkg.git -n $dir
+            }
+          }
+          Invoke-WithRetry 'vcpkg checkout' { git -C $dir checkout --force $commit }
+          if (-not (Test-Path (Join-Path $dir 'vcpkg.exe'))) {
+            Invoke-WithRetry 'vcpkg bootstrap' {
+              & (Join-Path $dir 'bootstrap-vcpkg.bat')
+            }
+          }
+          Write-Output "vcpkg ready at $commit"
+
+      - name: Install optimized static libtorrent
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: "84bab45d415d22042bd0b9081aea57f362da3f35"
+          vcpkgDirectory: "${{ github.workspace }}/vcpkg"
+          doNotUpdateVcpkg: true
+          vcpkgJsonGlob: "vcpkg.json"
+          runVcpkgInstall: true
+        env:
+          VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
+          VCPKG_DEFAULT_TRIPLET: x64-windows-v3-static-md-release
+          VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/triplets
+          VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
+
+      - name: Save vcpkg cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: vcpkg_installed
+          key: Windows-vcpkg-84bab45d-x86-64-v5-msvc-${{ steps.msvc-version.outputs.version }}-static-md-release-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             app-gpui -> app-gpui/target
           cache-on-failure: true
+
+      - name: Cache pinned MPV runtime
+        uses: actions/cache@v6
+        with:
+          path: .senzo-mpv-cache
+          key: Windows-mpv-${{ hashFiles('mpv.lock.json') }}
+
+      - name: Install compatible LLVM for autocxx bindings
+        shell: pwsh
+        run: |
+          $llvmVersion = '23.1.3'
+          $llvmBin = Join-Path $env:ProgramFiles 'LLVM\bin'
+          $libClang = Join-Path $llvmBin 'libclang.dll'
+          $clangExe = Join-Path $llvmBin 'clang.exe'
+          $msiSha256 = '5153f848ac87553118340f16f8d3cd4351d729bcba6e4785c6a4a9af29676de9'
+          function Get-ClangMajor {
+            if (-not (Test-Path $clangExe)) { return 0 }
+            $first = & $clangExe --version | Select-Object -First 1
+            if ($first -match 'clang version (\d+)') { return [int]$Matches[1] }
+            return 0
+          }
+          if ((Get-ClangMajor) -lt 22 -or -not (Test-Path $libClang)) {
+            $msi = Join-Path $env:RUNNER_TEMP "LLVM-$llvmVersion-win64.msi"
+            $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvmVersion/LLVM-$llvmVersion-win64.msi"
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              Write-Output "Downloading $url (attempt $attempt of 3)"
+              curl.exe --fail --location --silent --show-error --retry 3 --retry-delay 5 --connect-timeout 30 --output $msi $url
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $msi) -and
+                  (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -eq $msiSha256) { break }
+              Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
+              if ($attempt -lt 3) { Start-Sleep -Seconds 15 }
+            }
+            if (-not (Test-Path $msi)) { throw "Could not download LLVM $llvmVersion from $url" }
+            $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+            if ($hash -ne $msiSha256) { throw "LLVM $llvmVersion download checksum mismatch: $hash" }
+            Write-Output "Installing LLVM $llvmVersion"
+            $install = Start-Process -FilePath 'msiexec.exe' -Wait -PassThru -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart', 'ALLUSERS=1')
+            if ($install.ExitCode -ne 0 -and $install.ExitCode -ne 3010) {
+              throw "LLVM $llvmVersion installer failed with exit code $($install.ExitCode)"
+            }
+          }
+          if (-not (Test-Path $libClang)) {
+            throw "LLVM $llvmVersion installation is missing libclang.dll at $libClang"
+          }
+          if (-not (Test-Path $clangExe)) {
+            throw "LLVM $llvmVersion installation is missing clang.exe at $clangExe"
+          }
+          Write-Output "Using Clang from $clangExe"
+          & $clangExe --version
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LLVM_PATH=$(Split-Path $llvmBin -Parent)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Verify GPUI formatting
         working-directory: ${{ runner.temp }}
@@ -66,14 +214,24 @@ jobs:
       # Test in release + same target so compiled artifacts are reused by the build step.
       - name: Test GPUI service projection
         working-directory: ${{ runner.temp }}
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
+          VCPKGRS_TRIPLET: x64-windows-v3-static-md-release
+          VCPKG_DEFAULT_TRIPLET: x64-windows-v3-static-md-release
+          VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/triplets
+          VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
         run: cargo +1.100.0 test --release --bin senzo-gpui --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc
 
-      # GPUI uses senzo-storage's core-env bridge for the shared database and
-      # pure-Rust Stremio core environment. The native stream-server/libtorrent
-      # stack is only enabled by core-env's `in-process` feature, which the
-      # Slint app keeps and the GPUI package intentionally does not enable.
       - name: Build native GPUI executable
         working-directory: ${{ runner.temp }}
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
+          VCPKGRS_TRIPLET: x64-windows-v3-static-md-release
+          VCPKG_DEFAULT_TRIPLET: x64-windows-v3-static-md-release
+          VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/triplets
+          VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
         run: cargo +1.100.0 build --release --manifest-path "${{ github.workspace }}/app-gpui/Cargo.toml" --target x86_64-pc-windows-msvc
 
       - name: Upload GPUI development executable

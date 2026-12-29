@@ -523,6 +523,7 @@ struct ServiceHost {
     player_hwnd: Mutex<Option<isize>>,
     omniphony_unavailable: AtomicBool,
     discord: crate::discord::DiscordRpc,
+    stream_server: Mutex<Option<stream_server::ServerHandle>>,
 }
 
 #[derive(Clone, Default)]
@@ -823,6 +824,23 @@ impl ServiceHost {
                 .unwrap_or_else(PoisonError::into_inner)
                 .take(),
         );
+
+        let stream_server = self
+            .stream_server
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(mut server) = stream_server {
+            if let Err(error) = server.shutdown() {
+                logging::warn(&format!("stream-server was already stopped: {error}"));
+            }
+            match server.join() {
+                Ok(Some(source)) => logging::info(&format!("stream-server stopped: {source:?}")),
+                Ok(None) => logging::info("stream-server stopped"),
+                Err(error) => logging::warn(&format!("stream-server join failed: {error}")),
+            }
+        }
+
         let runtime = self.runtime.clone();
         let join = runtime.spawn(async {
             senzo_storage::db::close_and_checkpoint_db().await;
@@ -5732,12 +5750,53 @@ async fn snapshot_loop(
     }
 }
 
+fn start_embedded_stream_server() -> Option<stream_server::ServerHandle> {
+    let paths = senzo_storage::paths::get();
+    let server_cfg = stream_server::ServerConfig {
+        http_addr: std::net::SocketAddr::from(([127, 0, 0, 1], 11470)),
+        config_dir: Some(paths.streaming_server().to_path_buf()),
+        cache_dir: Some(paths.streaming_server_cache().to_path_buf()),
+        print_startup: true,
+        init_logging: false,
+        ..stream_server::ServerConfig::embedded()
+    };
+    logging::info("starting embedded streaming server (127.0.0.1:11470)");
+    match std::thread::Builder::new()
+        .name("senzo-gpui-stream-server".to_owned())
+        .spawn(move || stream_server::start(server_cfg))
+    {
+        Ok(join) => match join.join() {
+            Ok(Ok(handle)) => {
+                logging::info("embedded streaming server started");
+                Some(handle)
+            }
+            Ok(Err(error)) => {
+                logging::warn(&format!(
+                    "embedded streaming server unavailable (external server may already be running): {error}"
+                ));
+                None
+            }
+            Err(_) => {
+                logging::warn("embedded streaming server startup thread panicked");
+                None
+            }
+        },
+        Err(error) => {
+            logging::warn(&format!(
+                "could not spawn embedded streaming server thread: {error}"
+            ));
+            None
+        }
+    }
+}
+
 async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let paths = senzo_storage::paths::initialize()
         .context("could not initialize the SENZO application data directory")?;
     senzo_storage::db::init_db(paths.database())
         .await
         .context("could not open the existing SENZO local database")?;
+    let stream_server = start_embedded_stream_server();
 
     let credential_store: Arc<dyn credential_store::CredentialStore> =
         Arc::new(credential_store::PlatformCredentialStore::default());
@@ -5857,6 +5916,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         player_hwnd: Mutex::new(None),
         omniphony_unavailable: AtomicBool::new(false),
         discord,
+        stream_server: Mutex::new(stream_server),
     });
 
     let task = tokio::spawn(snapshot_loop(Arc::clone(&host), core.clone(), events));

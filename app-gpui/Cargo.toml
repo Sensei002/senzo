@@ -25,6 +25,7 @@ playback-mpv = { path = "../playback-mpv" }
 raw-window-handle = "0.6.2"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "blocking", "charset", "cookies", "stream"] }
 senzo-storage = { path = "../senzo-storage" }
+stream-server = { git = "https://github.com/stremio-native/stream-server.git", rev = "f585ab6eda9b1411034548c131bb0dc30c6f5f9e", package = "server" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 stremio-core = { git = "https://github.com/perpetus/stremio-core.git", rev = "4562b37be8ea788801e12c608a6aa3e43c646123", features = ["derive", "analytics", "env-future-send"] }
@@ -64,6 +65,10 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
 ] }
+
+[patch."https://github.com/stremio-native/stream-server.git"]
+# Same SENZO enginefs patch as the root workspace: first-byte/startup fix.
+enginefs = { path = "../vendor/enginefs" }
 
 # Keep this package independent from the existing Slint desktop workspace.
 [workspace]

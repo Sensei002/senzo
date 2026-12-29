@@ -202,15 +202,17 @@ impl AddonTab {
 pub enum SettingsSection {
     General,
     Playback,
+    Appearance,
     Profiles,
     Shortcuts,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::General,
         Self::Playback,
+        Self::Appearance,
         Self::Profiles,
         Self::Shortcuts,
         Self::About,
@@ -220,6 +222,7 @@ impl SettingsSection {
         match self {
             Self::General => "General",
             Self::Playback => "Player",
+            Self::Appearance => "Appearance",
             Self::Profiles => "Profiles",
             Self::Shortcuts => "Shortcuts",
             Self::About => "About",

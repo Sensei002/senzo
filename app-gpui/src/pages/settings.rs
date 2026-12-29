@@ -45,6 +45,7 @@ impl SenzoApp {
         let body = match self.settings_section {
             SettingsSection::General => self.render_settings_general(cx),
             SettingsSection::Playback => self.render_settings_playback(cx),
+            SettingsSection::Appearance => self.render_settings_appearance(cx),
             SettingsSection::Profiles => self.render_profiles_section(cx),
             SettingsSection::Shortcuts => self.render_shortcuts_modal(cx),
             SettingsSection::About => self.render_settings_about(cx),
@@ -1132,6 +1133,119 @@ impl SenzoApp {
             )
             .child(rows)
     }
+    fn render_settings_appearance(&self, cx: &mut Context<Self>) -> Div {
+        let path = gpui_theme_config_path();
+        let active = load_gpui_theme_config().unwrap_or_default();
+        let preset_name = active
+            .get("preset")
+            .and_then(|v| v.as_str())
+            .unwrap_or("SENZO Default")
+            .to_owned();
+        let json_preview =
+            serde_json::to_string_pretty(&active).unwrap_or_else(|_| "{}".to_owned());
+
+        panel()
+            .p(px(18.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(div().flex().flex_col().gap(px(2.0))
+                .child(div().text_size(px(16.0)).font_weight(FontWeight::BOLD).text_color(rgb(theme::TEXT_PRIMARY)).child("Appearance"))
+                .child(div().text_size(px(12.0)).text_color(rgb(theme::TEXT_SECONDARY)).child("Theme preset/export/import controls for the GPUI build. The SENZO navy/cyan identity remains the default."))
+            )
+            .child(info_line("Active preset", preset_name))
+            .child(info_line("Theme config", path.display().to_string()))
+            .child(
+                div().flex().flex_wrap().gap(px(8.0))
+                    .child(secondary_button("appearance-preset-default", "SENZO Default").on_click(cx.listener(|this, _, _, cx| {
+                        let preset = gpui_theme_preset("SENZO Default");
+                        match save_gpui_theme_config(&preset) {
+                            Ok(()) => this.push_notice("Theme preset saved (SENZO Default). Restart GPUI to apply static-token changes where applicable.".to_owned()),
+                            Err(e) => this.push_notice(format!("Could not save theme preset: {e}")),
+                        }
+                        cx.notify();
+                    })))
+                    .child(secondary_button("appearance-preset-oled", "OLED Black").on_click(cx.listener(|this, _, _, cx| {
+                        let preset = gpui_theme_preset("OLED Black");
+                        match save_gpui_theme_config(&preset) {
+                            Ok(()) => this.push_notice("Theme preset saved (OLED Black). Restart GPUI to apply static-token changes where applicable.".to_owned()),
+                            Err(e) => this.push_notice(format!("Could not save theme preset: {e}")),
+                        }
+                        cx.notify();
+                    })))
+                    .child(secondary_button("appearance-preset-slate", "Slate").on_click(cx.listener(|this, _, _, cx| {
+                        let preset = gpui_theme_preset("Slate");
+                        match save_gpui_theme_config(&preset) {
+                            Ok(()) => this.push_notice("Theme preset saved (Slate). Restart GPUI to apply static-token changes where applicable.".to_owned()),
+                            Err(e) => this.push_notice(format!("Could not save theme preset: {e}")),
+                        }
+                        cx.notify();
+                    })))
+            )
+            .child(
+                div().flex().flex_wrap().gap(px(8.0))
+                    .child(secondary_button("appearance-export", "Export theme JSON").on_click(cx.listener(|this, _, _, cx| {
+                        let Some(path) = rfd::FileDialog::new()
+                            .set_title("Export GPUI theme JSON")
+                            .set_file_name("senzo-gpui-theme.json")
+                            .add_filter("JSON", &["json"])
+                            .save_file() else { return; };
+                        let cfg = load_gpui_theme_config().unwrap_or_default();
+                        match std::fs::write(&path, serde_json::to_string_pretty(&cfg).unwrap_or_else(|_| "{}".to_owned())) {
+                            Ok(()) => this.push_notice(format!("Theme exported to {}", path.display())),
+                            Err(e) => this.push_notice(format!("Could not export theme: {e}")),
+                        }
+                        cx.notify();
+                    })))
+                    .child(secondary_button("appearance-import", "Import theme JSON").on_click(cx.listener(|this, _, _, cx| {
+                        let Some(path) = rfd::FileDialog::new()
+                            .set_title("Import GPUI theme JSON")
+                            .add_filter("JSON", &["json"])
+                            .pick_file() else { return; };
+                        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string())) {
+                            Ok(value) => {
+                                match save_gpui_theme_config(&value) {
+                                    Ok(()) => this.push_notice(format!("Theme imported from {}. Restart GPUI to apply static-token changes where applicable.", path.display())),
+                                    Err(e) => this.push_notice(format!("Could not save imported theme: {e}")),
+                                }
+                            }
+                            Err(e) => this.push_notice(format!("Could not import theme: {e}")),
+                        }
+                        cx.notify();
+                    })))
+                    .child(secondary_button("appearance-reset", "Reset theme").on_click(cx.listener(|this, _, _, cx| {
+                        let path = gpui_theme_config_path();
+                        match std::fs::remove_file(&path) {
+                            Ok(()) => this.push_notice("Theme reset to SENZO default. Restart GPUI to apply.".to_owned()),
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => this.push_notice("Theme is already default.".to_owned()),
+                            Err(e) => this.push_notice(format!("Could not reset theme: {e}")),
+                        }
+                        cx.notify();
+                    })))
+                    .child(secondary_button("appearance-open-config", "Open config folder").on_click(cx.listener(|this, _, _, cx| {
+                        let dir = senzo_storage::paths::get().root().to_path_buf();
+                        let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                        this.push_notice(format!("Opened {}", dir.display()));
+                        cx.notify();
+                    })))
+            )
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("Current GPUI shell uses static SENZO tokens for rendering. Theme JSON export/import/preset is persisted for parity and future hot-apply; full live token editor and custom window chrome editor remain follow-up work."),
+            )
+            .child(
+                panel()
+                    .p(px(12.0))
+                    .bg(rgb(theme::SURFACE_RAISED))
+                    .child(div().flex().flex_col().gap(px(6.0))
+                        .child(div().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::TEXT_SECONDARY)).child("Theme JSON (current)"))
+                        .child(div().text_size(px(10.0)).text_color(rgb(theme::TEXT_MUTED)).child(json_preview))
+                    )
+            )
+    }
+
     fn render_settings_about(&self, cx: &mut Context<Self>) -> Div {
         let version = if self.snapshot.settings.version.is_empty() {
             env!("CARGO_PKG_VERSION").to_owned()
@@ -2652,6 +2766,64 @@ impl SenzoApp {
         }
 
         content
+    }
+}
+
+fn gpui_theme_config_path() -> std::path::PathBuf {
+    senzo_storage::paths::get().root().join("gpui-theme.json")
+}
+
+fn load_gpui_theme_config() -> Result<serde_json::Value, String> {
+    let path = gpui_theme_config_path();
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn save_gpui_theme_config(value: &serde_json::Value) -> Result<(), String> {
+    let path = gpui_theme_config_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+fn gpui_theme_preset(name: &str) -> serde_json::Value {
+    match name {
+        "OLED Black" => serde_json::json!({
+            "preset": "OLED Black",
+            "background": "#000000",
+            "secondary_background": "#0A0A0A",
+            "card_background": "#101010",
+            "card_border": "#242424",
+            "accent": "#3AD7F2",
+            "text_primary": "#F2F5FA",
+            "text_secondary": "#A0A8B5",
+            "text_muted": "#707888",
+        }),
+        "Slate" => serde_json::json!({
+            "preset": "Slate",
+            "background": "#0B1016",
+            "secondary_background": "#121924",
+            "card_background": "#151D2A",
+            "card_border": "#2A3445",
+            "accent": "#7DD3FC",
+            "text_primary": "#EAF0F8",
+            "text_secondary": "#A8B4C7",
+            "text_muted": "#7E8A9C",
+        }),
+        _ => serde_json::json!({
+            "preset": "SENZO Default",
+            "background": "#05070B",
+            "secondary_background": "#0A0F18",
+            "card_background": "#0D1420",
+            "card_border": "#1D2836",
+            "accent": "#3AD7F2",
+            "accent_hover": "#17A8C4",
+            "text_primary": "#E9EEF7",
+            "text_secondary": "#97A4B8",
+            "text_muted": "#6F7C8F",
+        }),
     }
 }
 
