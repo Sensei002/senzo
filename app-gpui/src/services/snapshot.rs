@@ -1816,6 +1816,11 @@ fn project_addons(model: &AppModel) -> AddonsSnapshot {
         remote_loading,
         remote_has_next: model.remote_addons.selectable.next_page.is_some(),
         remote_error,
+        directory: Vec::new(),
+        directory_loading: false,
+        directory_has_next: false,
+        directory_error: None,
+        directory_page: 1,
         details,
     }
 }

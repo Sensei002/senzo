@@ -348,6 +348,7 @@ impl PluginsService {
                     message: message.into(),
                     error,
                     checked_at: Some(chrono::Utc::now().timestamp()),
+                    busy: false,
                 },
             );
     }
@@ -1340,8 +1341,9 @@ mod tests {
             manifest_url: "https://repo.example/manifest.json".to_owned(),
             name: "Repo".to_owned(),
             version: "1".to_owned(),
+            description: String::new(),
+            last_updated: 0,
             enabled: true,
-            installed_at: 0,
         });
         config.providers.push(PluginProvider {
             key: "a".to_owned(),

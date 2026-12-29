@@ -1770,10 +1770,9 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             page,
             append,
         } => {
-            let include_nsfw = core
-                .model()
-                .ok()
-                .is_some_and(|model| model.ctx.profile.settings.addons_adult_unlocked());
+            // NSFW directory unlock is owner-PIN gated in the UI; default to
+            // excluded until that flow is wired in GPUI.
+            let include_nsfw = false;
             host.update_extras(|extras| {
                 extras.addon_directory_loading = true;
                 extras.addon_directory_error = None;
@@ -6074,6 +6073,11 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         active_profile_id: profile_id.clone(),
         player: Default::default(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        addon_directory: Vec::new(),
+        addon_directory_loading: false,
+        addon_directory_has_next: false,
+        addon_directory_error: None,
+        addon_directory_page: 1,
     };
     let mut initial_snapshot = match core.model() {
         Ok(model) => build_snapshot_full(

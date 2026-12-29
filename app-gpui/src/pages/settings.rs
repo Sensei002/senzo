@@ -2313,25 +2313,25 @@ impl SenzoApp {
                                             }),
                                         )
                                     })
-                                    .child(if provider.has_settings {
-                                        secondary_button(
-                                            format!("plugin-provider-settings-edit-{index}"),
-                                            "Settings",
+                                    .when(provider.has_settings, |row| {
+                                        row.child(
+                                            secondary_button(
+                                                format!("plugin-provider-settings-edit-{index}"),
+                                                "Settings",
+                                            )
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.plugin_settings_key =
+                                                        Some(settings_key.clone());
+                                                    this.plugin_settings_input =
+                                                        provider_settings.clone();
+                                                    this.plugin_settings_focused = true;
+                                                    this.plugin_repo_focused = false;
+                                                    this.plugin_provider_search_focused = false;
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
-                                        .on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.plugin_settings_key =
-                                                    Some(settings_key.clone());
-                                                this.plugin_settings_input =
-                                                    provider_settings.clone();
-                                                this.plugin_settings_focused = true;
-                                                this.plugin_repo_focused = false;
-                                                this.plugin_provider_search_focused = false;
-                                                cx.notify();
-                                            }),
-                                        )
-                                    } else {
-                                        div()
                                     }),
                             ),
                     )
