@@ -122,7 +122,7 @@ impl TrayStats {
         if torrents == 0 {
             "Stream Server - Idle".to_string()
         } else {
-            format!("Stream Server\n↓ {} | ↑ {} | {} peers", down, up, peers)
+            format!("Stream Server\nâ†“ {} | â†‘ {} | {} peers", down, up, peers)
         }
     }
 
@@ -130,7 +130,7 @@ impl TrayStats {
         let down = format_speed(self.download_speed());
         let up = format_speed(self.upload_speed());
         let peers = self.peers();
-        format!("↓ {} | ↑ {} | {} peers", down, up, peers)
+        format!("â†“ {} | â†‘ {} | {} peers", down, up, peers)
     }
 }
 
@@ -149,7 +149,7 @@ pub fn format_speed(bytes_per_sec: f64) -> String {
 
 pub fn load_icon() -> anyhow::Result<Icon> {
     // Load 48x48 PNG icon for tray (works better with DPI scaling)
-    let icon_bytes = include_bytes!("../../icons/icon_48.png");
+    let icon_bytes = include_bytes!("../icons/icon_48.png");
     let img = image::load_from_memory(icon_bytes)
         .context("Failed to decode icon")?
         .into_rgba8();
@@ -177,7 +177,7 @@ pub fn create_system_tray(event_loop: &EventLoop<UserEvent>) -> anyhow::Result<T
 
     // --- Header: app icon + "Stream Server" (disabled) ---
     // Resize to 16x16 for menu item display
-    let icon_bytes = include_bytes!("../../icons/icon_48.png");
+    let icon_bytes = include_bytes!("../icons/icon_48.png");
     let img = image::load_from_memory(icon_bytes)
         .context("Failed to decode header icon")?
         .resize_exact(16, 16, image::imageops::FilterType::Lanczos3)
@@ -188,7 +188,7 @@ pub fn create_system_tray(event_loop: &EventLoop<UserEvent>) -> anyhow::Result<T
     let header_item = IconMenuItem::new("Stream Server", false, Some(header_icon), None);
 
     // --- Stats display (disabled - just for showing info) ---
-    let stats_item = MenuItem::new("↓ -- | ↑ -- | 0 peers", false, None);
+    let stats_item = MenuItem::new("â†“ -- | â†‘ -- | 0 peers", false, None);
 
     // --- Action items ---
     let open_item = MenuItem::new("Open Stremio Web", true, None);
