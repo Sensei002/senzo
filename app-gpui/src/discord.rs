@@ -1,4 +1,4 @@
-﻿use discord_rich_presence::{DiscordIpc, DiscordIpcClient, activity};
+use discord_rich_presence::{DiscordIpc, DiscordIpcClient, activity};
 use std::{
     sync::mpsc::{self, RecvTimeoutError, Sender},
     time::{Duration, Instant},
@@ -11,13 +11,14 @@ use std::{
 /// instead of borrowing another application's identity.
 const DISCORD_APP_ID: Option<&str> = option_env!("SENZO_DISCORD_APP_ID");
 
-/// Uploaded Rich Presence asset key, or an external HTTPS image. The
-/// fallback is intentionally SENZO-branded; the legacy logo asset was removed.
+/// Uploaded Rich Presence asset key, or an external HTTPS image. Uses the
+/// official SENZO logo asset from the main branch as the default fallback.
 const SENZO_FALLBACK_IMAGE: &str = match option_env!("SENZO_DISCORD_FALLBACK_IMAGE") {
     Some(image) => image,
     None => DEFAULT_SENZO_FALLBACK_IMAGE,
 };
-const DEFAULT_SENZO_FALLBACK_IMAGE: &str = "https://raw.githubusercontent.com/Sensei002/senzo/development/app/ui/assets/images/senzo-logo.png";
+const DEFAULT_SENZO_FALLBACK_IMAGE: &str =
+    "https://raw.githubusercontent.com/Sensei002/senzo/main/app/ui/assets/images/senzo-logo.png";
 
 fn fallback_image() -> &'static str {
     let configured = SENZO_FALLBACK_IMAGE.trim();

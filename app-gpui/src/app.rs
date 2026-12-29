@@ -1611,11 +1611,10 @@ impl SenzoApp {
             .gap(px(12.0))
             .flex_none()
             .child(
-                div()
-                    .text_size(px(24.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::accent()))
-                    .child("SENZO"),
+                senzo_brand_logo()
+                    .w(px(132.0))
+                    .h(px(42.0))
+                    .object_fit(gpui::ObjectFit::Contain),
             )
             .children(brand_meta)
             .children(profile_meta);
@@ -2613,6 +2612,17 @@ enum DeepLinkAction {
         video_id: Option<String>,
     },
     Search(String),
+}
+
+fn senzo_brand_logo() -> gpui::Img {
+    static LOGO: std::sync::OnceLock<std::sync::Arc<gpui::Image>> = std::sync::OnceLock::new();
+    let image = LOGO.get_or_init(|| {
+        std::sync::Arc::new(gpui::Image::from_bytes(
+            gpui::ImageFormat::Png,
+            include_bytes!("../assets/images/senzo-logo.png").to_vec(),
+        ))
+    });
+    gpui::img(image.clone())
 }
 
 fn parse_stremio_deep_link(raw: &str) -> Option<DeepLinkAction> {
