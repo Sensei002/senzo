@@ -25,6 +25,7 @@ enum Command {
     },
     Metadata {
         title: String,
+        album: Option<String>,
         cover_url: Option<String>,
         duration: Duration,
     },
@@ -61,10 +62,23 @@ impl MediaSession {
         let _ = self.commands.send(Command::Attach { hwnd });
     }
 
-    pub fn set_metadata(&self, title: &str, cover_url: Option<&str>, duration_secs: i64) {
+    pub fn set_metadata(
+        &self,
+        title: &str,
+        album: Option<&str>,
+        cover_url: Option<&str>,
+        duration_secs: i64,
+    ) {
         let _ = self.commands.send(Command::Metadata {
             title: title.to_owned(),
-            cover_url: cover_url.map(str::to_owned),
+            album: album
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned),
+            cover_url: cover_url
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned),
             duration: secs_to_duration(duration_secs),
         });
     }
@@ -91,7 +105,7 @@ struct Worker {
     controls: Option<MediaControls>,
     attached: bool,
     wake: Option<keepawake::KeepAwake>,
-    last_metadata: Option<(String, Option<String>, Duration)>,
+    last_metadata: Option<(String, Option<String>, Option<String>, Duration)>,
     last_playback: Option<(bool, Duration)>,
 }
 
@@ -111,9 +125,10 @@ impl Worker {
             Command::Attach { hwnd } => self.attach(hwnd),
             Command::Metadata {
                 title,
+                album,
                 cover_url,
                 duration,
-            } => self.set_metadata(title, cover_url, duration),
+            } => self.set_metadata(title, album, cover_url, duration),
             Command::Playback { playing, position } => self.set_playback(playing, position),
             Command::Clear => self.clear(),
         }
@@ -150,16 +165,28 @@ impl Worker {
         }
     }
 
-    fn set_metadata(&mut self, title: String, cover_url: Option<String>, duration: Duration) {
-        let key = (title.clone(), cover_url.clone(), duration);
+    fn set_metadata(
+        &mut self,
+        title: String,
+        album: Option<String>,
+        cover_url: Option<String>,
+        duration: Duration,
+    ) {
+        let key = (title.clone(), album.clone(), cover_url.clone(), duration);
         if self.last_metadata.as_ref() == Some(&key) {
             return;
         }
-        self.apply_metadata(&title, cover_url.as_deref(), duration);
+        self.apply_metadata(&title, album.as_deref(), cover_url.as_deref(), duration);
         self.last_metadata = Some(key);
     }
 
-    fn apply_metadata(&mut self, title: &str, cover_url: Option<&str>, duration: Duration) {
+    fn apply_metadata(
+        &mut self,
+        title: &str,
+        album: Option<&str>,
+        cover_url: Option<&str>,
+        duration: Duration,
+    ) {
         if let Some(controls) = self.controls.as_mut() {
             let duration_opt = if duration.is_zero() {
                 None
@@ -169,7 +196,7 @@ impl Worker {
             let result = controls.set_metadata(MediaMetadata {
                 title: Some(title),
                 artist: Some("SENZO"),
-                album: None,
+                album,
                 cover_url,
                 duration: duration_opt,
             });

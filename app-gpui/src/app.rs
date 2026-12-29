@@ -2,6 +2,7 @@
 //! toasts, modals, and keyboard shortcuts. Pages live in `pages/` and only
 //! render snapshots plus dispatch typed service commands.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -432,13 +433,17 @@ pub struct SenzoApp {
     pub(crate) player_seek_hover_seconds: Option<u64>,
     pub(crate) player_seek_hover_last_sent_ms: u64,
     pub(crate) player_panel: PlayerPanelTab,
+    // Update
+    pub(crate) updater: Arc<crate::updater::Updater>,
+    pub(crate) update_status: crate::updater::UpdateStatus,
+    pub(crate) installer_launcher: Arc<std::sync::Mutex<Option<crate::updater::InstallerLauncher>>>,
     // Background tasks
     pub(crate) _snapshot_task: Option<Task<()>>,
     pub(crate) _notice_task: Option<Task<()>>,
     pub(crate) _timer_task: Option<Task<()>>,
     pub(crate) _taskbar_task: Option<Task<()>>,
     pub(crate) media_session: Option<crate::platform::media_session::MediaSession>,
-    pub(crate) last_media_session_key: Option<(String, bool, u64)>,
+    pub(crate) last_media_session_key: Option<(String, bool, u64, Option<String>)>,
     pub(crate) _command_task: Option<Task<()>>,
     pub(crate) _quit_subscription: Option<Subscription>,
     pub(crate) _startup: Option<StartupContext>,
@@ -461,6 +466,8 @@ impl SenzoApp {
             .as_ref()
             .map(|backend| backend.snapshots.borrow().clone())
             .unwrap_or_default();
+        let (installer_request, installer_launcher) = crate::updater::installer_handoff();
+        let installer_launcher = Arc::new(std::sync::Mutex::new(Some(installer_launcher)));
         let mut app = Self {
             route: Route::Tab(Tab::Board),
             history: vec![Route::Tab(Tab::Board)],
@@ -538,6 +545,9 @@ impl SenzoApp {
             player_seek_hover_seconds: None,
             player_seek_hover_last_sent_ms: 0,
             player_panel: PlayerPanelTab::None,
+            updater: Arc::new(crate::updater::Updater::new(installer_request)),
+            update_status: crate::updater::UpdateStatus::default(),
+            installer_launcher,
             _snapshot_task: None,
             _notice_task: None,
             _timer_task: None,
@@ -564,11 +574,22 @@ impl SenzoApp {
         // Graceful shutdown: abort background work, close subscriptions and
         // checkpoint the shared SENZO database before the process exits.
         let quit_backend = app.backend.clone();
+        let quit_installer = app.installer_launcher.clone();
         app._quit_subscription = Some(cx.on_app_quit(move |_this, _cx| {
             let backend = quit_backend.clone();
+            let installer_launcher = quit_installer.clone();
             async move {
                 if let Some(backend) = backend {
                     backend.shutdown().await;
+                }
+                if let Some(launcher) = installer_launcher
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
+                    if let Err(error) = launcher.launch_pending() {
+                        logging::warn(&format!("failed to launch staged installer: {error:#}"));
+                    }
                 }
                 logging::info("application: quit complete");
             }
@@ -623,6 +644,8 @@ impl SenzoApp {
                             if let Some(session) = app.media_session.clone() {
                                 if app.snapshot.player.active {
                                     let title = app.snapshot.player.title.clone();
+                                    let subtitle = app.snapshot.player.subtitle.clone();
+                                    let poster = app.snapshot.player.poster.clone();
                                     let playing = !app.snapshot.player.paused;
                                     let position_secs =
                                         (app.snapshot.player.position_ms / 1000) as i64;
@@ -632,9 +655,15 @@ impl SenzoApp {
                                         title.clone(),
                                         playing,
                                         (app.snapshot.player.position_ms / 5000),
+                                        poster.clone(),
                                     );
                                     if app.last_media_session_key.as_ref() != Some(&key) {
-                                        session.set_metadata(&title, None, duration_secs);
+                                        session.set_metadata(
+                                            &title,
+                                            Some(subtitle.as_str()),
+                                            poster.as_deref(),
+                                            duration_secs,
+                                        );
                                         session.set_playback(playing, position_secs);
                                         app.last_media_session_key = Some(key);
                                     }
@@ -761,6 +790,8 @@ impl SenzoApp {
         if !app.onboarding_seen && app.startup_error.is_none() && !start_hidden {
             app.modal = Some(Modal::Onboarding);
         }
+
+        Self::maybe_upload_pending_crash_report();
 
         if let Some(command) = initial_command {
             app.handle_app_command(command, cx);
@@ -923,59 +954,127 @@ impl SenzoApp {
         });
     }
 
+    fn maybe_upload_pending_crash_report() {
+        let Some(endpoint) = crate::pages::settings::crash_report_endpoint() else {
+            return;
+        };
+        if !crate::logging::has_pending_crash_marker() {
+            return;
+        }
+        // Consume the marker before upload attempt to avoid repeated startup loops.
+        let marker = crate::logging::take_pending_crash_marker();
+        std::thread::spawn(move || {
+            match crate::pages::settings::upload_diagnostics_bundle(&endpoint) {
+                Ok(message) => {
+                    crate::logging::info(&format!("automatic crash report upload: {message}"));
+                }
+                Err(error) => {
+                    crate::logging::warn(&format!("automatic crash report upload failed: {error}"));
+                    // Preserve a marker for a later manual/next-start retry.
+                    if let Some(marker) = marker {
+                        let retry_path = senzo_storage::paths::get()
+                            .logs()
+                            .join("crash-report.pending.txt");
+                        let _ = std::fs::write(retry_path, marker);
+                    }
+                }
+            }
+        });
+    }
+
     pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
-        let current = env!("CARGO_PKG_VERSION").to_owned();
+        if self.update_status.checking || self.update_status.installing {
+            return;
+        }
+        self.update_status.checking = true;
+        self.update_status.last_error = None;
         self.push_notice("Checking for updates...".to_owned());
         cx.notify();
+        let updater = self.updater.clone();
         cx.spawn(async move |this, cx| {
-            let result = std::thread::spawn(move || {
-                let agent = reqwest::blocking::Client::builder()
-                    .user_agent(format!("senzo-gpui/{current}"))
-                    .timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .map_err(|error| error.to_string())?;
-                let response = agent
-                    .get("https://api.github.com/repos/Sensei002/senzo/releases/latest")
-                    .send()
-                    .map_err(|error| error.to_string())?;
-                let value: serde_json::Value =
-                    response.json().map_err(|error| error.to_string())?;
-                let tag = value
-                    .get("tag_name")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .trim_start_matches('v')
-                    .to_owned();
-                let url = value
-                    .get("html_url")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("https://github.com/Sensei002/senzo/releases")
-                    .to_owned();
-                Ok::<(String, String), String>((tag, url))
-            })
-            .join()
-            .unwrap_or_else(|_| Err("update check thread panicked".to_owned()));
-
+            let result = std::thread::spawn(move || updater.check())
+                .join()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("update check thread panicked")));
             let _ = this.update(cx, |app, cx| {
+                app.update_status.checking = false;
                 match result {
-                    Ok((latest, _url)) if latest.is_empty() => {
-                        app.push_notice("Could not determine latest release version.".to_owned());
+                    Ok(Some(update)) => {
+                        app.update_status.available_version = Some(update.version.clone());
+                        app.update_status.release_url = Some(update.release_url.clone());
+                        app.update_status.release_notes = Some(update.release_notes.clone());
+                        app.update_status.can_install = update.can_install;
+                        app.update_status.download_size = update.download_size;
+                        app.update_status.up_to_date = false;
+                        app.update_status.last_error = None;
+                        app.push_notice(format!(
+                            "Update available: v{} (current v{}).",
+                            update.version,
+                            env!("CARGO_PKG_VERSION")
+                        ));
                     }
-                    Ok((latest, url)) => {
-                        let current = env!("CARGO_PKG_VERSION");
-                        if latest != current {
-                            app.push_notice(format!(
-                                "Update available: v{latest} (current v{current}). Download: {url}"
-                            ));
-                        } else {
-                            app.push_notice(format!("SENZO is up to date (v{current})."));
-                        }
+                    Ok(None) => {
+                        app.update_status.available_version = None;
+                        app.update_status.release_url = None;
+                        app.update_status.release_notes = None;
+                        app.update_status.can_install = false;
+                        app.update_status.download_size = None;
+                        app.update_status.up_to_date = true;
+                        app.update_status.last_error = None;
+                        app.push_notice(format!(
+                            "SENZO is up to date (v{}).",
+                            env!("CARGO_PKG_VERSION")
+                        ));
                     }
                     Err(error) => {
-                        app.push_notice(format!("Update check failed: {error}"));
+                        app.update_status.last_error = Some(format!("{error:#}"));
+                        app.push_notice(format!("Update check failed: {error:#}"));
                     }
                 }
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn install_update(&mut self, cx: &mut Context<Self>) {
+        if self.update_status.checking || self.update_status.installing {
+            return;
+        }
+        if self.update_status.available_version.is_none() {
+            self.push_notice("No update is available to install.".to_owned());
+            cx.notify();
+            return;
+        }
+        self.update_status.installing = true;
+        self.update_status.last_error = None;
+        self.push_notice("Downloading update...".to_owned());
+        cx.notify();
+        let updater = self.updater.clone();
+        cx.spawn(async move |this, cx| {
+            let result = std::thread::spawn(move || updater.install())
+                .join()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("update install thread panicked")));
+            let _ = this.update(cx, |app, cx| {
+                app.update_status.installing = false;
+                match result {
+                    Ok(true) => {
+                        app.push_notice(
+                            "Update downloaded and verified. Restarting to install...".to_owned(),
+                        );
+                        cx.notify();
+                        // Quit; the staged installer is launched by the quit handler.
+                        cx.quit();
+                    }
+                    Ok(false) => {
+                        app.push_notice("Opened release page for this update.".to_owned());
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        app.update_status.last_error = Some(format!("{error:#}"));
+                        app.push_notice(format!("Update install failed: {error:#}"));
+                        cx.notify();
+                    }
+                }
             });
         })
         .detach();

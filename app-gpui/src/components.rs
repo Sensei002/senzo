@@ -484,8 +484,10 @@ pub fn poster_card(
         .gap(px(6.0))
         .cursor_pointer()
         .tab_index(0)
-        .hover(|style| style.opacity(0.9))
-        .active(|style| style.opacity(0.82))
+        .rounded(px(theme::RADIUS_CARD))
+        .p(px(4.0))
+        .hover(|style| style.opacity(0.96).bg(rgb(theme::SURFACE_RAISED)))
+        .active(|style| style.opacity(0.82).bg(rgb(theme::CARD_BACKGROUND)))
         .focus_visible(|style| style.border_color(rgb(theme::FOCUS_RING)))
         .child(artwork)
         .child(

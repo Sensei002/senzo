@@ -9,7 +9,7 @@ mod discover;
 mod library;
 mod player;
 mod search;
-mod settings;
+pub(crate) mod settings;
 
 use gpui::{Context, Div, div};
 

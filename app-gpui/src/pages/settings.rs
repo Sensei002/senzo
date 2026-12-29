@@ -1237,7 +1237,7 @@ impl SenzoApp {
                         this.push_notice("Choose a backup to restore...".to_owned());
                         cx.notify();
                     })))
-                    .child(secondary_button("settings-check-updates", "Check for updates").on_click(cx.listener(|this, _, _, cx| {
+                    .child(secondary_button("settings-check-updates", if self.update_status.checking { "Checking..." } else { "Check for updates" }).on_click(cx.listener(|this, _, _, cx| {
                         this.check_for_updates(cx);
                     })))
                     .child(secondary_button("settings-open-releases", "Open releases page").on_click(cx.listener(|this, _, _, cx| {
@@ -1252,6 +1252,48 @@ impl SenzoApp {
                         cx.notify();
                     })))
             )
+            .child({
+                let status = if self.update_status.installing {
+                    "Downloading and verifying update installer...".to_owned()
+                } else if let Some(version) = self.update_status.available_version.as_ref() {
+                    let size = self
+                        .update_status
+                        .download_size
+                        .map(|b| format!(" ({:.1} MB)", b as f64 / (1024.0 * 1024.0)))
+                        .unwrap_or_default();
+                    format!(
+                        "Update available: v{version}{size}. Current v{}.",
+                        env!("CARGO_PKG_VERSION")
+                    )
+                } else if self.update_status.up_to_date {
+                    format!("SENZO is up to date (v{}).", env!("CARGO_PKG_VERSION"))
+                } else if let Some(error) = self.update_status.last_error.as_ref() {
+                    format!("Update status: {error}")
+                } else {
+                    format!(
+                        "Current version: v{}. No update check performed yet.",
+                        env!("CARGO_PKG_VERSION")
+                    )
+                };
+                div()
+                    .text_size(px(12.0))
+                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .child(status)
+            })
+            .children(self.update_status.available_version.clone().map(|version| {
+                let label = if self.update_status.installing {
+                    "Installing update...".to_owned()
+                } else if self.update_status.can_install {
+                    format!("Download and install v{version}")
+                } else {
+                    "Open release page for update".to_owned()
+                };
+                primary_button("settings-install-update", label).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.install_update(cx);
+                    },
+                ))
+            }))
             .child(
                 div()
                     .text_size(px(12.0))
@@ -1261,7 +1303,7 @@ impl SenzoApp {
             )
             .child(bullet("Torrent/magnet/archive playback (including plugin torrent/info-hash streams) resolves through the configured streaming server when available. The native streaming-server/libtorrent stack is not bundled in this GPUI package, so those streams require a running/configured streaming server (Settings > General shows status/URL and can reload or set local default)."))
             .child(bullet("GPUI now manages plugin repositories/providers, Direct Sources, the persistent download queue, local media folders, command palette, onboarding, forwarded stremio deep links, profile PIN protection, local backup/restore/diagnostics export, and Discord Rich Presence toggle/activity sync."))
-            .child(bullet("Native Win32 tray icon/menu (Show/Quit), taskbar thumbnail play/pause+progress button, and SMTC/media-key integration (souvlaki + keepawake) are wired. Automatic in-app updater install flow and a full hot Theme Studio/custom window chrome editor remain platform-limited or pending (M11). Crash-report upload is manual and only active when SENZO_CRASH_REPORT_ENDPOINT is configured; no endpoint is configured by default."))
+            .child(bullet("Native Win32 tray icon/menu (Show/Quit), taskbar thumbnail play/pause+progress button, and SMTC/media-key integration (souvlaki + keepawake) are wired. Manifest-based update check/download/install is wired (stages installer and launches on quit). A full hot Theme Studio/custom window chrome editor remains pending (M11). Crash-report upload is manual from Settings and also auto-attempted on next startup when a crash marker exists; uploads run only when SENZO_CRASH_REPORT_ENDPOINT is configured (no endpoint/default upload)."))
             .child(bullet("Embedded-player seek thumbnails are wired in code; physical Windows QA (HDR/DPI/device-loss/low-end perf/keyboard display scaling) remains pending (M10/M13)."))
     }
 }
@@ -2619,7 +2661,7 @@ fn restart_app() {
     std::process::exit(0);
 }
 
-fn crash_report_endpoint() -> Option<String> {
+pub(crate) fn crash_report_endpoint() -> Option<String> {
     std::env::var("SENZO_CRASH_REPORT_ENDPOINT")
         .ok()
         .map(|value| value.trim().to_owned())
@@ -2671,7 +2713,7 @@ fn build_diagnostics_report() -> String {
     report
 }
 
-fn upload_diagnostics_bundle(endpoint: &str) -> Result<String, String> {
+pub(crate) fn upload_diagnostics_bundle(endpoint: &str) -> Result<String, String> {
     let url =
         url::Url::parse(endpoint).map_err(|error| format!("invalid endpoint URL: {error}"))?;
     if url.scheme() != "https" && url.scheme() != "http" {

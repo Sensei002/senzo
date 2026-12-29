@@ -25,6 +25,7 @@ mod services;
 mod single_instance;
 mod startup;
 mod theme;
+mod updater;
 
 use app::SenzoApp;
 pub use app::{Route, Tab};

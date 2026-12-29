@@ -116,9 +116,43 @@ fn install_panic_hook() {
             .map(|value| (*value).to_owned())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "non-string panic payload".to_owned());
-        error(&format!("panic at {location}: {payload}"));
+        let line = format!("panic at {location}: {payload}");
+        error(&line);
+        write_crash_marker(&line);
         previous(info);
     }));
+}
+
+fn crash_marker_path() -> Option<PathBuf> {
+    LOGGER
+        .get()
+        .map(|logger| logger.path().with_file_name("crash-report.pending.txt"))
+}
+
+fn write_crash_marker(message: &str) {
+    let Some(path) = crash_marker_path() else {
+        return;
+    };
+    let body = format!(
+        "SENZO GPUI crash marker\nversion: {}\nos: {}\narch: {}\ntime_utc: {}\nmessage: {}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        chrono::Utc::now().to_rfc3339(),
+        message
+    );
+    let _ = std::fs::write(path, body);
+}
+
+pub fn take_pending_crash_marker() -> Option<String> {
+    let path = crash_marker_path()?;
+    let content = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    Some(content)
+}
+
+pub fn has_pending_crash_marker() -> bool {
+    crash_marker_path().is_some_and(|path| path.is_file())
 }
 
 pub fn log(level: &str, message: &str) {

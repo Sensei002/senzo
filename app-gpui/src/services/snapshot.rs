@@ -623,6 +623,7 @@ pub struct PlayerSnapshot {
     pub loading: bool,
     pub title: String,
     pub subtitle: String,
+    pub poster: Option<String>,
     pub paused: bool,
     pub buffering: bool,
     pub seeking: bool,

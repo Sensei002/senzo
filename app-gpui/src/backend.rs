@@ -1,4 +1,4 @@
-//! GPUI-facing service host.
+﻿//! GPUI-facing service host.
 //!
 //! Owns the Tokio runtime, opens SENZO's existing local database, hydrates the
 //! real Stremio core buckets, constructs the same `AppModel` used by the Slint
@@ -540,6 +540,7 @@ struct PendingPlayback {
     start_at: Option<f64>,
     title: String,
     subtitle: String,
+    poster: Option<String>,
     headers: Vec<(String, String)>,
     core: CoreStreamContext,
     stream_source: String,
@@ -560,6 +561,7 @@ struct CoreStreamContext {
 struct PlayerMeta {
     title: String,
     subtitle: String,
+    poster: Option<String>,
     core: CoreStreamContext,
     subtitle_delay_ms: i64,
     audio_delay_ms: i64,
@@ -584,6 +586,7 @@ impl Default for PlayerMeta {
         Self {
             title: String::new(),
             subtitle: String::new(),
+            poster: None,
             core: CoreStreamContext::default(),
             subtitle_delay_ms: 0,
             audio_delay_ms: 0,
@@ -2187,7 +2190,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                     host.notice(
                         SnapshotTopic::LocalLibrary,
                         format!(
-                            "Added media folder {}. ScanningÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦",
+                            "Added media folder {}. ScanningÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦",
                             root.path.display()
                         ),
                     );
@@ -2894,7 +2897,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
                 meta.spatial_audio_requested = mode;
                 meta.spatial_audio_status = format!(
-                    "Applying {}Ã¢â‚¬Â¦",
+                    "Applying {}ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦",
                     player_features::spatial_audio_mode_label(mode)
                 );
                 let state = session
@@ -3379,6 +3382,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
         start_at: None,
         title: next_title.clone(),
         subtitle: String::new(),
+        poster: None,
         headers: Vec::new(),
         core: CoreStreamContext {
             active: true,
@@ -3400,6 +3404,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
                 loading: true,
                 title: pending.title.clone(),
                 subtitle: pending.subtitle.clone(),
+                poster: pending.poster.clone(),
                 volume: 1.0,
                 speed: 1.0,
                 status_message: "Resolving next episode through streaming server...".to_owned(),
@@ -3452,7 +3457,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
                 meta.core = pending.core.clone();
                 meta.stream_source = pending.stream_source.clone();
                 meta.stream_details = pending.stream_details.clone();
-                meta.status_message = "Loading next episodeÃ¢â‚¬Â¦".to_owned();
+                meta.status_message = "Loading next episodeÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦".to_owned();
                 meta.next_episode_title = None;
                 meta.can_play_next = false;
             }
@@ -3734,7 +3739,7 @@ fn player_snapshot_from_state_with_thumb(
             .unwrap_or_default();
         if let Some(language) = language.as_ref().filter(|value| !value.is_empty()) {
             if !label.is_empty() {
-                label.push_str(" Ã‚Â· ");
+                label.push_str(" Ãƒâ€šÃ‚Â· ");
             }
             label.push_str(language);
         }
@@ -3790,6 +3795,7 @@ fn player_snapshot_from_state_with_thumb(
         loading: state.loading || (!state.loaded && !ended),
         title: meta.title.clone(),
         subtitle: meta.subtitle.clone(),
+        poster: meta.poster.clone(),
         paused: state.paused,
         buffering: state.buffering,
         seeking: state.seeking,
@@ -4104,6 +4110,7 @@ async fn play_local_path(
         start_at: None,
         title,
         subtitle: "Local media".to_owned(),
+        poster: None,
         headers: Vec::new(),
         core: CoreStreamContext::default(),
         stream_source: "Local file".to_owned(),
@@ -4136,6 +4143,7 @@ async fn play_local_path(
             *meta = PlayerMeta {
                 title: pending.title.clone(),
                 subtitle: pending.subtitle.clone(),
+                poster: pending.poster.clone(),
                 stream_source: pending.stream_source.clone(),
                 stream_details: pending.stream_details.clone(),
                 subtitle_delay_ms: 0,
@@ -4250,6 +4258,7 @@ async fn play_torrent_stream(
             title
         },
         subtitle,
+        poster: None,
         headers: Vec::new(),
         core: CoreStreamContext::default(),
         stream_source: "Plugin torrent".to_owned(),
@@ -4344,6 +4353,7 @@ async fn play_external_stream(
             title
         },
         subtitle,
+        poster: None,
         headers: safe_headers,
         core: CoreStreamContext::default(),
         stream_source: "External URL".to_owned(),
@@ -4376,6 +4386,7 @@ async fn play_external_stream(
             *meta = PlayerMeta {
                 title: pending.title.clone(),
                 subtitle: pending.subtitle.clone(),
+                poster: pending.poster.clone(),
                 stream_source: pending.stream_source.clone(),
                 stream_details: pending.stream_details.clone(),
                 subtitle_delay_ms: 0,
@@ -4709,6 +4720,7 @@ async fn play_stream(
         meta_request: Option<ResourceRequest>,
         title: String,
         subtitle: String,
+        poster: Option<String>,
         start_at: Option<f64>,
         next_episode_title: Option<String>,
         can_play_next: bool,
@@ -4725,6 +4737,7 @@ async fn play_stream(
         let title = meta
             .map(|meta| meta.preview.name.clone())
             .unwrap_or_else(|| "SENZO".to_owned());
+        let poster = meta.and_then(|meta| meta.preview.poster.as_ref().map(|url| url.to_string()));
         let subtitle = details
             .selected
             .as_ref()
@@ -4776,6 +4789,7 @@ async fn play_stream(
             meta_request,
             title,
             subtitle,
+            poster,
             start_at,
             next_episode_title,
             can_play_next,
@@ -4818,6 +4832,7 @@ async fn play_stream(
         start_at: resolved.start_at,
         title: resolved.title,
         subtitle: resolved.subtitle,
+        poster: resolved.poster.clone(),
         headers: Vec::new(),
         core: CoreStreamContext {
             active: true,
@@ -4837,6 +4852,7 @@ async fn play_stream(
             loading: true,
             title: pending.title.clone(),
             subtitle: pending.subtitle.clone(),
+            poster: pending.poster.clone(),
             volume: 1.0,
             speed: 1.0,
             next_episode_title: next_episode_title.clone(),
@@ -5140,6 +5156,7 @@ async fn start_playback_session(
     let mut meta = PlayerMeta {
         title: pending.title.clone(),
         subtitle: pending.subtitle.clone(),
+        poster: pending.poster.clone(),
         core: pending.core.clone(),
         subtitle_scale_percent: u32::from(subtitles_size),
         subtitle_offset_percent: 5.0,
@@ -5150,7 +5167,7 @@ async fn start_playback_session(
         spatial_audio_applied: playback_mpv::SpatialAudioMode::Disabled,
         spatial_audio_status: String::new(),
         shader_tracker,
-        status_message: "Starting playbackÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦".to_owned(),
+        status_message: "Starting playback...".to_owned(),
         next_episode_title: None,
         can_play_next: false,
         stream_source: pending.stream_source.clone(),
@@ -5443,7 +5460,7 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         filename: job.filename,
         destination: job.destination.to_string_lossy().into_owned(),
         status: if let Some(error) = job.error_code {
-            format!("{status} Ãƒâ€šÃ‚Â· {error}")
+            format!("{status} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {error}")
         } else {
             status.to_owned()
         },
