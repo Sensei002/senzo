@@ -77,6 +77,9 @@ turso = { version = "0.7.2", default-features = false }
 # starts after the first piece so playback opens at a few percent instead of a
 # third of the bar. See vendor/enginefs/PATCHES.md.
 enginefs = { path = "vendor/enginefs" }
+# Respect STREAM_SERVER_SKIP_WINDOWS_RESOURCES=1 (set in .cargo/config.toml)
+# so embedding the server library does not inject duplicate Windows resources.
+server = { path = "vendor/server" }
 
 [patch.crates-io]
 # Slint 1.17 asks glutin for OpenGL without a version, which glutin maps to

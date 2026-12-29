@@ -69,6 +69,9 @@ windows = { version = "0.62", features = [
 [patch."https://github.com/stremio-native/stream-server.git"]
 # Same SENZO enginefs patch as the root workspace: first-byte/startup fix.
 enginefs = { path = "../vendor/enginefs" }
+# Respect STREAM_SERVER_SKIP_WINDOWS_RESOURCES=1 so embedding the server in
+# senzo-gpui does not inject a duplicate Windows manifest/icon resource.
+server = { path = "../vendor/server" }
 
 # Keep this package independent from the existing Slint desktop workspace.
 [workspace]
