@@ -654,6 +654,75 @@ impl SenzoApp {
             );
         }
 
+        let adult_unlocked = addons.directory_adult_unlocked;
+        let mut actions = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.0))
+            .child(
+                secondary_button("addon-dir-search", "Search directory").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.addon_directory_page = 1;
+                        this.addon_directory_loaded = true;
+                        this.send(ServiceCommand::LoadCommunityDirectory {
+                            sort: this.addon_directory_sort,
+                            category: crate::community_addons::category_slug(
+                                &this.addon_directory_category,
+                            )
+                            .map(str::to_owned)
+                            .or_else(|| {
+                                crate::community_addons::type_category_slug(
+                                    &this.addon_directory_type,
+                                )
+                                .map(str::to_owned)
+                            }),
+                            query: {
+                                let q = this.addon_search.trim();
+                                if q.is_empty() {
+                                    None
+                                } else {
+                                    Some(q.to_owned())
+                                }
+                            },
+                            page: 1,
+                            append: false,
+                        });
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                ghost_button("addon-dir-open-web", "Open directory site").on_click(cx.listener(
+                    |_, _, _, _| {
+                        let _ = open::that("https://stremio-addons.net");
+                    },
+                )),
+            );
+        if adult_unlocked {
+            actions = actions.child(
+                div()
+                    .px(px(10.0))
+                    .py(px(7.0))
+                    .rounded(px(theme::radius_sm()))
+                    .bg(rgb(theme::surface_3()))
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::success()))
+                    .child("Adult add-ons unlocked"),
+            );
+        } else {
+            actions = actions.child(
+                secondary_button("addon-dir-unlock-adult", "Unlock adult add-ons").on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.begin_profile_pin_prompt(
+                            this.snapshot.settings.active_profile_id.clone(),
+                            crate::app::ProfilePinAction::UnlockAdultDirectory,
+                        );
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+
         section = section.child(
             panel()
                 .p(px(14.0))
@@ -663,33 +732,7 @@ impl SenzoApp {
                 .child(div().text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(theme::text_primary())).child("Add-on Directory"))
                 .child(div().text_size(px(11.0)).text_color(rgb(theme::text_muted())).child("Real community directory from stremio-addons.net. Search, filter, configure, and install without leaving SENZO."))
                 .child(filters)
-                .child(
-                    div().flex().flex_wrap().gap(px(8.0))
-                        .child(
-                            secondary_button("addon-dir-search", "Search directory").on_click(cx.listener(|this, _, _, cx| {
-                                this.addon_directory_page = 1;
-                                this.addon_directory_loaded = true;
-                                this.send(ServiceCommand::LoadCommunityDirectory {
-                                    sort: this.addon_directory_sort,
-                                    category: crate::community_addons::category_slug(&this.addon_directory_category)
-                                        .map(str::to_owned)
-                                        .or_else(|| crate::community_addons::type_category_slug(&this.addon_directory_type).map(str::to_owned)),
-                                    query: {
-                                        let q = this.addon_search.trim();
-                                        if q.is_empty() { None } else { Some(q.to_owned()) }
-                                    },
-                                    page: 1,
-                                    append: false,
-                                });
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            ghost_button("addon-dir-open-web", "Open directory site").on_click(cx.listener(|_, _, _, _| {
-                                let _ = open::that("https://stremio-addons.net");
-                            })),
-                        ),
-                ),
+                .child(actions),
         );
 
         if addons.directory_loading && addons.directory.is_empty() {

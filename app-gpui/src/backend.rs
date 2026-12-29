@@ -211,6 +211,9 @@ pub enum ServiceCommand {
         page: u32,
         append: bool,
     },
+    UnlockCommunityAdult {
+        pin: String,
+    },
     UninstallAddon {
         transport_url: String,
     },
@@ -544,6 +547,7 @@ struct ServiceHost {
     omniphony_unavailable: AtomicBool,
     discord: crate::discord::DiscordRpc,
     stream_server: Mutex<Option<stream_server::ServerHandle>>,
+    addons_adult_unlocked: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -662,6 +666,15 @@ impl ServiceHost {
     fn set_omniphony_unavailable(&self, unavailable: bool) {
         self.omniphony_unavailable
             .store(unavailable, Ordering::Release);
+    }
+
+    fn addons_adult_unlocked(&self) -> bool {
+        self.addons_adult_unlocked.load(Ordering::Acquire)
+    }
+
+    fn set_addons_adult_unlocked(&self, unlocked: bool) {
+        self.addons_adult_unlocked
+            .store(unlocked, Ordering::Release);
     }
 
     fn core(&self) -> Option<CoreRuntime<DesktopEnv, AppModel>> {
@@ -1763,6 +1776,25 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 }
             }
         }
+        ServiceCommand::UnlockCommunityAdult { pin } => match authorize_owner_pin(&pin).await {
+            Ok(()) => {
+                host.set_addons_adult_unlocked(true);
+                host.update_extras(|extras| {
+                    extras.addon_directory_adult_unlocked = true;
+                });
+                host.notice(
+                    SnapshotTopic::Addons,
+                    "Adult add-ons unlocked for this session.".to_owned(),
+                );
+                host.refresh();
+            }
+            Err(error) => {
+                host.notice(
+                    SnapshotTopic::Addons,
+                    format!("Could not unlock adult add-ons: {error:#}"),
+                );
+            }
+        },
         ServiceCommand::LoadCommunityDirectory {
             sort,
             category,
@@ -1770,9 +1802,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
             page,
             append,
         } => {
-            // NSFW directory unlock is owner-PIN gated in the UI; default to
-            // excluded until that flow is wired in GPUI.
-            let include_nsfw = false;
+            let include_nsfw = host.addons_adult_unlocked();
             host.update_extras(|extras| {
                 extras.addon_directory_loading = true;
                 extras.addon_directory_error = None;
@@ -4510,6 +4540,12 @@ async fn play_external_stream(
     subtitle: String,
 ) {
     let trimmed = url.trim();
+    crate::logging::info(&format!(
+        "player: external stream requested title={:?} url={} headers={}",
+        title,
+        trimmed,
+        headers.len()
+    ));
     if trimmed.to_ascii_lowercase().starts_with("magnet:?") {
         if let Some(info_hash) = trimmed.split('&').find_map(|part| {
             let part = part
@@ -4629,10 +4665,18 @@ async fn play_external_stream(
             start_at: None,
             headers: pending.headers.clone(),
         }) {
+            crate::logging::warn(&format!(
+                "player: failed to send external stream load to active session: {error}"
+            ));
             host.notice(
                 SnapshotTopic::Player,
                 format!("Could not load external stream: {error}"),
             );
+        } else {
+            crate::logging::info(&format!(
+                "player: external stream load sent to active session ({})",
+                pending.url
+            ));
         }
         return;
     }
@@ -4658,6 +4702,7 @@ async fn play_external_stream(
             );
         }
     } else {
+        crate::logging::info("player: external stream queued until player surface is attached");
         *host
             .pending_playback
             .lock()
@@ -4915,6 +4960,12 @@ fn schedule_external_source_query(
         if task_host.is_closed() || task_host.external_sources().query_key != query_key {
             return;
         }
+        crate::logging::info(&format!(
+            "details: external sources ready (plugins={}, direct={}, plugin_error={})",
+            plugin_streams.len(),
+            direct_streams.len(),
+            plugin_error.as_deref().unwrap_or("none")
+        ));
         task_host.set_external_sources(ExternalSourceResults {
             query_key,
             loading: false,
@@ -6078,6 +6129,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         addon_directory_has_next: false,
         addon_directory_error: None,
         addon_directory_page: 1,
+        addon_directory_adult_unlocked: false,
     };
     let mut initial_snapshot = match core.model() {
         Ok(model) => build_snapshot_full(
@@ -6151,6 +6203,7 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         omniphony_unavailable: AtomicBool::new(false),
         discord,
         stream_server: Mutex::new(stream_server),
+        addons_adult_unlocked: AtomicBool::new(false),
     });
 
     let task = tokio::spawn(snapshot_loop(Arc::clone(&host), core.clone(), events));
@@ -6728,6 +6781,55 @@ fn verify_profile_pin(pin: &str, stored: &str) -> bool {
         &parsed,
     )
     .is_ok()
+}
+
+async fn authorize_owner_pin(pin: &str) -> anyhow::Result<()> {
+    let trimmed = pin.trim();
+    if trimmed.len() < 4 || trimmed.len() > 12 || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        anyhow::bail!("PIN must be 4-12 digits.");
+    }
+    let connection = senzo_storage::db::get_conn()
+        .await
+        .context("could not acquire the SENZO database connection")?;
+    let mut rows = connection
+        .query(
+            "SELECT id, pin_hash FROM local_profiles WHERE role = 'owner' ORDER BY created_at, id",
+            (),
+        )
+        .await
+        .context("could not load owner profiles")?;
+    let mut owners: Vec<(String, Option<String>)> = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .await
+        .context("could not read owner profile row")?
+    {
+        let id: String = row.get(0).context("owner id is invalid")?;
+        let pin_hash: Option<String> = row.get(1).ok();
+        owners.push((id, pin_hash));
+    }
+    if owners.is_empty() {
+        anyhow::bail!("No owner profile is available.");
+    }
+
+    let protected: Vec<(String, String)> = owners
+        .iter()
+        .filter_map(|(id, hash)| hash.as_ref().map(|hash| (id.clone(), hash.clone())))
+        .collect();
+    if protected.is_empty() {
+        let owner_id = owners[0].0.clone();
+        set_profile_pin(&owner_id, trimmed).await?;
+        return Ok(());
+    }
+
+    if protected
+        .iter()
+        .any(|(_, hash)| verify_profile_pin(trimmed, hash))
+    {
+        return Ok(());
+    }
+
+    anyhow::bail!("Incorrect owner PIN.");
 }
 
 async fn set_profile_pin(profile_id: &str, pin: &str) -> anyhow::Result<()> {

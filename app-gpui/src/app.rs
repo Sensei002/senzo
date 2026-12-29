@@ -166,6 +166,7 @@ pub enum ProfilePinAction {
     Switch,
     Set,
     Clear,
+    UnlockAdultDirectory,
 }
 
 #[derive(Clone, Debug)]
@@ -2137,9 +2138,6 @@ impl SenzoApp {
     }
 
     pub(crate) fn submit_profile_pin_prompt(&mut self, cx: &mut Context<Self>) {
-        let Some(profile_id) = self.profile_pin_target.clone() else {
-            return;
-        };
         let Some(action) = self.profile_pin_action else {
             return;
         };
@@ -2151,16 +2149,28 @@ impl SenzoApp {
         }
         match action {
             ProfilePinAction::Switch => {
+                let Some(profile_id) = self.profile_pin_target.clone() else {
+                    return;
+                };
                 self.send(ServiceCommand::SwitchProfile {
                     profile_id,
                     pin: Some(pin),
                 });
             }
             ProfilePinAction::Set => {
+                let Some(profile_id) = self.profile_pin_target.clone() else {
+                    return;
+                };
                 self.send(ServiceCommand::SetProfilePin { profile_id, pin });
             }
             ProfilePinAction::Clear => {
+                let Some(profile_id) = self.profile_pin_target.clone() else {
+                    return;
+                };
                 self.send(ServiceCommand::ClearProfilePin { profile_id, pin });
+            }
+            ProfilePinAction::UnlockAdultDirectory => {
+                self.send(ServiceCommand::UnlockCommunityAdult { pin });
             }
         }
         self.profile_pin_input.clear();
@@ -2187,6 +2197,11 @@ impl SenzoApp {
                 "Remove profile PIN",
                 "Enter the current PIN to remove protection from this profile.",
                 "Remove PIN",
+            ),
+            ProfilePinAction::UnlockAdultDirectory => (
+                "Owner PIN required",
+                "Enter the owner PIN to show adult add-ons in the directory.",
+                "Unlock adult add-ons",
             ),
         };
         let target_name = self

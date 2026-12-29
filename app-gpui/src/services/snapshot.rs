@@ -564,6 +564,7 @@ pub struct AddonsSnapshot {
     pub directory_has_next: bool,
     pub directory_error: Option<String>,
     pub directory_page: u32,
+    pub directory_adult_unlocked: bool,
     pub details: Option<AddonDetailsView>,
 }
 
@@ -711,6 +712,7 @@ pub struct SnapshotExtras {
     pub addon_directory_has_next: bool,
     pub addon_directory_error: Option<String>,
     pub addon_directory_page: u32,
+    pub addon_directory_adult_unlocked: bool,
 }
 
 /// Full projection including host-owned state (add-ons, settings, profiles,
@@ -739,6 +741,7 @@ pub fn build_snapshot_full(
     addons.directory_has_next = extras.addon_directory_has_next;
     addons.directory_error = extras.addon_directory_error.clone();
     addons.directory_page = extras.addon_directory_page;
+    addons.directory_adult_unlocked = extras.addon_directory_adult_unlocked;
     // Keep installed status in directory in sync with installed addons (identity/host match).
     let installed_urls: Vec<String> = addons
         .installed
@@ -1821,6 +1824,7 @@ fn project_addons(model: &AppModel) -> AddonsSnapshot {
         directory_has_next: false,
         directory_error: None,
         directory_page: 1,
+        directory_adult_unlocked: false,
         details,
     }
 }

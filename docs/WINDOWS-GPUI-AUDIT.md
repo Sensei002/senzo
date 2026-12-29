@@ -257,4 +257,11 @@ On a Windows machine with the Slint build and a populated SENZO data directory:
 3. Capture: Board (loaded + loading + offline), Discover, Search, Details (movie + series + streams drawer), Library, Calendar, Add-ons, Plugins, Direct Sources, Downloads, Player (controls visible/hidden), Settings sections, Theme Studio, profile picker/manager, onboarding, command palette, shortcuts modal, toasts/overlays.
 4. Store captures under `docs/reference-gpui/` with a README naming viewport, scale factor and state, then check off the M1 screenshot items in `docs/WINDOWS-GPUI-MIGRATION.md`.
 
+## 12. Latest evidence (local follow-up)
+
+- CI green for pushed code: `52580724926` (`c289985`, 2026-12-30), 112 passed / 0 failed / 1 ignored.
+- Manual smoke (downloaded CI artifact, this machine): app launched, embedded streaming server started on `127.0.0.1:11470`, search "Spider-Man Brand New Day" loaded details with 500 streams including visible Torrentio streams. GPUI exposed no UIA descendants, so in-app button clicks for plugin/Torrentio playback were not reliably automatable; no playback-start log line was observed from blind clicks (inconclusive).
+- 4KHDHUB plugin sanity check (outside app): executing `providers/4khdhub.js` for TMDB `969681` movie returned 10 playable direct URLs (`.mkv`, workers.dev/R2 signed links, no required headers). This confirms provider resolution works; in-app playback still needs a real manual repro/log trace.
+- Local code follow-up in this pass (pending CI/push): added owner-PIN adult directory unlock UI/command and wired `include_nsfw` through GPUI directory loading; added playback/external-source file logging to diagnose plugin-play failures.
+
 
