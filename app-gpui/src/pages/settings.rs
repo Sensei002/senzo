@@ -1157,6 +1157,7 @@ impl SenzoApp {
             let is_selected = token_name == selected_token;
             let value = theme_token_value(token);
             let swatch_hex = parse_hex_color(&value).unwrap_or(theme::accent());
+            let token_name_click = token_name.clone();
             token_rows = token_rows.child(
                 div()
                     .id(SharedString::from(format!("theme-token-{token_name}")))
@@ -1182,8 +1183,8 @@ impl SenzoApp {
                     .hover(|s| s.bg(rgb(theme::surface_raised())))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.blur_inputs();
-                        this.theme_editor_token = token_name.clone();
-                        this.theme_editor_hex = theme_token_value(&token_name);
+                        this.theme_editor_token = token_name_click.clone();
+                        this.theme_editor_hex = theme_token_value(&token_name_click);
                         this.theme_editor_focused = true;
                         window.focus(&this.theme_editor_focus, cx);
                         cx.notify();
