@@ -452,6 +452,7 @@ mod tests {
           "pagination":{"hasNextPage":true}
         }"#;
         let filters = CommunityAddonFilters {
+            sort: AddonSort::Stars,
             page: 2,
             ..Default::default()
         };
