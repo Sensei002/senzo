@@ -2349,7 +2349,11 @@ impl SenzoApp {
             )
     }
 
-    fn render_modal(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Option<Div> {
+    fn render_modal(
+        &self,
+        cx: &mut Context<Self>,
+        metrics: ShellMetrics,
+    ) -> Option<gpui::AnyElement> {
         let modal = self.modal?;
         let body = match modal {
             Modal::Profiles => self.render_profiles_modal(cx),
@@ -2408,7 +2412,8 @@ impl SenzoApp {
                                 .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
                             |el, delta| el.opacity(delta).mt(px((1.0 - delta) * 10.0)),
                         ),
-                ),
+                )
+                .into_any_element(),
         )
     }
 }
