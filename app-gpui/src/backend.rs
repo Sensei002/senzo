@@ -4967,7 +4967,25 @@ fn schedule_external_source_query(
                 episode: request.episode.and_then(|value| u32::try_from(value).ok()),
             };
             match tokio::time::timeout(Duration::from_secs(35), plugins.run_query(query)).await {
-                Ok(streams) => (streams, None),
+                Ok(streams) => {
+                    let err = if streams.is_empty() {
+                        let snap = plugins.snapshot();
+                        let provider_errors = snap
+                            .provider_status
+                            .iter()
+                            .filter(|(_, status)| status.error && !status.message.trim().is_empty())
+                            .map(|(_, status)| status.message.clone())
+                            .collect::<Vec<_>>();
+                        if provider_errors.is_empty() {
+                            None
+                        } else {
+                            Some(provider_errors.join(" | "))
+                        }
+                    } else {
+                        None
+                    };
+                    (streams, err)
+                }
                 Err(_) => (
                     Vec::new(),
                     Some("Plugin provider search timed out.".to_owned()),
@@ -5171,9 +5189,17 @@ async fn play_stream(
     let next_episode_title = resolved.next_episode_title.clone();
     let can_play_next = resolved.can_play_next;
     let awaiting_streaming_server = direct_url.is_none();
+    let is_torrent_source = matches!(
+        resolved.stream.source,
+        stremio_core::types::resource::StreamSource::Torrent { .. }
+    );
     let pending = PendingPlayback {
         url: direct_url.unwrap_or_default(),
-        start_at: resolved.start_at,
+        start_at: if is_torrent_source {
+            None
+        } else {
+            resolved.start_at
+        },
         title: resolved.title,
         subtitle: resolved.subtitle,
         poster: resolved.poster.clone(),

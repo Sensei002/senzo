@@ -29,22 +29,15 @@ impl SenzoApp {
         let viewport_height = viewport.height.to_f64() as f32;
         let scale = window.scale_factor();
         let narrow = viewport_width < 700.0;
-        let compact = viewport_width < 960.0;
+        let compact = viewport_width < 1100.0;
         let panel_open = self.player_panel != crate::app::PlayerPanelTab::None;
+        let deck_height: f32 = 196.0;
         let controls_height = if panel_open {
-            if narrow { 340.0 } else { 320.0 }
-        } else if narrow {
-            184.0
+            deck_height + 170.0
         } else {
-            CONTROLS_HEIGHT
+            deck_height + 24.0
         };
-        let side_padding = if narrow {
-            12.0
-        } else if compact {
-            16.0
-        } else {
-            20.0
-        };
+        let side_padding = if narrow { 12.0 } else { 20.0 };
 
         // Create and position the native child surface that hosts MPV.
         if player.active && self.player_surface.is_none() {
@@ -108,7 +101,6 @@ impl SenzoApp {
         }
         root = root.child(video_area);
 
-        // Docked controls strip (kept outside the child HWND rect).
         let status_text = if let Some(error) = &player.error {
             format!("Playback error: {error}")
         } else if player.ended {
@@ -132,128 +124,17 @@ impl SenzoApp {
             theme::success()
         };
 
-        let fullscreen_label = if narrow {
-            if self.player_fullscreen {
-                "Exit full"
-            } else {
-                "Full"
-            }
-        } else if self.player_fullscreen {
-            "Exit fullscreen (Esc)"
-        } else {
-            "Fullscreen (F)"
-        };
-        let back_label = if narrow { "Back" } else { "Back (Esc)" };
-
-        let title_row = div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(if narrow { 6.0 } else { 12.0 }))
-            .flex_wrap()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(if narrow { 6.0 } else { 10.0 }))
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(
-                        secondary_button("player-back", back_label).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                if this.player_fullscreen || window.is_fullscreen() {
-                                    this.set_player_fullscreen(false, window, cx);
-                                }
-                                this.leave_player();
-                                this.back(cx);
-                            },
-                        )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(14.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(theme::text_primary()))
-                                    .truncate()
-                                    .child(if player.title.is_empty() {
-                                        "SENZO Player".to_owned()
-                                    } else {
-                                        player.title.clone()
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(theme::text_secondary()))
-                                    .truncate()
-                                    .child(if player.subtitle.is_empty() {
-                                        status_text.clone()
-                                    } else {
-                                        format!("{} · {}", player.subtitle, status_text)
-                                    }),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(if narrow { 4.0 } else { 8.0 }))
-                    .flex_none()
-                    .children(if narrow {
-                        None
-                    } else {
-                        Some(
-                            div()
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(status_tone))
-                                .child(status_text.clone()),
-                        )
-                    })
-                    .child({
-                        let btn = if self.player_fullscreen {
-                            primary_button("player-fullscreen", fullscreen_label)
-                        } else {
-                            secondary_button("player-fullscreen", fullscreen_label)
-                        };
-                        btn.on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_player_fullscreen(window, cx);
-                        }))
-                    })
-                    .child(
-                        ghost_button(
-                            "player-close",
-                            if narrow { "Close" } else { "Close player" },
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.player_fullscreen || window.is_fullscreen() {
-                                this.set_player_fullscreen(false, window, cx);
-                            }
-                            this.leave_player();
-                            this.back(cx);
-                        })),
-                    ),
-            );
-
-        // Seek bar with click-to-seek and hover thumbnail preview.
         let duration = player.duration_ms.max(1);
         let fraction = (player.position_ms as f32 / duration as f32).clamp(0.0, 1.0);
         let bar_window_width = viewport_width;
+        let percent = (fraction * 100.0).round() as i32;
         let hover_ratio = self.player_seek_hover_ratio.unwrap_or(fraction);
         let hover_seconds = self
             .player_seek_hover_seconds
             .unwrap_or(player.position_ms / 1000);
         let preview = player.thumbnail_preview.clone();
         let show_preview = self.player_seek_hover_ratio.is_some() && player.duration_ms > 0;
+
         let seek_bar = div()
             .id("player-seek-bar")
             .tab_index(0)
@@ -310,7 +191,7 @@ impl SenzoApp {
                     .w_full()
                     .h(px(6.0))
                     .rounded_full()
-                    .bg(rgb(theme::card_border()))
+                    .bg(rgba(0xffffff2e))
                     .overflow_hidden()
                     .child(
                         div()
@@ -370,25 +251,35 @@ impl SenzoApp {
         }
         seek_column = seek_column.child(seek_bar);
 
-        let progress_row = div()
+        let seek_row = div()
             .w_full()
             .flex()
             .items_center()
-            .gap(px(if narrow { 6.0 } else { 10.0 }))
+            .gap(px(10.0))
             .child(
                 div()
-                    .w(px(if narrow { 40.0 } else { 52.0 }))
+                    .w(px(64.0))
                     .flex_none()
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded_full()
+                    .bg(rgba(0x00000088))
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::text_secondary()))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(theme::text_primary()))
                     .child(format_time(player.position_ms)),
             )
             .child(div().flex_1().min_w(px(0.0)).child(seek_column))
             .child(
                 div()
-                    .w(px(if narrow { 40.0 } else { 52.0 }))
+                    .w(px(64.0))
                     .flex_none()
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded_full()
+                    .bg(rgba(0x00000088))
                     .text_size(px(11.0))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(theme::text_secondary()))
                     .child(format_time(player.duration_ms)),
             );
@@ -413,104 +304,151 @@ impl SenzoApp {
             .map(|track| track.label.clone())
             .unwrap_or_else(|| "Off".to_owned());
 
-        let mut transport = div()
-            .w_full()
+        let volume_slider = div()
+            .id("player-volume-slider")
+            .w(px(if narrow { 90.0 } else { 140.0 }))
+            .h(px(16.0))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    let x = event.position.x.to_f64() as f32;
+                    let usable = if this.snapshot.player.volume <= 1.0 {
+                        140.0
+                    } else {
+                        140.0
+                    };
+                    let ratio = ((x - 0.0) / usable.max(1.0)).clamp(0.0, 1.0);
+                    let volume = ratio * 2.0;
+                    this.send(ServiceCommand::SetVolume { volume });
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(px(5.0))
+                    .rounded_full()
+                    .bg(rgba(0xffffff2e))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .w(relative((volume / 2.0).clamp(0.0, 1.0)))
+                            .h_full()
+                            .rounded_full()
+                            .bg(rgb(theme::accent())),
+                    ),
+            );
+
+        let left_tools = div()
             .flex()
             .items_center()
             .gap(px(8.0))
-            .flex_wrap();
-        transport =
-            transport
-                .child(
-                    primary_button("player-play-pause", play_label).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.send(ServiceCommand::TogglePause);
-                            cx.notify();
-                        },
-                    )),
-                )
-                .child(
-                    secondary_button("player-seek-back", format!("-{}s", seek_step / 1000))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::SeekRelative {
-                                delta_ms: -seek_step,
-                            });
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    secondary_button("player-seek-forward", format!("+{}s", seek_step / 1000))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ServiceCommand::SeekRelative {
-                                delta_ms: seek_step,
-                            });
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    secondary_button("player-speed", format!("{:.2}x", player.speed)).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.send(ServiceCommand::CycleSpeed);
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child(
-                    secondary_button("player-mute", if player.muted { "Unmute" } else { "Mute" })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.send(ServiceCommand::ToggleMute);
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    ghost_button("player-volume-down", "Vol -").on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.send(ServiceCommand::SetVolume {
-                                volume: (volume - 0.05).clamp(0.0, 2.0),
-                            });
-                            cx.notify();
-                        },
-                    )),
-                )
-                .child(
-                    ghost_button("player-volume-up", "Vol +").on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.send(ServiceCommand::SetVolume {
-                                volume: (volume + 0.05).clamp(0.0, 2.0),
-                            });
-                            cx.notify();
-                        },
-                    )),
-                )
-                .child(
-                    secondary_button("player-audio-track", format!("Audio: {audio_label}"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.send(ServiceCommand::CycleAudioTrack);
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    secondary_button(
-                        "player-subtitle-track",
-                        format!("Subtitles: {subtitle_label}"),
-                    )
+            .child(
+                secondary_button("player-mute", if player.muted { "Unmute" } else { "Mute" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::ToggleMute);
+                        cx.notify();
+                    })),
+            )
+            .when(!narrow, |d| d.child(volume_slider));
+
+        let center_transport = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(8.0))
+            .child(
+                secondary_button("player-seek-back", format!("-{}s", seek_step / 1000)).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::SeekRelative {
+                            delta_ms: -seek_step,
+                        });
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                primary_button("player-play-pause", play_label).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.send(ServiceCommand::TogglePause);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                secondary_button("player-seek-forward", format!("+{}s", seek_step / 1000))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.send(ServiceCommand::SeekRelative {
+                            delta_ms: seek_step,
+                        });
+                        cx.notify();
+                    })),
+            )
+            .children(player.can_play_next.then(|| {
+                secondary_button("player-next-episode", "Next").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.send(ServiceCommand::PlayNextEpisode);
+                        cx.notify();
+                    },
+                ))
+            }));
+
+        let right_tools = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(6.0))
+            .flex_wrap()
+            .child(
+                secondary_button("player-speed", format!("{:.2}x", player.speed)).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::CycleSpeed);
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                secondary_button("player-audio-track", format!("Audio: {audio_label}")).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::CycleAudioTrack);
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                secondary_button("player-subtitle-track", format!("Subs: {subtitle_label}"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.send(ServiceCommand::CycleSubtitleTrack);
                         cx.notify();
                     })),
-                )
-                .children(player.can_play_next.then(|| {
-                    let label = match &player.next_episode_title {
-                        Some(title) if !title.is_empty() => format!("Next: {title}"),
-                        _ => "Next episode".to_owned(),
-                    };
-                    secondary_button("player-next-episode", label).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.send(ServiceCommand::PlayNextEpisode);
-                            cx.notify();
-                        },
-                    ))
-                }));
+            )
+            .child({
+                let label = if self.player_fullscreen {
+                    "Exit full"
+                } else {
+                    "Fullscreen"
+                };
+                let btn = if self.player_fullscreen {
+                    primary_button("player-fullscreen", label)
+                } else {
+                    secondary_button("player-fullscreen", label)
+                };
+                btn.on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_player_fullscreen(window, cx);
+                }))
+            })
+            .child(ghost_button("player-close", "Close").on_click(cx.listener(
+                |this, _, window, cx| {
+                    if this.player_fullscreen || window.is_fullscreen() {
+                        this.set_player_fullscreen(false, window, cx);
+                    }
+                    this.leave_player();
+                    this.back(cx);
+                },
+            )));
 
         let mut panel_tabs = div()
             .w_full()
@@ -541,25 +479,130 @@ impl SenzoApp {
 
         let panel = render_player_panel(self, &player, cx);
 
-        let mut strip = div()
+        let deck = div()
+            .w_full()
+            .max_w(px(1180.0))
+            .rounded(px(24.0))
+            .bg(rgba(0x12171de8))
+            .border_1()
+            .border_color(rgba(0x00bcd455))
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(
+                                secondary_button("player-back", "Back").on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        if this.player_fullscreen || window.is_fullscreen() {
+                                            this.set_player_fullscreen(false, window, cx);
+                                        }
+                                        this.leave_player();
+                                        this.back(cx);
+                                    },
+                                )),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .min_w(px(0.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(rgb(theme::accent()))
+                                            .child("SENZO  /  NOW PLAYING"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(16.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::text_primary()))
+                                            .truncate()
+                                            .child(if player.title.is_empty() {
+                                                "SENZO Player".to_owned()
+                                            } else {
+                                                player.title.clone()
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(theme::text_secondary()))
+                                            .truncate()
+                                            .child(if player.subtitle.is_empty() {
+                                                status_text.clone()
+                                            } else {
+                                                format!("{}  •  {}", player.subtitle, status_text)
+                                            }),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(status_tone))
+                                    .child(status_text.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(theme::text_muted()))
+                                    .child(format!("{percent}%")),
+                            ),
+                    ),
+            )
+            .child(seek_row)
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .flex_wrap()
+                    .child(left_tools)
+                    .child(center_transport)
+                    .child(right_tools),
+            )
+            .child(panel_tabs);
+        let mut deck = deck;
+        if let Some(panel) = panel {
+            deck = deck.child(panel);
+        }
+
+        let strip = div()
             .w_full()
             .flex_none()
             .h(px(controls_height))
             .px(px(side_padding))
-            .py(px(if narrow { 8.0 } else { 10.0 }))
-            .bg(rgb(theme::secondary_background()))
-            .border_1()
-            .border_color(rgb(theme::card_border()))
+            .py(px(12.0))
+            .bg(rgba(0x000000cc))
             .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .child(title_row)
-            .child(progress_row)
-            .child(transport)
-            .child(panel_tabs);
-        if let Some(panel) = panel {
-            strip = strip.child(panel);
-        }
+            .items_end()
+            .justify_center()
+            .child(deck);
 
         root.child(strip)
     }
@@ -747,7 +790,7 @@ fn render_player_panel(
             for track in player.audio_tracks.iter().cloned() {
                 let id = track.id.clone();
                 let label = if track.selected {
-                    format!("Ã¢â€”Â {}", track.label)
+                    format!("ÃƒÂ¢Ã¢â‚¬â€Ã‚Â {}", track.label)
                 } else {
                     track.label.clone()
                 };
@@ -771,7 +814,7 @@ fn render_player_panel(
                 secondary_button(
                     "sub-off",
                     if player.subtitle_track.is_none() {
-                        "Ã¢â€”Â Off"
+                        "ÃƒÂ¢Ã¢â‚¬â€Ã‚Â Off"
                     } else {
                         "Off"
                     }
@@ -785,7 +828,7 @@ fn render_player_panel(
             for track in player.subtitle_tracks.iter().cloned() {
                 let id = track.id.clone();
                 let label = if track.selected {
-                    format!("Ã¢â€”Â {}", track.label)
+                    format!("ÃƒÂ¢Ã¢â‚¬â€Ã‚Â {}", track.label)
                 } else {
                     track.label.clone()
                 };

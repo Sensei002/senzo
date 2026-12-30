@@ -877,22 +877,17 @@ impl PluginsService {
             let request = query.clone();
             set.spawn(async move {
                 this.set_status(&provider.key, "Searching...", false);
-                let script = match this.script(&provider).await {
-                    Ok(script) => script,
-                    Err(error) => {
-                        this.set_status(&provider.key, &error, true);
-                        return None;
-                    }
-                };
-                let settings = valid_settings(&provider.settings);
                 let key = provider.key.clone();
                 let name = provider.name.clone();
-                let outcome = tokio::time::timeout(
-                    Duration::from_secs(12),
+                let settings = valid_settings(&provider.settings);
+                let outcome = tokio::time::timeout(Duration::from_secs(20), async {
+                    let script = this.script(&provider).await?;
                     tokio::task::spawn_blocking(move || {
                         plugin_runtime::execute(&key, &name, &script, &settings, &request)
-                    }),
-                )
+                    })
+                    .await
+                    .map_err(|_| "Plugin worker failed".to_owned())?
+                })
                 .await;
 
                 match outcome {
@@ -909,8 +904,8 @@ impl PluginsService {
                         );
                         None
                     }
-                    Ok(Err(_)) => {
-                        this.set_status(&provider.key, "Plugin worker failed", true);
+                    Ok(Err(error)) => {
+                        this.set_status(&provider.key, &error, true);
                         None
                     }
                     Err(_) => {
