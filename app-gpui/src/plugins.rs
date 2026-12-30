@@ -796,10 +796,10 @@ impl PluginsService {
         }
     }
 
-    pub async fn run_query(&self, query: ProviderQuery) -> Vec<PluginStream> {
+    pub async fn run_query(&self, query: ProviderQuery) -> (Vec<PluginStream>, bool) {
         let config = self.config();
         if !config.enabled {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let providers = config
             .providers
@@ -820,7 +820,7 @@ impl PluginsService {
             query.season.unwrap_or_default(),
             query.episode.unwrap_or_default()
         );
-        if let Some((at, value)) = self
+        if let Some((_at, value)) = self
             .results
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -828,13 +828,14 @@ impl PluginsService {
             .filter(|(at, _)| at.elapsed() < Duration::from_secs(180))
             .cloned()
         {
-            let _ = at;
-            return value;
+            return (value, false);
         }
 
+        let deadline = Instant::now() + Duration::from_secs(25);
         let mut set = tokio::task::JoinSet::new();
         let mut streams = Vec::new();
         let mut seen = HashSet::new();
+        let mut timed_out = false;
 
         fn collect_provider_streams(
             streams: &mut Vec<PluginStream>,
@@ -860,11 +861,17 @@ impl PluginsService {
         }
 
         for provider in providers.into_iter().take(64) {
-            while set.len() >= 4 {
+            if Instant::now() >= deadline || streams.len() >= 160 {
+                timed_out = Instant::now() >= deadline;
+                break;
+            }
+            while set.len() >= 6 {
                 if let Some(result) = set.join_next().await {
                     if let Ok(Some((_key, provider_streams))) = result {
                         collect_provider_streams(&mut streams, &mut seen, provider_streams);
                     }
+                } else {
+                    break;
                 }
                 if streams.len() >= 160 {
                     break;
@@ -880,7 +887,7 @@ impl PluginsService {
                 let key = provider.key.clone();
                 let name = provider.name.clone();
                 let settings = valid_settings(&provider.settings);
-                let outcome = tokio::time::timeout(Duration::from_secs(20), async {
+                let outcome = tokio::time::timeout(Duration::from_secs(15), async {
                     let script = this.script(&provider).await?;
                     tokio::task::spawn_blocking(move || {
                         plugin_runtime::execute(&key, &name, &script, &settings, &request)
@@ -917,23 +924,34 @@ impl PluginsService {
         }
 
         while !set.is_empty() {
-            if let Some(result) = set.join_next().await {
-                if let Ok(Some((_key, provider_streams))) = result {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                timed_out = true;
+                break;
+            }
+            match tokio::time::timeout(remaining, set.join_next()).await {
+                Ok(Some(Ok(Some((_key, provider_streams))))) => {
                     collect_provider_streams(&mut streams, &mut seen, provider_streams);
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(_) => {
+                    timed_out = true;
+                    break;
                 }
             }
             if streams.len() >= 160 {
                 break;
             }
         }
-        // Remaining tasks (if any) are aborted on drop.
+        // Remaining tasks are aborted on drop; we keep partial results.
         drop(set);
 
         self.results
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(cache_key, (Instant::now(), streams.clone()));
-        streams
+        (streams, timed_out)
     }
 
     async fn script(&self, provider: &PluginProvider) -> Result<String, String> {

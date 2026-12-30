@@ -4938,60 +4938,57 @@ fn schedule_external_source_query(
                 })
         };
 
-        let plugin_future = async {
-            if !plugin_enabled {
-                return (Vec::new(), None);
-            }
-            let tmdb_id = match tokio::time::timeout(
-                Duration::from_secs(10),
-                resolve_tmdb_id(&request),
-            )
-            .await
-            {
-                Ok(Ok(id)) => id,
-                Ok(Err(error)) => return (Vec::new(), Some(error)),
-                Err(_) => return (Vec::new(), Some("TMDB lookup timed out.".to_owned())),
-            };
-            crate::logging::info(&format!(
-                "details: plugin TMDB id resolved for {:?} -> {}",
-                request.title, tmdb_id
-            ));
-            let query = ProviderQuery {
-                tmdb_id,
-                media_type: if request.media_type == "series" {
-                    "tv".to_owned()
-                } else {
-                    "movie".to_owned()
-                },
-                season: request.season.and_then(|value| u32::try_from(value).ok()),
-                episode: request.episode.and_then(|value| u32::try_from(value).ok()),
-            };
-            match tokio::time::timeout(Duration::from_secs(35), plugins.run_query(query)).await {
-                Ok(streams) => {
-                    let err = if streams.is_empty() {
-                        let snap = plugins.snapshot();
-                        let provider_errors = snap
-                            .provider_status
-                            .iter()
-                            .filter(|(_, status)| status.error && !status.message.trim().is_empty())
-                            .map(|(_, status)| status.message.clone())
-                            .collect::<Vec<_>>();
-                        if provider_errors.is_empty() {
-                            None
-                        } else {
-                            Some(provider_errors.join(" | "))
-                        }
+        let plugin_future =
+            async {
+                if !plugin_enabled {
+                    return (Vec::new(), None);
+                }
+                let tmdb_id =
+                    match tokio::time::timeout(Duration::from_secs(10), resolve_tmdb_id(&request))
+                        .await
+                    {
+                        Ok(Ok(id)) => id,
+                        Ok(Err(error)) => return (Vec::new(), Some(error)),
+                        Err(_) => return (Vec::new(), Some("TMDB lookup timed out.".to_owned())),
+                    };
+                crate::logging::info(&format!(
+                    "details: plugin TMDB id resolved for {:?} -> {}",
+                    request.title, tmdb_id
+                ));
+                let query = ProviderQuery {
+                    tmdb_id,
+                    media_type: if request.media_type == "series" {
+                        "tv".to_owned()
+                    } else {
+                        "movie".to_owned()
+                    },
+                    season: request.season.and_then(|value| u32::try_from(value).ok()),
+                    episode: request.episode.and_then(|value| u32::try_from(value).ok()),
+                };
+                let (streams, timed_out) = plugins.run_query(query).await;
+                let err = if streams.is_empty() {
+                    let snap = plugins.snapshot();
+                    let provider_errors = snap
+                        .provider_status
+                        .iter()
+                        .filter(|(_, status)| status.error && !status.message.trim().is_empty())
+                        .map(|(_, status)| status.message.clone())
+                        .take(6)
+                        .collect::<Vec<_>>();
+                    if !provider_errors.is_empty() {
+                        Some(provider_errors.join(" | "))
+                    } else if timed_out {
+                        Some("Plugin provider search timed out.".to_owned())
                     } else {
                         None
-                    };
-                    (streams, err)
-                }
-                Err(_) => (
-                    Vec::new(),
-                    Some("Plugin provider search timed out.".to_owned()),
-                ),
-            }
-        };
+                    }
+                } else if timed_out {
+                    Some(format!("Showing partial results (search still timed out)."))
+                } else {
+                    None
+                };
+                (streams, err)
+            };
         let direct_future = async {
             match tokio::time::timeout(Duration::from_secs(35), direct_sources.resolve(&request))
                 .await

@@ -102,9 +102,13 @@ impl SafeHttp {
         let parsed = Self::validate_url(url)?;
         let host = parsed.host_str().ok_or(NetError::InvalidUrl)?;
         let port = parsed.port_or_known_default().unwrap_or(443);
-        let addresses = tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|_| NetError::Request)?;
+        let addresses = tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::net::lookup_host((host, port)),
+        )
+        .await
+        .map_err(|_| NetError::Timeout)?
+        .map_err(|_| NetError::Request)?;
         let mut found = false;
         for address in addresses {
             found = true;
