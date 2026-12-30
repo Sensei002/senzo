@@ -699,13 +699,70 @@ impl SenzoApp {
             );
 
         let mut header_actions = div().flex().items_center().gap(px(8.0)).flex_none();
-        // Play Best: first visible addon stream, else first plugin, else first direct.
-        if let Some((index, s)) = details.streams.iter().enumerate().find(|(_, s)| {
-            self.stream_filter
-                .as_ref()
-                .map(|f| &s.addon == f)
-                .unwrap_or(true)
-        }) {
+        // Play Best: first visible source (respect filter/ranking/not-web-ready toggle).
+        let filter = self.stream_filter.clone();
+        let smart = self.sources_ranking_mode != "Original";
+        let show_filtered = self.sources_show_filtered;
+        let mut addon_rows: Vec<(usize, &crate::services::snapshot::StreamView)> = details
+            .streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                if let Some(filter) = &filter {
+                    if &stream.addon != filter {
+                        return false;
+                    }
+                }
+                if !show_filtered && stream.not_web_ready {
+                    return false;
+                }
+                true
+            })
+            .collect();
+        if smart {
+            addon_rows.sort_by_key(|(_, s)| quality_rank(&s.name, &s.description));
+        }
+        let mut plugin_rows: Vec<(usize, &crate::services::snapshot::PluginStreamView)> = details
+            .plugin_streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                if let Some(filter) = &filter {
+                    let provider_label = format!("Plugin: {}", stream.provider_name);
+                    if filter != &provider_label && filter != &stream.provider_name {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+        if smart {
+            plugin_rows.sort_by_key(|(_, s)| {
+                (
+                    quality_rank(&s.name, &s.description),
+                    std::cmp::Reverse(s.seeders.unwrap_or(0)),
+                )
+            });
+        }
+        let mut direct_rows: Vec<(usize, &crate::services::snapshot::DirectStreamView)> = details
+            .direct_streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                if let Some(filter) = &filter {
+                    let provider_label = format!("Direct: {}", stream.provider_name);
+                    if filter != &provider_label && filter != &stream.provider_name {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+        if smart {
+            direct_rows.sort_by_key(|(_, s)| quality_rank(&s.name, &s.url));
+        }
+
+        if let Some((index, s)) = addon_rows.first().copied() {
             let quality = infer_quality_label(&s.name, &s.description);
             let label = quality
                 .map(|q| format!("Play best · {q}"))
@@ -720,7 +777,7 @@ impl SenzoApp {
                         cx.notify();
                     }),
                 ));
-        } else if let Some(stream) = details.plugin_streams.first() {
+        } else if let Some((_, stream)) = plugin_rows.first().copied() {
             let quality = infer_quality_label(&stream.name, &stream.description);
             let label = quality
                 .map(|q| format!("Play best · {q}"))
@@ -770,7 +827,7 @@ impl SenzoApp {
                     ),
                 );
             }
-        } else if let Some(stream) = details.direct_streams.first() {
+        } else if let Some((_, stream)) = direct_rows.first().copied() {
             let url = stream.url.clone();
             let headers = stream.headers.clone();
             let title = if stream.name.is_empty() {
