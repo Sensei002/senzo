@@ -315,13 +315,9 @@ impl SenzoApp {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     let x = event.position.x.to_f64() as f32;
-                    let usable = if this.snapshot.player.volume <= 1.0 {
-                        140.0
-                    } else {
-                        140.0
-                    };
-                    let ratio = ((x - 0.0) / usable.max(1.0)).clamp(0.0, 1.0);
-                    let volume = ratio * 2.0;
+                    let usable: f32 = if narrow { 90.0 } else { 140.0 };
+                    let ratio = (x / usable.max(1.0)).clamp(0.0, 1.0) as f64;
+                    let volume = (ratio * 2.0).clamp(0.0, 2.0);
                     this.send(ServiceCommand::SetVolume { volume });
                     cx.notify();
                 }),
@@ -335,7 +331,7 @@ impl SenzoApp {
                     .overflow_hidden()
                     .child(
                         div()
-                            .w(relative((volume / 2.0).clamp(0.0, 1.0)))
+                            .w(relative((volume / 2.0).clamp(0.0, 1.0) as f32))
                             .h_full()
                             .rounded_full()
                             .bg(rgb(theme::accent())),

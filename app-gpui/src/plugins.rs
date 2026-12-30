@@ -889,11 +889,12 @@ impl PluginsService {
                 let settings = valid_settings(&provider.settings);
                 let outcome = tokio::time::timeout(Duration::from_secs(15), async {
                     let script = this.script(&provider).await?;
-                    tokio::task::spawn_blocking(move || {
+                    let exec = tokio::task::spawn_blocking(move || {
                         plugin_runtime::execute(&key, &name, &script, &settings, &request)
                     })
                     .await
-                    .map_err(|_| "Plugin worker failed".to_owned())?
+                    .map_err(|_| "Plugin worker failed".to_owned())?;
+                    Ok::<_, String>(exec)
                 })
                 .await;
 
