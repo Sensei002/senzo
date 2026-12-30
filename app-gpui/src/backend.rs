@@ -5029,10 +5029,7 @@ async fn play_stream(
             .unwrap_or_default();
         let meta_request = details.meta_items.first().map(|item| item.request.clone());
         let mut remaining = stream_index;
-        let mut found: Option<(
-            &stremio_core::models::meta_details::Streams,
-            stremio_core::types::resource::Stream,
-        )> = None;
+        let mut found = None;
         for item in &details.streams {
             let Some(ready) = item.content.as_ref().and_then(Loadable::ready) else {
                 continue;
@@ -5432,6 +5429,12 @@ async fn start_pending_playback_now(
         .unwrap_or_else(PoisonError::into_inner);
     match hwnd {
         Some(hwnd) => {
+            crate::logging::info(&format!(
+                "player: starting playback title={:?} url={} headers={}",
+                pending.title,
+                pending.url,
+                pending.headers.len()
+            ));
             *host
                 .pending_playback
                 .lock()

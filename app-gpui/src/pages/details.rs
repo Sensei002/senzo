@@ -59,6 +59,16 @@ fn infer_quality_label(name: &str, description: &str) -> Option<&'static str> {
     }
 }
 
+fn quality_rank(name: &str, description: &str) -> i32 {
+    match infer_quality_label(name, description) {
+        Some("4K") => 0,
+        Some("1080p") => 1,
+        Some("720p") => 2,
+        Some("SD") => 4,
+        _ => 3,
+    }
+}
+
 impl SenzoApp {
     pub(super) fn render_details(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(details) = self.snapshot.details.clone() else {
@@ -763,12 +773,12 @@ impl SenzoApp {
         } else if let Some(stream) = details.direct_streams.first() {
             let url = stream.url.clone();
             let headers = stream.headers.clone();
-            let title = if stream.title.is_empty() {
+            let title = if stream.name.is_empty() {
                 details.name.clone()
             } else {
-                stream.title.clone()
+                stream.name.clone()
             };
-            let quality = infer_quality_label(&stream.title, &stream.url);
+            let quality = infer_quality_label(&stream.name, &stream.url);
             let label = quality
                 .map(|q| format!("Play best · {q}"))
                 .unwrap_or_else(|| "Play best".to_owned());
@@ -888,7 +898,7 @@ impl SenzoApp {
                 self.sources_show_filtered,
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.sources_show_filtered = !self.sources_show_filtered;
+                this.sources_show_filtered = !this.sources_show_filtered;
                 cx.notify();
             })),
         );
@@ -921,37 +931,80 @@ impl SenzoApp {
         }
 
         let filter = self.stream_filter.clone();
+        let smart = self.sources_ranking_mode != "Original";
+        let show_filtered = self.sources_show_filtered;
         let mut shown = 0usize;
         let mut list = div().w_full().flex().flex_col().gap(px(8.0));
 
-        for (index, stream) in details.streams.iter().enumerate() {
-            if let Some(filter) = &filter {
-                if &stream.addon != filter {
-                    continue;
+        let mut addon_rows: Vec<(usize, &crate::services::snapshot::StreamView)> = details
+            .streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                if let Some(filter) = &filter {
+                    if &stream.addon != filter {
+                        return false;
+                    }
                 }
-            }
+                if !show_filtered && stream.not_web_ready {
+                    return false;
+                }
+                true
+            })
+            .collect();
+        if smart {
+            addon_rows.sort_by_key(|(_, s)| quality_rank(&s.name, &s.description));
+        }
+        for (index, stream) in addon_rows {
             list = list.child(self.render_stream_row(index, stream, cx));
             shown += 1;
         }
 
-        for (index, stream) in details.plugin_streams.iter().enumerate() {
-            let provider_label = format!("Plugin: {}", stream.provider_name);
-            if let Some(filter) = &filter {
-                if filter != &provider_label && filter != &stream.provider_name {
-                    continue;
+        let mut plugin_rows: Vec<(usize, &crate::services::snapshot::PluginStreamView)> = details
+            .plugin_streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                if let Some(filter) = &filter {
+                    let provider_label = format!("Plugin: {}", stream.provider_name);
+                    if filter != &provider_label && filter != &stream.provider_name {
+                        return false;
+                    }
                 }
-            }
+                true
+            })
+            .collect();
+        if smart {
+            plugin_rows.sort_by_key(|(_, s)| {
+                (
+                    quality_rank(&s.name, &s.description),
+                    std::cmp::Reverse(s.seeders.unwrap_or(0)),
+                )
+            });
+        }
+        for (index, stream) in plugin_rows {
             list = list.child(self.render_plugin_stream_row(index, stream, &details.name, cx));
             shown += 1;
         }
 
-        for (index, stream) in details.direct_streams.iter().enumerate() {
-            let provider_label = format!("Direct: {}", stream.provider_name);
-            if let Some(filter) = &filter {
-                if filter != &provider_label && filter != &stream.provider_name {
-                    continue;
+        let mut direct_rows: Vec<(usize, &crate::services::snapshot::DirectStreamView)> = details
+            .direct_streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                if let Some(filter) = &filter {
+                    let provider_label = format!("Direct: {}", stream.provider_name);
+                    if filter != &provider_label && filter != &stream.provider_name {
+                        return false;
+                    }
                 }
-            }
+                true
+            })
+            .collect();
+        if smart {
+            direct_rows.sort_by_key(|(_, s)| quality_rank(&s.name, &s.url));
+        }
+        for (index, stream) in direct_rows {
             list = list.child(self.render_direct_stream_row(index, stream, &details.name, cx));
             shown += 1;
         }
@@ -1277,11 +1330,7 @@ impl SenzoApp {
                 )),
             );
         }
-        let label = if stream.is_torrent {
-            "Play (torrent)"
-        } else {
-            "Play"
-        };
+        let label = "Play";
         let direct = stream.url.is_some() && !stream.is_torrent;
         actions = actions.child(
             primary_button(format!("stream-play-{index}"), label).on_click(cx.listener(
