@@ -2681,32 +2681,45 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 .pending_playback
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .take();
+                .clone();
             if let Some(pending) = pending {
-                let has_session = host
-                    .playback
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .is_some();
-                if !has_session
-                    && let Err(error) =
-                        start_playback_session(host, &core, hwnd, pending.clone()).await
-                {
-                    logging::error(&format!("player: could not start MPV: {error:#}"));
-                    host.notice(
-                        SnapshotTopic::Player,
-                        format!("Playback could not start: {error:#}"),
-                    );
-                    publish_player_snapshot(
-                        host,
-                        PlayerSnapshot {
-                            active: true,
-                            title: pending.title,
-                            subtitle: pending.subtitle,
-                            error: Some(format!("{error:#}")),
-                            ..Default::default()
-                        },
-                    );
+                if pending.awaiting_streaming_server || pending.url.trim().is_empty() {
+                    crate::logging::info(&format!(
+                        "player: surface attached but playback still resolving title={:?} awaiting={} url_empty={}",
+                        pending.title,
+                        pending.awaiting_streaming_server,
+                        pending.url.trim().is_empty()
+                    ));
+                } else {
+                    *host
+                        .pending_playback
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = None;
+                    let has_session = host
+                        .playback
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .is_some();
+                    if !has_session
+                        && let Err(error) =
+                            start_playback_session(host, &core, hwnd, pending.clone()).await
+                    {
+                        logging::error(&format!("player: could not start MPV: {error:#}"));
+                        host.notice(
+                            SnapshotTopic::Player,
+                            format!("Playback could not start: {error:#}"),
+                        );
+                        publish_player_snapshot(
+                            host,
+                            PlayerSnapshot {
+                                active: true,
+                                title: pending.title,
+                                subtitle: pending.subtitle,
+                                error: Some(format!("{error:#}")),
+                                ..Default::default()
+                            },
+                        );
+                    }
                 }
             }
         }
@@ -4574,7 +4587,7 @@ async fn play_external_stream(
     }
 
     let (play_url, details_url) = match url::Url::parse(trimmed) {
-        Ok(parsed) if !parsed.scheme().is_empty() => (parsed.to_string(), parsed.to_string()),
+        Ok(parsed) if !parsed.scheme().is_empty() => (trimmed.to_owned(), trimmed.to_owned()),
         _ => {
             let lower = trimmed.to_ascii_lowercase();
             let looks_like_url = lower.contains("://")
@@ -4880,10 +4893,15 @@ fn schedule_external_source_query(
             }
             request = core.model().ok().and_then(|model| {
                 let selected = model.meta_details.selected.as_ref()?;
+                let stream_matches = match video_id.as_deref() {
+                    Some(expected) => {
+                        selected.stream_path.as_ref().map(|path| path.id.as_str()) == Some(expected)
+                    }
+                    None => true,
+                };
                 if selected.meta_path.id != id
                     || selected.meta_path.r#type != media_type
-                    || selected.stream_path.as_ref().map(|path| path.id.as_str())
-                        != video_id.as_deref()
+                    || !stream_matches
                 {
                     return None;
                 }
