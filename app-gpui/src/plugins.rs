@@ -953,7 +953,7 @@ impl PluginsService {
                 if entry.message == "Searching..." {
                     entry.message = "Timed out".to_owned();
                     entry.error = true;
-                    entry.checked_at = Some(now_seconds());
+                    entry.checked_at = Some(chrono::Utc::now().timestamp());
                 }
             }
         }

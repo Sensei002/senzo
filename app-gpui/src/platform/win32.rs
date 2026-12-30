@@ -460,7 +460,7 @@ mod imp {
 
 pub use imp::{
     ChildWindow, acquire_single_instance, cursor_in_window, cursor_screen_pos,
-    docked_surface_bounds, extract_window_handle, window_rect,
+    docked_surface_bounds, extract_window_handle,
 };
 #[cfg(test)]
 pub use imp::{HiddenParentWindow, is_window};

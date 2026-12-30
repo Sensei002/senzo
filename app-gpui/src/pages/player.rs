@@ -3,8 +3,8 @@
 //! seek bar, transport controls, track selectors and status feedback.
 
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    SharedString, Window, div, img, prelude::*, px, relative, rgb, rgba,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window,
+    div, img, prelude::*, px, relative, rgb, rgba,
 };
 
 use crate::{
