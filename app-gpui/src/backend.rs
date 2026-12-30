@@ -2411,10 +2411,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 Ok(root) => {
                     host.notice(
                         SnapshotTopic::LocalLibrary,
-                        format!(
-                            "Added media folder {}. ScanningÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦",
-                            root.path.display()
-                        ),
+                        format!("Added media folder {}. Scanning...", root.path.display()),
                     );
                     if let Err(error) = manager.scan(root).await {
                         host.notice(
@@ -3137,7 +3134,7 @@ async fn dispatch_command(host: &Arc<ServiceHost>, command: ServiceCommand) {
                 let mut meta = session.meta.lock().unwrap_or_else(PoisonError::into_inner);
                 meta.spatial_audio_requested = mode;
                 meta.spatial_audio_status = format!(
-                    "Applying {}ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦",
+                    "Applying {}...",
                     player_features::spatial_audio_mode_label(mode)
                 );
                 let state = session
@@ -3720,7 +3717,7 @@ async fn play_next_episode(host: &Arc<ServiceHost>, core: &CoreRuntime<DesktopEn
                 meta.core = pending.core.clone();
                 meta.stream_source = pending.stream_source.clone();
                 meta.stream_details = pending.stream_details.clone();
-                meta.status_message = "Loading next episodeÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦".to_owned();
+                meta.status_message = "Loading next episode...".to_owned();
                 meta.next_episode_title = None;
                 meta.can_play_next = false;
             }
@@ -4002,7 +3999,7 @@ fn player_snapshot_from_state_with_thumb(
             .unwrap_or_default();
         if let Some(language) = language.as_ref().filter(|value| !value.is_empty()) {
             if !label.is_empty() {
-                label.push_str(" ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ");
+                label.push_str(" · ");
             }
             label.push_str(language);
         }
@@ -5829,9 +5826,7 @@ fn download_job_view(job: downloads::DownloadJob) -> DownloadJobView {
         filename: job.filename,
         destination: job.destination.to_string_lossy().into_owned(),
         status: if let Some(error) = job.error_code {
-            format!(
-                "{status} ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {error}"
-            )
+            format!("{status} · {error}")
         } else {
             status.to_owned()
         },

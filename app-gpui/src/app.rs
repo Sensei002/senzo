@@ -49,7 +49,7 @@ impl Tab {
             Self::Discover => "Discover",
             Self::Library => "Library",
             Self::Calendar => "Calendar",
-            Self::Addons => "Add-ons",
+            Self::Addons => "Addons",
             Self::Plugins => "Plugins",
             Self::Downloads => "Downloads",
             Self::Settings => "Settings",
@@ -61,11 +61,11 @@ impl Tab {
             Self::Board => "Board",
             Self::Discover => "Discover",
             Self::Library => "Library",
-            Self::Calendar => "Cal",
-            Self::Addons => "Add-ons",
+            Self::Calendar => "Calendar",
+            Self::Addons => "Addons",
             Self::Plugins => "Plugins",
-            Self::Downloads => "Files",
-            Self::Settings => "Prefs",
+            Self::Downloads => "Downloads",
+            Self::Settings => "Settings",
         }
     }
 
@@ -392,6 +392,7 @@ pub struct SenzoApp {
     pub(crate) plugin_repo_input: String,
     pub(crate) plugin_repo_focused: bool,
     pub(crate) plugin_repo_focus: FocusHandle,
+    pub(crate) plugin_repos_open: bool,
     pub(crate) plugin_settings_key: Option<String>,
     pub(crate) plugin_settings_input: String,
     pub(crate) plugin_settings_focused: bool,
@@ -529,6 +530,7 @@ impl SenzoApp {
             plugin_repo_input: String::new(),
             plugin_repo_focused: false,
             plugin_repo_focus: cx.focus_handle(),
+            plugin_repos_open: false,
             plugin_settings_key: None,
             plugin_settings_input: String::new(),
             plugin_settings_focused: false,
@@ -1624,32 +1626,6 @@ impl SenzoApp {
 
     fn render_top_bar(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Div {
         let living_room = self.snapshot.settings.app.living_room_mode;
-        let profile_label = if self.snapshot.profile_name.is_empty() {
-            "Local Profile".to_owned()
-        } else {
-            self.snapshot.profile_name.clone()
-        };
-
-        let brand_meta = if metrics.narrow {
-            None
-        } else {
-            Some(div().w(px(1.0)).h(px(22.0)).bg(rgba(theme::divider())))
-        };
-        let profile_meta = if metrics.narrow {
-            None
-        } else {
-            Some(
-                div()
-                    .text_size(px(10.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::text_muted()))
-                    .child(if living_room {
-                        "LIVING ROOM".to_owned()
-                    } else {
-                        profile_label.clone()
-                    }),
-            )
-        };
 
         let brand = div()
             .flex()
@@ -1662,11 +1638,21 @@ impl SenzoApp {
                     .h(px(42.0))
                     .object_fit(gpui::ObjectFit::Contain),
             )
-            .children(brand_meta)
-            .children(profile_meta);
+            .child(div().w(px(1.0)).h(px(22.0)).bg(rgba(theme::divider())))
+            .child(
+                div()
+                    .text_size(px(10.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(theme::text_muted()))
+                    .child(if living_room {
+                        "LIVING ROOM"
+                    } else {
+                        "LOCAL PROFILE"
+                    }),
+            );
 
         let search_placeholder = if metrics.narrow {
-            "SearchÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
+            "Search..."
         } else {
             "Search or paste link"
         };
@@ -1695,7 +1681,7 @@ impl SenzoApp {
                         .flex_none()
                         .text_size(px(15.0))
                         .text_color(rgb(theme::text_muted()))
-                        .child("ÃƒÂ¢Ã…â€™Ã¢â‚¬Â¢"),
+                        .child("⌕"),
                 ),
             );
 
@@ -1754,19 +1740,23 @@ impl SenzoApp {
             None
         };
 
-        let profile_button_label = if metrics.compact {
-            "Profile".to_owned()
-        } else {
-            format!(
-                "{} Ãƒâ€šÃ‚Â· {}",
-                profile_label,
-                self.snapshot.settings.profiles.len().max(1)
-            )
-        };
-        let profile_button = components::secondary_button("topbar-profile", profile_button_label)
-            .on_click(cx.listener(|this, _, _, cx| this.open_modal(Modal::Profiles, cx)));
-
-        let fullscreen_button = components::ghost_button("topbar-fullscreen", "Fullscreen")
+        let fullscreen_button = div()
+            .id("topbar-fullscreen")
+            .w(px(36.0))
+            .h(px(36.0))
+            .rounded(px(10.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .text_size(px(16.0))
+            .text_color(rgb(theme::text_muted()))
+            .hover(|style| {
+                style
+                    .bg(rgba(theme::overlay()))
+                    .text_color(rgb(theme::text_primary()))
+            })
+            .child("⛶")
             .on_click(cx.listener(|_this, _, window, _cx| {
                 window.toggle_fullscreen();
             }));
@@ -1787,9 +1777,9 @@ impl SenzoApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .justify_end()
+                    .w(px(132.0))
                     .flex_none()
-                    .child(profile_button)
                     .child(fullscreen_button),
             )
     }
@@ -1825,6 +1815,17 @@ impl SenzoApp {
     }
 
     fn render_page_header(&self, cx: &mut Context<Self>, metrics: ShellMetrics) -> Div {
+        let show = match &self.route {
+            Route::Tab(Tab::Board) => false,
+            Route::Tab(Tab::Plugins) => false,
+            Route::Tab(_) => true,
+            Route::Search { .. } => true,
+            Route::Details { .. } => false,
+            Route::Player => false,
+        };
+        if !show {
+            return div().w_full().h(px(0.0)).flex_none();
+        }
         let (eyebrow, title, subtitle) = match &self.route {
             Route::Tab(tab) => (
                 tab.eyebrow().to_owned(),
@@ -1837,9 +1838,7 @@ impl SenzoApp {
                 if query.is_empty() {
                     "Search across all connected catalogs from one place.".to_owned()
                 } else {
-                    format!(
-                        "Results for ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ{query}ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â across your connected catalogs."
-                    )
+                    format!("Results for \"{query}\" across your connected catalogs.")
                 },
             ),
             Route::Details { id, media_type, .. } => {

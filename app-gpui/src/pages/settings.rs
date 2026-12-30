@@ -1543,7 +1543,7 @@ fn bullet(text: &str) -> Div {
             div()
                 .text_size(px(12.0))
                 .text_color(rgb(theme::accent()))
-                .child("ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢"),
+                .child("•"),
         )
         .child(
             div()
@@ -1559,7 +1559,7 @@ impl SenzoApp {
     pub(super) fn render_plugins(&mut self, cx: &mut Context<Self>) -> Div {
         let plugins = self.snapshot.plugins.clone();
         let direct = self.snapshot.direct_sources.clone();
-        let mut content = div().w_full().flex().flex_col().gap(px(18.0));
+        let mut content = div().w_full().flex().flex_col().gap(px(16.0)).pt(px(8.0));
 
         let enabled_provider_count = plugins
             .config
@@ -1568,199 +1568,360 @@ impl SenzoApp {
             .filter(|p| p.enabled)
             .count();
         let total_provider_count = plugins.config.providers.len();
+        let repo_count = plugins.config.repositories.len();
 
-        content = content.child(section_heading(
-            "Nuvio-compatible plugin providers",
-            &format!(
-                "{} · {}/{} enabled",
-                if plugins.config.enabled {
-                    "ENABLED"
-                } else {
-                    "DISABLED"
-                },
-                enabled_provider_count,
-                total_provider_count
-            ),
-        ));
+        // Title row (matches Slint PluginsPage)
         content = content.child(
             div()
                 .w_full()
                 .flex()
-                .flex_wrap()
-                .items_center()
+                .items_start()
                 .justify_between()
-                .gap(px(12.0))
+                .gap(px(16.0))
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(260.0))
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
-                        .gap(px(3.0))
+                        .gap(px(4.0))
                         .child(
                             div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(30.0))
+                                .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(theme::text_primary()))
-                                .child("Provider execution"),
+                                .child("Plugins"),
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(px(13.0))
                                 .text_color(rgb(theme::text_muted()))
-                                .child("Nuvio-compatible JavaScript runs in a bounded QuickJS sandbox. Installing a repository never executes its scripts."),
+                                .child("Stream sources for every title. The SENZO source repository is built in and ready out of the box."),
                         ),
                 )
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
-                        .gap(px(8.0))
+                        .items_center()
+                        .gap(px(10.0))
+                        .pt(px(6.0))
+                        .child(
+                            div()
+                                .text_size(px(10.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(if plugins.config.enabled { rgb(theme::success()) } else { rgb(theme::text_muted()) })
+                                .child(if plugins.config.enabled { "PLUGINS ON" } else { "PLUGINS PAUSED" }),
+                        )
                         .child(
                             secondary_button(
                                 "plugins-master-toggle",
-                                if plugins.config.enabled { "Disable providers" } else { "Enable providers" },
+                                if plugins.config.enabled { "On" } else { "Off" },
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.send(ServiceCommand::PluginSetMaster(!this.snapshot.plugins.config.enabled));
                                 cx.notify();
                             })),
-                        )
-                        .child(
-                            secondary_button("plugins-enable-all", "Enable all sources").on_click(cx.listener(|this, _, _, cx| {
-                                this.send(ServiceCommand::PluginSetAllProvidersEnabled { enabled: true });
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            secondary_button("plugins-disable-all", "Disable all sources").on_click(cx.listener(|this, _, _, cx| {
-                                this.send(ServiceCommand::PluginSetAllProvidersEnabled { enabled: false });
-                                cx.notify();
-                            })),
-                        ),
-                ),
-        );
-        content = content.child(
-            div()
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(11.0))
-                        .text_color(rgb(theme::text_muted()))
-                        .child("Group sources by repository"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(8.0))
-                        .child(
-                            secondary_button(
-                                "plugins-group-toggle",
-                                if plugins.config.group_by_repository {
-                                    "Grouped"
-                                } else {
-                                    "Flat list"
-                                },
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.send(ServiceCommand::PluginSetGrouped(
-                                    !this.snapshot.plugins.config.group_by_repository,
-                                ));
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            secondary_button("plugins-refresh-all", "Refresh all").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.send(ServiceCommand::PluginRefreshAll);
-                                    cx.notify();
-                                }),
-                            ),
                         ),
                 ),
         );
 
-        let repo_input = text_input_shell(
-            "plugin-repository-url",
-            &self.plugin_repo_input,
-            "https://example.com/plugins/manifest.json",
-            self.plugin_repo_focused,
-            &self.plugin_repo_focus,
-        )
-        .flex_1()
-        .min_w(px(220.0))
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.plugin_repo_focused = true;
-            this.plugin_provider_search_focused = false;
-            this.plugin_settings_focused = false;
-            window.focus(&this.plugin_repo_focus, cx);
-            cx.notify();
-        }))
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-            let key = event.keystroke.key.as_str();
-            match key {
-                "backspace" => {
-                    cx.stop_propagation();
-                    this.plugin_repo_input.pop();
-                    cx.notify();
-                }
-                "escape" => {
-                    cx.stop_propagation();
-                    this.plugin_repo_input.clear();
-                    this.plugin_repo_focused = false;
-                    cx.notify();
-                }
-                "enter" => {
-                    cx.stop_propagation();
-                    let url = this.plugin_repo_input.trim().to_owned();
-                    if !url.is_empty() {
-                        this.send(ServiceCommand::PluginAddRepository(url));
-                        this.plugin_repo_input.clear();
-                    }
-                    cx.notify();
-                }
-                _ => {
-                    if let Some(ch) = event.keystroke.key_char.as_deref()
-                        && !ch.is_empty()
-                        && !event.keystroke.modifiers.control
-                        && !event.keystroke.modifiers.platform
-                        && !event.keystroke.modifiers.alt
-                    {
-                        cx.stop_propagation();
-                        this.plugin_repo_input.push_str(ch);
-                        cx.notify();
-                    }
-                }
-            }
-        }));
+        // Hero status card (matches Slint "Setting up your sources")
+        let hero_title = if !plugins.config.enabled {
+            "Plugins are paused"
+        } else if total_provider_count == 0 {
+            "Setting up your sources"
+        } else {
+            "You're ready to stream"
+        };
+        let hero_desc = if !plugins.config.enabled {
+            "Turn plugins back on to search for stream sources again.".to_owned()
+        } else if total_provider_count == 0 {
+            "SENZO is loading its built-in source repository. This only takes a moment.".to_owned()
+        } else {
+            format!(
+                "{enabled_provider_count} of {total_provider_count} sources are on. New sources start enabled automatically."
+            )
+        };
+        let status_line = format!("{repo_count} repositories  ·  {enabled_provider_count} active");
+
         content = content.child(
             panel()
-                .p(px(14.0))
+                .p(px(20.0))
                 .flex()
-                .flex_wrap()
+                .items_center()
+                .gap(px(16.0))
+                .child(
+                    div()
+                        .w(px(56.0))
+                        .h(px(56.0))
+                        .rounded(px(14.0))
+                        .bg(rgba(if plugins.config.enabled {
+                            0x00d4aa33
+                        } else {
+                            0xffffff14
+                        }))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_none()
+                        .child(
+                            div()
+                                .text_size(px(24.0))
+                                .text_color(if plugins.config.enabled {
+                                    rgb(theme::accent())
+                                } else {
+                                    rgb(theme::text_muted())
+                                })
+                                .child("⎇"),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(
+                            div()
+                                .text_size(px(24.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(theme::text_primary()))
+                                .child(hero_title),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(rgb(theme::text_secondary()))
+                                .child(hero_desc),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(theme::text_muted()))
+                                .child(status_line),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap(px(2.0))
+                        .flex_none()
+                        .child(
+                            div()
+                                .text_size(px(40.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(if plugins.config.enabled {
+                                    rgb(theme::accent())
+                                } else {
+                                    rgb(theme::text_muted())
+                                })
+                                .child(format!("{enabled_provider_count}")),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(theme::text_muted()))
+                                .child("active sources"),
+                        ),
+                )
+                .child(
+                    primary_button(
+                        "plugins-refresh-all",
+                        if plugins.refreshing_all {
+                            "Refreshing..."
+                        } else {
+                            "Refresh"
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::PluginRefreshAll);
+                        cx.notify();
+                    })),
+                ),
+        );
+
+        // Action row
+        content = content.child(
+            div()
+                .w_full()
+                .flex()
                 .items_center()
                 .gap(px(10.0))
-                .child(repo_input)
                 .child(
-                    primary_button("plugin-add-repository", "Add repository").on_click(
-                        cx.listener(|this, _, _, cx| {
+                    secondary_button(
+                        "plugins-manage-repos",
+                        if self.plugin_repos_open {
+                            "Hide repositories"
+                        } else {
+                            "Manage repositories"
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.plugin_repos_open = !this.plugin_repos_open;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    secondary_button("plugins-add-repo-toggle", "Add repository").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.plugin_repos_open = true;
+                            this.plugin_repo_focused = true;
+                            this.plugin_provider_search_focused = false;
+                            this.plugin_settings_focused = false;
+                            window.focus(&this.plugin_repo_focus, cx);
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(div().flex_1())
+                .child(
+                    secondary_button(
+                        "plugins-group-toggle",
+                        if plugins.config.group_by_repository {
+                            "Grouped"
+                        } else {
+                            "Flat list"
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.send(ServiceCommand::PluginSetGrouped(
+                            !this.snapshot.plugins.config.group_by_repository,
+                        ));
+                        cx.notify();
+                    })),
+                ),
+        );
+
+        // Add repository / manage repositories panel
+        if self.plugin_repos_open {
+            let repo_input = text_input_shell(
+                "plugin-repository-url",
+                &self.plugin_repo_input,
+                "https://raw.githubusercontent.com/owner/repo/main/manifest.json",
+                self.plugin_repo_focused,
+                &self.plugin_repo_focus,
+            )
+            .flex_1()
+            .min_w(px(220.0))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.plugin_repo_focused = true;
+                this.plugin_provider_search_focused = false;
+                this.plugin_settings_focused = false;
+                window.focus(&this.plugin_repo_focus, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                let key = event.keystroke.key.as_str();
+                match key {
+                    "backspace" => {
+                        cx.stop_propagation();
+                        this.plugin_repo_input.pop();
+                        cx.notify();
+                    }
+                    "escape" => {
+                        cx.stop_propagation();
+                        this.plugin_repo_input.clear();
+                        this.plugin_repo_focused = false;
+                        cx.notify();
+                    }
+                    "enter" => {
+                        cx.stop_propagation();
+                        let url = this.plugin_repo_input.trim().to_owned();
+                        if !url.is_empty() {
+                            this.send(ServiceCommand::PluginAddRepository(url));
+                            this.plugin_repo_input.clear();
+                        }
+                        cx.notify();
+                    }
+                    "space" => {
+                        cx.stop_propagation();
+                        this.plugin_repo_input.push(' ');
+                        cx.notify();
+                    }
+                    _ => {
+                        if let Some(text) = &event.keystroke.key_char {
+                            if !event.keystroke.modifiers.control
+                                && !event.keystroke.modifiers.platform
+                                && !event.keystroke.modifiers.alt
+                            {
+                                cx.stop_propagation();
+                                this.plugin_repo_input.push_str(text);
+                                cx.notify();
+                            }
+                        }
+                    }
+                }
+            }));
+
+            let mut repo_panel = panel()
+                .p(px(16.0))
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .text_size(px(14.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(theme::text_primary()))
+                                        .child("Repositories"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(rgb(theme::text_muted()))
+                                        .child("A repository is a manifest of providers. Add one only if you trust its publisher."),
+                                ),
+                        )
+                        .child(
+                            secondary_button("plugins-repos-close", "Close").on_click(cx.listener(|this, _, _, cx| {
+                                this.plugin_repos_open = false;
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(repo_input)
+                        .child(primary_button("plugins-add-repo", "Install").on_click(cx.listener(|this, _, _, cx| {
                             let url = this.plugin_repo_input.trim().to_owned();
                             if !url.is_empty() {
                                 this.send(ServiceCommand::PluginAddRepository(url));
                                 this.plugin_repo_input.clear();
                             }
                             cx.notify();
-                        }),
-                    ),
-                ),
-        );
+                        }))),
+                );
+
+            if plugins.config.repositories.is_empty() {
+                repo_panel = repo_panel.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(theme::text_muted()))
+                        .child("No repositories installed. SENZO ships with its own source repository; add another only if you want more sources."),
+                );
+            }
+
+            content = content.child(repo_panel);
+        }
 
         if let Some(error) = plugins.error.as_deref() {
             content = content.child(state_panel("Plugin action failed", error, theme::danger()));
@@ -2764,7 +2925,7 @@ impl SenzoApp {
                                             .text_size(px(10.0))
                                             .text_color(rgb(theme::text_muted()))
                                             .child(format!(
-                                                "{} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {}",
+                                                "{} · {}",
                                                 source.kind.label(),
                                                 source.url
                                             )),
@@ -2844,7 +3005,7 @@ impl SenzoApp {
 
         content = content.child(section_heading(
             "Discover a provider",
-            "Domain-restricted ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· robots.txt aware",
+            "Domain-restricted · robots.txt aware",
         ));
         let discovery_input = text_input_shell(
             "direct-discovery-domain",
@@ -2931,10 +3092,7 @@ impl SenzoApp {
                                 div()
                                     .text_size(px(10.0))
                                     .text_color(rgb(theme::text_muted()))
-                                    .child(format!(
-                                        "{} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {}",
-                                        candidate.method, candidate.status
-                                    )),
+                                    .child(format!("{} · {}", candidate.method, candidate.status)),
                             )
                             .child(
                                 div()
@@ -2991,7 +3149,7 @@ impl SenzoApp {
                                 .text_size(px(11.0))
                                 .text_color(rgb(theme::text_muted()))
                                 .child(format!(
-                                    "{} saved job(s) ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· active profile",
+                                    "{} saved job(s) · active profile",
                                     downloads.jobs.len()
                                 )),
                         ),
@@ -3177,7 +3335,7 @@ impl SenzoApp {
                                             .text_size(px(10.0))
                                             .text_color(rgb(theme::text_muted()))
                                             .child(format!(
-                                                "{} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {}",
+                                                "{} · {}",
                                                 job.filename, job.destination
                                             )),
                                     ),
@@ -3216,7 +3374,7 @@ impl SenzoApp {
                                     .text_size(px(10.0))
                                     .text_color(rgb(theme::text_muted()))
                                     .child(format!(
-                                        "{:.0}% ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {}/s",
+                                        "{:.0}% · {}/s",
                                         progress * 100.0,
                                         crate::downloads::format_bytes(job.bytes_per_second)
                                     )),

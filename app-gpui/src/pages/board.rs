@@ -263,36 +263,37 @@ impl SenzoApp {
         }
         let to_open = item.clone();
         let to_play = item.clone();
-        info =
-            info.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .mt(px(4.0))
-                    .child(pill_button("hero-open-streams", "â–¶ Play", true).on_click(
-                        cx.listener(move |this, _, _, cx| {
+        info = info.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .mt(px(4.0))
+                .child(
+                    pill_button("hero-open-streams", "Play", true).on_click(cx.listener(
+                        move |this, _, _, cx| {
                             this.open_details(
                                 to_play.id.clone(),
                                 to_play.media_type.clone(),
                                 to_play.video_id.clone(),
                                 cx,
                             );
-                        }),
-                    ))
-                    .child(
-                        pill_button("hero-open-details", "More info", false).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.open_details(
-                                    to_open.id.clone(),
-                                    to_open.media_type.clone(),
-                                    to_open.video_id.clone(),
-                                    cx,
-                                );
-                            },
-                        )),
-                    ),
-            );
+                        },
+                    )),
+                )
+                .child(
+                    pill_button("hero-open-details", "More info", false).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.open_details(
+                                to_open.id.clone(),
+                                to_open.media_type.clone(),
+                                to_open.video_id.clone(),
+                                cx,
+                            );
+                        },
+                    )),
+                ),
+        );
 
         let mut dots = div().flex().items_center().gap(px(6.0));
         for slide_index in 0..slides.len() {
@@ -457,7 +458,7 @@ impl SenzoApp {
 
     fn render_catalog_shelf(&self, catalog: &CatalogSnapshot, cx: &mut Context<Self>) -> Div {
         let status = match &catalog.state {
-            CatalogState::Loading => "LoadingÃ¢â‚¬Â¦".to_owned(),
+            CatalogState::Loading => "Loading...".to_owned(),
             CatalogState::Ready(items) => format!("{} titles", items.len()),
             CatalogState::Empty => "Empty".to_owned(),
             CatalogState::Failed(_) => "Unavailable".to_owned(),

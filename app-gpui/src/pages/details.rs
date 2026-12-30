@@ -377,7 +377,7 @@ impl SenzoApp {
         let search_field = text_input_shell(
             "episode-search",
             &self.episode_query,
-            "Search episodesÃ¢â‚¬Â¦",
+            "Search episodes...",
             self.episode_query_focused,
             &self.episode_focus,
         )
