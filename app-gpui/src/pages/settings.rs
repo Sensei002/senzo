@@ -3,7 +3,7 @@
 
 use gpui::{
     Context, Div, FontWeight, KeyDownEvent, SharedString, Stateful, div, prelude::*, px, relative,
-    rgb,
+    rgb, rgba,
 };
 
 use stremio_core::types::profile::Settings as ProfileSettings;
@@ -1730,7 +1730,7 @@ impl SenzoApp {
                 .child(
                     primary_button(
                         "plugins-refresh-all",
-                        if plugins.refreshing_all {
+                        if plugins.busy {
                             "Refreshing..."
                         } else {
                             "Refresh"
