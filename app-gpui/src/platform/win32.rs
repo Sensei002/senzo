@@ -104,6 +104,9 @@ mod imp {
         ) -> i32;
         fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
         fn ClientToScreen(hwnd: Hwnd, point: *mut Point) -> i32;
+        fn GetCursorPos(point: *mut Point) -> i32;
+        fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
+        fn ScreenToClient(hwnd: Hwnd, point: *mut Point) -> i32;
     }
 
     fn wide(value: &str) -> Vec<u16> {
@@ -318,6 +321,30 @@ mod imp {
         unsafe { IsWindow(hwnd as Hwnd) != 0 }
     }
 
+    pub fn cursor_screen_pos() -> Option<(i32, i32)> {
+        let mut point = Point::default();
+        // SAFETY: point points to writable stack memory.
+        let ok = unsafe { GetCursorPos(&mut point) } != 0;
+        ok.then_some((point.x, point.y))
+    }
+
+    pub fn window_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+        let mut rect = Rect::default();
+        // SAFETY: rect points to writable stack memory.
+        let ok = unsafe { GetWindowRect(hwnd as Hwnd, &mut rect) } != 0;
+        ok.then_some((rect.left, rect.top, rect.right, rect.bottom))
+    }
+
+    pub fn cursor_in_window(hwnd: isize) -> bool {
+        let Some((cx, cy)) = cursor_screen_pos() else {
+            return false;
+        };
+        let Some((l, t, r, b)) = window_rect(hwnd) else {
+            return false;
+        };
+        cx >= l && cx < r && cy >= t && cy < b
+    }
+
     /// Extracts the native HWND from a GPUI window for child-surface docking.
     pub fn extract_window_handle(window: &gpui::Window) -> Option<isize> {
         use raw_window_handle::RawWindowHandle;
@@ -399,6 +426,18 @@ mod imp {
         false
     }
 
+    pub fn cursor_screen_pos() -> Option<(i32, i32)> {
+        None
+    }
+
+    pub fn window_rect(_: isize) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+
+    pub fn cursor_in_window(_: isize) -> bool {
+        false
+    }
+
     pub fn extract_window_handle(_: &gpui::Window) -> Option<isize> {
         None
     }
@@ -419,7 +458,10 @@ mod imp {
     }
 }
 
-pub use imp::{ChildWindow, acquire_single_instance, docked_surface_bounds, extract_window_handle};
+pub use imp::{
+    ChildWindow, acquire_single_instance, cursor_in_window, cursor_screen_pos,
+    docked_surface_bounds, extract_window_handle, window_rect,
+};
 #[cfg(test)]
 pub use imp::{HiddenParentWindow, is_window};
 

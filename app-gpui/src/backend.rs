@@ -4941,7 +4941,21 @@ fn schedule_external_source_query(
         let plugin_future =
             async {
                 if !plugin_enabled {
-                    return (Vec::new(), None);
+                    let snap = plugins.snapshot();
+                    let err = if !snap.config.enabled {
+                        None
+                    } else if snap.config.providers.is_empty() {
+                        Some(
+                            "No plugin providers loaded yet. Open Plugins and press Refresh."
+                                .to_owned(),
+                        )
+                    } else {
+                        Some(
+                            "No enabled plugin providers. Open Plugins and enable a provider."
+                                .to_owned(),
+                        )
+                    };
+                    return (Vec::new(), err);
                 }
                 let tmdb_id =
                     match tokio::time::timeout(Duration::from_secs(10), resolve_tmdb_id(&request))
@@ -6190,6 +6204,8 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
     let plugins = PluginsService::load(profile_id.clone(), credential_store.clone())
         .await
         .context("could not load the active profile's plugin configuration")?;
+    let should_bootstrap_plugins = plugins.snapshot().config.providers.is_empty()
+        && !plugins.snapshot().config.repositories.is_empty();
     let addon_order_key = format!("gpui.addon-order.{profile_id}");
     let stored_addon_order = senzo_storage::db::get_setting(&addon_order_key).await?;
     let mut addon_order = stored_addon_order
@@ -6311,6 +6327,19 @@ async fn initialize_services() -> anyhow::Result<BackendHandle> {
         .snapshot_task
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(task);
+
+    if should_bootstrap_plugins {
+        let bootstrap_host = Arc::clone(&host);
+        tokio::spawn(async move {
+            let service = bootstrap_host.plugins();
+            if let Err(error) = service.refresh_all().await {
+                crate::logging::warn(&format!(
+                    "plugins: initial repository refresh failed: {error}"
+                ));
+            }
+            bootstrap_host.refresh();
+        });
+    }
 
     let mut download_progress = downloads.subscribe();
     let download_host = Arc::clone(&host);
@@ -6507,6 +6536,8 @@ async fn switch_profile(
     let plugins = PluginsService::load(profile.id.clone(), host.credentials.clone())
         .await
         .context("could not load the selected profile's plugin configuration")?;
+    let should_bootstrap_plugins = plugins.snapshot().config.providers.is_empty()
+        && !plugins.snapshot().config.repositories.is_empty();
     let addon_order_key = format!("gpui.addon-order.{}", profile.id);
     let stored_addon_order = senzo_storage::db::get_setting(&addon_order_key).await?;
     let mut addon_order = stored_addon_order
@@ -6561,6 +6592,18 @@ async fn switch_profile(
         .direct_sources
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = direct_sources.clone();
+    if should_bootstrap_plugins {
+        let bootstrap_host = Arc::clone(host);
+        tokio::spawn(async move {
+            let service = bootstrap_host.plugins();
+            if let Err(error) = service.refresh_all().await {
+                crate::logging::warn(&format!(
+                    "plugins: initial repository refresh failed: {error}"
+                ));
+            }
+            bootstrap_host.refresh();
+        });
+    }
     if let Err(error) = host.downloads.resume_profile(&profile.id).await {
         logging::warn(&format!(
             "downloads: could not resume selected profile: {error}"

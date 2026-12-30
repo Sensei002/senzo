@@ -947,6 +947,16 @@ impl PluginsService {
         }
         // Remaining tasks are aborted on drop; we keep partial results.
         drop(set);
+        if timed_out {
+            let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+            for entry in status.values_mut() {
+                if entry.message == "Searching..." {
+                    entry.message = "Timed out".to_owned();
+                    entry.error = true;
+                    entry.checked_at = Some(now_seconds());
+                }
+            }
+        }
 
         self.results
             .lock()

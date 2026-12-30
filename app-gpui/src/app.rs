@@ -454,7 +454,16 @@ pub struct SenzoApp {
     pub(crate) sources_show_filtered: bool,
     pub(crate) player_surface: Option<crate::platform::win32::ChildWindow>,
     pub(crate) player_surface_bounds: (i32, i32, i32, i32),
+    pub(crate) player_parent_hwnd: Option<isize>,
     pub(crate) player_fullscreen: bool,
+    pub(crate) player_controls_visible: bool,
+    pub(crate) player_last_activity: std::time::Instant,
+    pub(crate) player_last_cursor_pos: Option<(i32, i32)>,
+    pub(crate) player_controls_task: Option<gpui::Task<()>>,
+    pub(crate) player_seek_dragging: bool,
+    pub(crate) player_volume_dragging: bool,
+    pub(crate) player_volume_drag_start_x: f32,
+    pub(crate) player_volume_drag_start_value: f64,
     pub(crate) player_exit_fullscreen_requested: bool,
     pub(crate) player_seek_hover_ratio: Option<f32>,
     pub(crate) player_seek_hover_seconds: Option<u64>,
@@ -586,7 +595,16 @@ impl SenzoApp {
             sources_show_filtered: false,
             player_surface: None,
             player_surface_bounds: (0, 0, 0, 0),
+            player_parent_hwnd: None,
             player_fullscreen: false,
+            player_controls_visible: true,
+            player_last_activity: std::time::Instant::now(),
+            player_last_cursor_pos: None,
+            player_controls_task: None,
+            player_seek_dragging: false,
+            player_volume_dragging: false,
+            player_volume_drag_start_x: 0.0,
+            player_volume_drag_start_value: 1.0,
             player_exit_fullscreen_requested: false,
             player_seek_hover_ratio: None,
             player_seek_hover_seconds: None,
@@ -1231,6 +1249,88 @@ impl SenzoApp {
         self.send(ServiceCommand::StopPlayback);
         self.player_fullscreen = false;
         self.player_exit_fullscreen_requested = true;
+        self.player_controls_visible = true;
+        self.player_last_cursor_pos = None;
+        self.player_controls_task = None;
+        self.player_seek_dragging = false;
+        self.player_volume_dragging = false;
+        self.player_volume_drag_start_x = 0.0;
+        self.player_volume_drag_start_value = 1.0;
+    }
+
+    pub(crate) fn note_player_activity(&mut self, cx: &mut Context<Self>) {
+        self.player_last_activity = std::time::Instant::now();
+        if !self.player_controls_visible {
+            self.player_controls_visible = true;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn ensure_player_controls_task(&mut self, cx: &mut Context<Self>) {
+        if self.player_controls_task.is_some() || self.route != Route::Player {
+            return;
+        }
+        self.player_controls_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+                let keep_running = this
+                    .update(cx, |app, cx| {
+                        if app.route != Route::Player {
+                            app.player_controls_task = None;
+                            return false;
+                        }
+                        let Some((cxp, cyp)) = crate::platform::win32::cursor_screen_pos() else {
+                            return true;
+                        };
+                        let moved = app.player_last_cursor_pos != Some((cxp, cyp));
+                        app.player_last_cursor_pos = Some((cxp, cyp));
+
+                        let in_window = app
+                            .player_parent_hwnd
+                            .map(crate::platform::win32::cursor_in_window)
+                            .unwrap_or(false);
+                        let in_video = app
+                            .player_surface
+                            .as_ref()
+                            .map(|child| crate::platform::win32::cursor_in_window(child.raw()))
+                            .unwrap_or(false);
+
+                        // Mouse movement over the video HWND doesn't reach GPUI; the
+                        // global cursor poll is the only signal for that region.
+                        if moved && (in_video || in_window) {
+                            app.player_last_activity = std::time::Instant::now();
+                            if !app.player_controls_visible {
+                                app.player_controls_visible = true;
+                                cx.notify();
+                            }
+                            return true;
+                        }
+
+                        let playing = app.snapshot.player.active
+                            && !app.snapshot.player.paused
+                            && !app.snapshot.player.loading
+                            && !app.snapshot.player.buffering
+                            && app.snapshot.player.error.is_none();
+                        let idle = app.player_last_activity.elapsed().as_millis() >= 3000;
+                        if playing
+                            && idle
+                            && app.player_controls_visible
+                            && app.player_panel == crate::app::PlayerPanelTab::None
+                        {
+                            app.player_controls_visible = false;
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .ok()
+                    .unwrap_or(false);
+                if !keep_running {
+                    break;
+                }
+            }
+        }));
     }
 
     pub(crate) fn forward(&mut self, cx: &mut Context<Self>) {

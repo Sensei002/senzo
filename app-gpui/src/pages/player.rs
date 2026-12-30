@@ -3,8 +3,8 @@
 //! seek bar, transport controls, track selectors and status feedback.
 
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window,
-    div, img, prelude::*, px, relative, rgb, rgba,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    SharedString, Window, div, img, prelude::*, px, relative, rgb, rgba,
 };
 
 use crate::{
@@ -19,6 +19,7 @@ const CONTROLS_HEIGHT: f32 = 140.0;
 
 impl SenzoApp {
     pub(crate) fn render_player(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.ensure_player_controls_task(cx);
         let player = self.snapshot.player.clone();
         let actual_fullscreen = window.is_fullscreen();
         if self.player_fullscreen != actual_fullscreen {
@@ -29,15 +30,34 @@ impl SenzoApp {
         let viewport_height = viewport.height.to_f64() as f32;
         let scale = window.scale_factor();
         let narrow = viewport_width < 700.0;
-        let compact = viewport_width < 1100.0;
+        let _compact = viewport_width < 1100.0;
         let panel_open = self.player_panel != crate::app::PlayerPanelTab::None;
+        let playing = player.active
+            && !player.paused
+            && !player.loading
+            && !player.buffering
+            && !player.ended
+            && player.error.is_none();
+        if !playing || panel_open {
+            self.player_controls_visible = true;
+        }
+        let controls_visible = self.player_controls_visible || !playing || panel_open;
         let deck_height: f32 = 196.0;
-        let controls_height = if panel_open {
+        let controls_height = if !controls_visible {
+            0.0
+        } else if panel_open {
             deck_height + 170.0
         } else {
             deck_height + 24.0
         };
         let side_padding = if narrow { 12.0 } else { 20.0 };
+        let strip_inner_width = (viewport_width - side_padding * 2.0).max(1.0);
+        let deck_width = strip_inner_width.min(1180.0);
+        let deck_left = side_padding + ((strip_inner_width - deck_width) / 2.0).max(0.0);
+        let content_left = deck_left + 16.0;
+        let content_width = (deck_width - 32.0).max(1.0);
+        let seek_bar_left = content_left + 64.0 + 10.0;
+        let seek_bar_width = (content_width - 64.0 - 10.0 - 10.0 - 64.0).max(1.0);
 
         // Create and position the native child surface that hosts MPV.
         if player.active && self.player_surface.is_none() {
@@ -45,10 +65,14 @@ impl SenzoApp {
                 && let Some(child) = win32::ChildWindow::create(parent, 0, 0, 100, 100)
             {
                 let hwnd = child.raw();
+                self.player_parent_hwnd = Some(parent);
                 self.player_surface = Some(child);
                 self.player_surface_bounds = (0, 0, 100, 100);
                 self.send(ServiceCommand::AttachPlayerSurface { hwnd });
             }
+        }
+        if self.player_parent_hwnd.is_none() {
+            self.player_parent_hwnd = win32::extract_window_handle(window);
         }
         if let Some(child) = &self.player_surface {
             let bounds = win32::docked_surface_bounds(
@@ -71,8 +95,31 @@ impl SenzoApp {
             .bg(rgb(0x000000))
             .text_color(rgb(theme::text_primary()))
             .track_focus(&self.root_focus)
+            .on_mouse_move(cx.listener(|this, _, _, cx| {
+                this.note_player_activity(cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.note_player_activity(cx);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.player_seek_dragging || this.player_volume_dragging {
+                        this.player_seek_dragging = false;
+                        this.player_volume_dragging = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+                this.player_last_activity = std::time::Instant::now();
+                if !this.player_controls_visible {
+                    this.player_controls_visible = true;
+                }
                 if key == "tab" {
                     if event.keystroke.modifiers.shift {
                         window.focus_prev(cx);
@@ -126,7 +173,6 @@ impl SenzoApp {
 
         let duration = player.duration_ms.max(1);
         let fraction = (player.position_ms as f32 / duration as f32).clamp(0.0, 1.0);
-        let bar_window_width = viewport_width;
         let percent = (fraction * 100.0).round() as i32;
         let hover_ratio = self.player_seek_hover_ratio.unwrap_or(fraction);
         let hover_seconds = self
@@ -145,7 +191,7 @@ impl SenzoApp {
             .items_center()
             .cursor_pointer()
             .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
-                if !*hovered {
+                if !*hovered && !this.player_seek_dragging {
                     this.player_seek_hover_ratio = None;
                     this.player_seek_hover_seconds = None;
                     this.send(ServiceCommand::ClearPlayerThumbnail);
@@ -157,8 +203,7 @@ impl SenzoApp {
                     return;
                 }
                 let x = event.position.x.to_f64() as f32;
-                let usable = (bar_window_width - 40.0).max(1.0);
-                let ratio = ((x - 20.0) / usable).clamp(0.0, 1.0);
+                let ratio = ((x - seek_bar_left) / seek_bar_width).clamp(0.0, 1.0);
                 let seconds = ((ratio as f64) * (this.snapshot.player.duration_ms as f64 / 1000.0))
                     .max(0.0) as u64;
                 let changed = this.player_seek_hover_seconds != Some(seconds);
@@ -169,6 +214,11 @@ impl SenzoApp {
                         seconds: seconds as f64,
                     });
                 }
+                if this.player_seek_dragging {
+                    let position_ms =
+                        (ratio as f64 * this.snapshot.player.duration_ms as f64) as u64;
+                    this.send(ServiceCommand::SeekAbsolute { position_ms });
+                }
                 cx.notify();
             }))
             .on_mouse_down(
@@ -177,13 +227,23 @@ impl SenzoApp {
                     if this.snapshot.player.duration_ms == 0 {
                         return;
                     }
+                    this.player_seek_dragging = true;
+                    this.note_player_activity(cx);
                     let x = event.position.x.to_f64() as f32;
-                    let usable = (bar_window_width - 40.0).max(1.0);
-                    let fraction = ((x - 20.0) / usable).clamp(0.0, 1.0);
+                    let ratio = ((x - seek_bar_left) / seek_bar_width).clamp(0.0, 1.0);
                     let position_ms =
-                        (fraction as f64 * this.snapshot.player.duration_ms as f64) as u64;
+                        (ratio as f64 * this.snapshot.player.duration_ms as f64) as u64;
                     this.send(ServiceCommand::SeekAbsolute { position_ms });
                     cx.notify();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    if this.player_seek_dragging {
+                        this.player_seek_dragging = false;
+                        cx.notify();
+                    }
                 }),
             )
             .child(
@@ -304,9 +364,12 @@ impl SenzoApp {
             .map(|track| track.label.clone())
             .unwrap_or_else(|| "Off".to_owned());
 
+        let volume_slider_width: f32 = if narrow { 90.0 } else { 140.0 };
+        let mute_button_width: f32 = 72.0;
+        let volume_slider_left = content_left + mute_button_width + 8.0;
         let volume_slider = div()
             .id("player-volume-slider")
-            .w(px(if narrow { 90.0 } else { 140.0 }))
+            .w(px(volume_slider_width))
             .h(px(16.0))
             .flex()
             .items_center()
@@ -314,11 +377,32 @@ impl SenzoApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.player_volume_dragging = true;
+                    this.note_player_activity(cx);
                     let x = event.position.x.to_f64() as f32;
-                    let usable: f32 = if narrow { 90.0 } else { 140.0 };
-                    let ratio = (x / usable.max(1.0)).clamp(0.0, 1.0) as f64;
+                    let ratio =
+                        ((x - volume_slider_left) / volume_slider_width).clamp(0.0, 1.0) as f64;
                     let volume = (ratio * 2.0).clamp(0.0, 2.0);
+                    this.player_volume_drag_start_x = x;
+                    this.player_volume_drag_start_value = volume;
                     this.send(ServiceCommand::SetVolume { volume });
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if !this.player_volume_dragging {
+                    return;
+                }
+                let x = event.position.x.to_f64() as f32;
+                let ratio = ((x - volume_slider_left) / volume_slider_width).clamp(0.0, 1.0) as f64;
+                let volume = (ratio * 2.0).clamp(0.0, 2.0);
+                this.send(ServiceCommand::SetVolume { volume });
+                cx.notify();
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.player_volume_dragging = false;
                     cx.notify();
                 }),
             )
@@ -338,18 +422,33 @@ impl SenzoApp {
                     ),
             );
 
+        let mute_label = if player.muted { "Unmute" } else { "Mute" };
+        let mute_button = secondary_button("player-mute", mute_label)
+            .w(px(mute_button_width))
+            .justify_center()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.note_player_activity(cx);
+                this.send(ServiceCommand::ToggleMute);
+                cx.notify();
+            }));
+
+        let volume_label = format!("{}%", (volume * 100.0).round() as i32);
+
         let left_tools = div()
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(
-                secondary_button("player-mute", if player.muted { "Unmute" } else { "Mute" })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(ServiceCommand::ToggleMute);
-                        cx.notify();
-                    })),
-            )
-            .when(!narrow, |d| d.child(volume_slider));
+            .child(mute_button)
+            .when(!narrow, |d| d.child(volume_slider))
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .w(px(40.0))
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::text_secondary()))
+                        .child(volume_label.clone()),
+                )
+            });
 
         let center_transport = div()
             .flex()
@@ -409,7 +508,13 @@ impl SenzoApp {
             .child(
                 secondary_button("player-audio-track", format!("Audio: {audio_label}")).on_click(
                     cx.listener(|this, _, _, cx| {
-                        this.send(ServiceCommand::CycleAudioTrack);
+                        this.player_panel =
+                            if this.player_panel == crate::app::PlayerPanelTab::Tracks {
+                                crate::app::PlayerPanelTab::None
+                            } else {
+                                crate::app::PlayerPanelTab::Tracks
+                            };
+                        this.note_player_activity(cx);
                         cx.notify();
                     }),
                 ),
@@ -417,7 +522,13 @@ impl SenzoApp {
             .child(
                 secondary_button("player-subtitle-track", format!("Subs: {subtitle_label}"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(ServiceCommand::CycleSubtitleTrack);
+                        this.player_panel =
+                            if this.player_panel == crate::app::PlayerPanelTab::Tracks {
+                                crate::app::PlayerPanelTab::None
+                            } else {
+                                crate::app::PlayerPanelTab::Tracks
+                            };
+                        this.note_player_activity(cx);
                         cx.notify();
                     })),
             )
@@ -588,19 +699,23 @@ impl SenzoApp {
             deck = deck.child(panel);
         }
 
-        let strip = div()
-            .w_full()
-            .flex_none()
-            .h(px(controls_height))
-            .px(px(side_padding))
-            .py(px(12.0))
-            .bg(rgba(0x000000cc))
-            .flex()
-            .items_end()
-            .justify_center()
-            .child(deck);
+        if controls_visible {
+            let strip = div()
+                .w_full()
+                .flex_none()
+                .h(px(controls_height))
+                .px(px(side_padding))
+                .py(px(12.0))
+                .bg(rgba(0x000000cc))
+                .flex()
+                .items_end()
+                .justify_center()
+                .child(deck);
 
-        root.child(strip)
+            root = root.child(strip);
+        }
+
+        root
     }
 
     pub(crate) fn set_player_fullscreen(
