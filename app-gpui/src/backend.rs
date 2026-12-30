@@ -4945,24 +4945,32 @@ fn schedule_external_source_query(
             if !plugin_enabled {
                 return (Vec::new(), None);
             }
-            match tokio::time::timeout(Duration::from_secs(35), async {
-                let tmdb_id = resolve_tmdb_id(&request).await?;
-                let query = ProviderQuery {
-                    tmdb_id,
-                    media_type: if request.media_type == "series" {
-                        "tv".to_owned()
-                    } else {
-                        "movie".to_owned()
-                    },
-                    season: request.season.and_then(|value| u32::try_from(value).ok()),
-                    episode: request.episode.and_then(|value| u32::try_from(value).ok()),
-                };
-                Ok::<Vec<PluginStream>, String>(plugins.run_query(query).await)
-            })
+            let tmdb_id = match tokio::time::timeout(
+                Duration::from_secs(10),
+                resolve_tmdb_id(&request),
+            )
             .await
             {
-                Ok(Ok(streams)) => (streams, None),
-                Ok(Err(error)) => (Vec::new(), Some(error)),
+                Ok(Ok(id)) => id,
+                Ok(Err(error)) => return (Vec::new(), Some(error)),
+                Err(_) => return (Vec::new(), Some("TMDB lookup timed out.".to_owned())),
+            };
+            crate::logging::info(&format!(
+                "details: plugin TMDB id resolved for {:?} -> {}",
+                request.title, tmdb_id
+            ));
+            let query = ProviderQuery {
+                tmdb_id,
+                media_type: if request.media_type == "series" {
+                    "tv".to_owned()
+                } else {
+                    "movie".to_owned()
+                },
+                season: request.season.and_then(|value| u32::try_from(value).ok()),
+                episode: request.episode.and_then(|value| u32::try_from(value).ok()),
+            };
+            match tokio::time::timeout(Duration::from_secs(35), plugins.run_query(query)).await {
+                Ok(streams) => (streams, None),
                 Err(_) => (
                     Vec::new(),
                     Some("Plugin provider search timed out.".to_owned()),

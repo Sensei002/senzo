@@ -485,23 +485,36 @@ fn load_media_file(
     // asynchronous demuxer requests may still be starting.
     let options = load_file_options(url, start_at);
 
-    set_optional_double(client, "ab-loop-a", None)
-        .and_then(|()| set_optional_double(client, "ab-loop-b", None))
-        .and_then(|()| {
-            // Reset per-play headers so stale values never leak into the next stream.
-            // Use change-list to avoid per-file option comma-escaping issues.
-            client.command(&["change-list", "http-header-fields", "clr"])
-        })
-        .and_then(|()| {
-            for field in &fields {
-                client.command(&["change-list", "http-header-fields", "append", field])?;
-            }
-            Ok(())
-        })
-        .and_then(|()| match options {
-            Some(options) => client.command(&["loadfile", url, "replace", "-1", &options]),
-            None => client.command(&["loadfile", url, "replace"]),
-        })
+    // Clear stale per-file state. These are best-effort: failure must not block playback.
+    let _ = set_optional_double(client, "ab-loop-a", None);
+    let _ = set_optional_double(client, "ab-loop-b", None);
+
+    // Reset per-play headers so stale values never leak into the next stream.
+    // Use change-list to avoid per-file option comma-escaping issues.
+    let _ = client.command(&["change-list", "http-header-fields", "clr"]);
+    for field in &fields {
+        client
+            .command(&["change-list", "http-header-fields", "append", field])
+            .map_err(|e| match e {
+                MpvError::Operation { code, message } => MpvError::Operation {
+                    code,
+                    message: format!("set http-header-fields: {message}"),
+                },
+                other => other,
+            })?;
+    }
+
+    let load_result = match options {
+        Some(options) => client.command(&["loadfile", url, "replace", "-1", &options]),
+        None => client.command(&["loadfile", url, "replace"]),
+    };
+    load_result.map_err(|e| match e {
+        MpvError::Operation { code, message } => MpvError::Operation {
+            code,
+            message: format!("loadfile: {message} (url={url})"),
+        },
+        other => other,
+    })
 }
 
 /// Formats an explicit extractor path as an MPV `script-opts` entry.

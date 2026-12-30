@@ -609,11 +609,19 @@ impl SenzoApp {
                 theme::accent(),
             ));
         } else if total == 0 {
-            body = body.child(state_panel(
-                "No sources yet",
-                "Open Sources to reload, or check Add-ons, Plugins, and Direct Sources in Settings.",
-                theme::text_muted(),
-            ));
+            if let Some(error) = details.external_sources_error.as_deref() {
+                body = body.child(state_panel(
+                    "No sources yet",
+                    &format!("Plugin/direct lookup failed: {error}"),
+                    theme::warning(),
+                ));
+            } else {
+                body = body.child(state_panel(
+                    "No sources yet",
+                    "Open Sources to reload, or check Add-ons, Plugins, and Direct Sources in Settings.",
+                    theme::text_muted(),
+                ));
+            }
         }
         body
     }
@@ -978,6 +986,15 @@ impl SenzoApp {
                     "Loading sources...",
                     "Searching connected add-ons, enabled plugin providers, and Direct Sources for this title.",
                     theme::accent(),
+                ));
+            }
+            if let Some(error) = details.external_sources_error.as_deref() {
+                return section.child(state_panel(
+                    "No sources available",
+                    &format!(
+                        "Plugin/direct source lookup failed: {error}. Check Plugins, Direct Sources, and network, then reload."
+                    ),
+                    theme::warning(),
                 ));
             }
             return section.child(state_panel(

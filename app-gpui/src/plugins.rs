@@ -831,52 +831,109 @@ impl PluginsService {
             let _ = at;
             return value;
         }
+
+        let mut set = tokio::task::JoinSet::new();
         let mut streams = Vec::new();
         let mut seen = HashSet::new();
+
+        fn collect_provider_streams(
+            streams: &mut Vec<PluginStream>,
+            seen: &mut HashSet<String>,
+            provider_streams: Vec<PluginStream>,
+        ) {
+            for stream in provider_streams
+                .into_iter()
+                .filter(PluginStream::is_playable)
+            {
+                let identity = stream
+                    .info_hash
+                    .clone()
+                    .or_else(|| stream.url.clone())
+                    .unwrap_or_default();
+                if !identity.is_empty() && seen.insert(identity) {
+                    streams.push(stream);
+                }
+                if streams.len() >= 160 {
+                    break;
+                }
+            }
+        }
+
         for provider in providers.into_iter().take(64) {
-            let script = match self.script(&provider).await {
-                Ok(script) => script,
-                Err(error) => {
-                    self.set_status(&provider.key, error, true);
-                    continue;
-                }
-            };
-            let settings = valid_settings(&provider.settings);
-            let key = provider.key.clone();
-            let name = provider.name.clone();
-            let request = query.clone();
-            let outcome = tokio::task::spawn_blocking(move || {
-                plugin_runtime::execute(&key, &name, &script, &settings, &request)
-            })
-            .await;
-            match outcome {
-                Ok(result) if result.error.is_none() => {
-                    for stream in result.streams.into_iter().filter(PluginStream::is_playable) {
-                        let identity = stream
-                            .info_hash
-                            .clone()
-                            .or_else(|| stream.url.clone())
-                            .unwrap_or_default();
-                        if !identity.is_empty() && seen.insert(identity) {
-                            streams.push(stream);
-                        }
-                        if streams.len() >= 160 {
-                            break;
-                        }
+            while set.len() >= 4 {
+                if let Some(result) = set.join_next().await {
+                    if let Ok(Some((_key, provider_streams))) = result {
+                        collect_provider_streams(&mut streams, &mut seen, provider_streams);
                     }
-                    self.set_status(&provider.key, format!("{} result(s)", streams.len()), false);
                 }
-                Ok(result) => self.set_status(
-                    &provider.key,
-                    result.error.unwrap_or_else(|| "No result".to_owned()),
-                    true,
-                ),
-                Err(_) => self.set_status(&provider.key, "Plugin worker failed", true),
+                if streams.len() >= 160 {
+                    break;
+                }
+            }
+            if streams.len() >= 160 {
+                break;
+            }
+            let this = self.clone();
+            let request = query.clone();
+            set.spawn(async move {
+                this.set_status(&provider.key, "Searching...", false);
+                let script = match this.script(&provider).await {
+                    Ok(script) => script,
+                    Err(error) => {
+                        this.set_status(&provider.key, &error, true);
+                        return None;
+                    }
+                };
+                let settings = valid_settings(&provider.settings);
+                let key = provider.key.clone();
+                let name = provider.name.clone();
+                let outcome = tokio::time::timeout(
+                    Duration::from_secs(12),
+                    tokio::task::spawn_blocking(move || {
+                        plugin_runtime::execute(&key, &name, &script, &settings, &request)
+                    }),
+                )
+                .await;
+
+                match outcome {
+                    Ok(Ok(result)) if result.error.is_none() => {
+                        let count = result.streams.iter().filter(|s| s.is_playable()).count();
+                        this.set_status(&provider.key, &format!("{count} result(s)"), false);
+                        Some((provider.key.clone(), result.streams))
+                    }
+                    Ok(Ok(result)) => {
+                        this.set_status(
+                            &provider.key,
+                            &result.error.unwrap_or_else(|| "No result".to_owned()),
+                            true,
+                        );
+                        None
+                    }
+                    Ok(Err(_)) => {
+                        this.set_status(&provider.key, "Plugin worker failed", true);
+                        None
+                    }
+                    Err(_) => {
+                        this.set_status(&provider.key, "Timed out", true);
+                        None
+                    }
+                }
+            });
+        }
+
+        while !set.is_empty() {
+            if let Some(result) = set.join_next().await {
+                if let Ok(Some((_key, provider_streams))) = result {
+                    collect_provider_streams(&mut streams, &mut seen, provider_streams);
+                }
             }
             if streams.len() >= 160 {
                 break;
             }
         }
+        // Remaining tasks (if any) are aborted on drop.
+        drop(set);
+
         self.results
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
