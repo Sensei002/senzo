@@ -280,7 +280,7 @@ export component HeroCarousel inherits Rectangle {
         }
 
         Text {
-            width: min(40 * root.unit, 100%);
+            width: min(40 * root.unit, parent.width);
             height: min(6.4 * root.unit, parent.height * 0.24);
             text: root.current.description;
             color: #D6DEEA;
@@ -398,3 +398,4 @@ export component HeroCarousel inherits Rectangle {
         }
     }
 }
+
