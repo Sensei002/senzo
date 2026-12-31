@@ -86,7 +86,10 @@ fn stream_selection_id(resource_index: usize, stream_index: usize) -> String {
     format!("stream:{resource_index}:{stream_index}")
 }
 
-fn torrent_watch_progress(source: &stremio_core::types::resource::StreamSource) -> (f32, String, String, bool) {
+fn torrent_watch_progress(
+    source: &stremio_core::types::resource::StreamSource,
+    filename_hint: Option<&str>,
+) -> (f32, String, String, bool) {
     let stremio_core::types::resource::StreamSource::Torrent {
         info_hash,
         file_idx,
@@ -98,6 +101,12 @@ fn torrent_watch_progress(source: &stremio_core::types::resource::StreamSource) 
     let hash = hex::encode(info_hash).to_ascii_lowercase();
     let file_identity = file_idx
         .map(|idx| idx.to_string())
+        .or_else(|| {
+            filename_hint
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned)
+        })
         .unwrap_or_default();
     let (watched_progress, watched_label) =
         if let Some((position, duration, percent)) = crate::watch_progress::torrent_progress(&hash, &file_identity) {
@@ -305,7 +314,10 @@ impl PlaybackSelections {
                     },
                 );
                 let (watched_progress, watched_label, cache_label, is_cached) =
-                    torrent_watch_progress(&stream.source);
+                    torrent_watch_progress(
+                        &stream.source,
+                        stream.behavior_hints.filename.as_deref(),
+                    );
                 views.push(StreamSelectionView {
                     id: id.clone(),
                     name: name.clone(),
