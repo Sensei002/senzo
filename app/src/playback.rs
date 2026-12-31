@@ -545,6 +545,8 @@ impl PlaybackSelections {
                     },
                 })
             });
+            let (watched_progress, watched_label, cache_label, is_cached) =
+                torrent_watch_progress(&source, None);
             let stream = Stream {
                 source,
                 name: Some(selection.title.clone()),
@@ -581,8 +583,6 @@ impl PlaybackSelections {
                     stream_name: selection.title.clone(),
                 },
             );
-            let (watched_progress, watched_label, cache_label, is_cached) =
-                torrent_watch_progress(&source);
             views.push(StreamSelectionView {
                 id: selection.id,
                 name: selection.title,
@@ -596,9 +596,10 @@ impl PlaybackSelections {
                 filtered: false,
                 seeders: selection.seeders,
                 watched_progress,
-                    watched_label,
-                    cache_label,
-                    is_cached,});
+                watched_label,
+                cache_label,
+                is_cached,
+            });
         }
 
         match self.entries.write() {
