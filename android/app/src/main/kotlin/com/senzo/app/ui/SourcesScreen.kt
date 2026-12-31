@@ -81,6 +81,7 @@ fun SourcesScreen(
     onRanking: (String) -> Unit,
     onShowFiltered: (Boolean) -> Unit,
     torrentProgress: (String?) -> com.senzo.app.WatchProgress? = { null },
+    isTorrentCached: (String?) -> Boolean = { false },
 ) {
     BackHandler(onBack = onBack)
     val mode = RankingMode.of(ranking)
@@ -378,6 +379,7 @@ private fun SourceList(
                     ranked = ranked,
                     showScore = ranking == RankingMode.Smart,
                     watched = torrentProgress(ranked.item.torrent),
+                    cached = isTorrentCached(ranked.item.torrent),
                     onPlay = { onPlay(ranked.item) },
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Outline.copy(alpha = 0.5f)))
@@ -400,10 +402,20 @@ private fun SourceList(
     }
 }
 
+private fun formatMs(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val sec = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
 @Composable
 private fun SourceRow(
     ranked: RankedStream,
     showScore: Boolean,
+    watched: com.senzo.app.WatchProgress? = null,
+    cached: Boolean = false,
     onPlay: () -> Unit,
 ) {
     val item = ranked.item
@@ -494,6 +506,10 @@ private fun SourceRow(
                 if (ranked.filtered) {
                     Text("  ·  ", fontSize = 11.sp, color = TextDim)
                     Text("Filtered", fontSize = 11.sp, color = Gold)
+                }
+                if (cached && torrent) {
+                    Text("  ·  ", fontSize = 11.sp, color = TextDim)
+                    Text("Cached on device", fontSize = 11.sp, color = Color(0xFF69DB7C), fontWeight = FontWeight.SemiBold)
                 }
             }
 
