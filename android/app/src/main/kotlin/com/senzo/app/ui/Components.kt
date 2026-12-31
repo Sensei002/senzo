@@ -270,7 +270,7 @@ fun LabelPill(
     )
 }
 
-/** The board hero: a pager of the first titles, with its own dots. */
+/** The board hero: a cinematic featured pager with clear actions. */
 @Composable
 fun HeroCarousel(
     items: List<MetaPreview>,
@@ -290,8 +290,6 @@ fun HeroCarousel(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            // Taller than the poster grid it sits above, so the artwork reaches
-            // the status bar and the header floats on the image.
             .aspectRatio(0.70f),
     ) {
         HorizontalPager(
@@ -313,20 +311,29 @@ fun HeroCarousel(
                         .background(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.5f to Background.copy(alpha = 0.30f),
+                                0.42f to Background.copy(alpha = 0.20f),
                                 1f to Background,
                             ),
                         ),
                 )
-                // A second, weaker scrim at the top keeps the floating header
-                // readable over a bright backdrop.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to Background.copy(alpha = 0.92f),
+                                0.45f to Background.copy(alpha = 0.35f),
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                )
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .height(150.dp)
                         .background(
                             Brush.verticalGradient(
-                                0f to Background.copy(alpha = 0.55f),
+                                0f to Background.copy(alpha = 0.62f),
                                 1f to Color.Transparent,
                             ),
                         ),
@@ -335,8 +342,15 @@ fun HeroCarousel(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 26.dp),
+                        .padding(bottom = 30.dp)
+                        .fillMaxWidth(0.88f),
                 ) {
+                    LabelPill(
+                        text = "FEATURED",
+                        color = Accent.copy(alpha = 0.18f),
+                        contentColor = Accent,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         text = item.name,
                         style = MaterialTheme.typography.displaySmall,
@@ -344,43 +358,45 @@ fun HeroCarousel(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        item.year?.let { LabelPill(it, color = Color.White.copy(alpha = 0.16f)) }
+                        item.year?.let { LabelPill(it, color = Color.White.copy(alpha = 0.14f), contentColor = TextPrimary) }
                         item.imdbRating?.takeIf { it.isNotBlank() }?.let {
                             LabelPill(
-                                text = "★ $it",
-                                color = Color.White.copy(alpha = 0.16f),
+                                text = "IMDb $it",
+                                color = Gold.copy(alpha = 0.16f),
+                                contentColor = Gold,
                             )
                         }
                         LabelPill(
                             text = if (item.type == "series") "Series" else "Movie",
-                            color = Accent.copy(alpha = 0.28f),
+                            color = Accent.copy(alpha = 0.18f),
+                            contentColor = Accent,
                         )
                     }
                     item.description?.takeIf { it.isNotBlank() }?.let { overview ->
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = overview,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = TextMuted,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { onPlay(item) },
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
+                                containerColor = Accent,
+                                contentColor = OnAccent,
                             ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
@@ -388,16 +404,16 @@ fun HeroCarousel(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Play", style = MaterialTheme.typography.labelLarge)
+                            Text("Watch now", style = MaterialTheme.typography.labelLarge)
                         }
                         Button(
                             onClick = { onOpen(item) },
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White.copy(alpha = 0.16f),
+                                containerColor = Color.White.copy(alpha = 0.10f),
                                 contentColor = Color.White,
                             ),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                         ) {
                             Text("Details", style = MaterialTheme.typography.labelLarge)
                         }
@@ -408,13 +424,13 @@ fun HeroCarousel(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 8.dp),
+                .padding(end = 20.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             repeat(items.size) { index ->
                 Box(
                     Modifier
-                        .size(width = if (index == pagerState.currentPage) 18.dp else 6.dp, height = 4.dp)
+                        .size(width = if (index == pagerState.currentPage) 20.dp else 6.dp, height = 4.dp)
                         .clip(CircleShape)
                         .background(
                             if (index == pagerState.currentPage) Accent else Color.White.copy(alpha = 0.25f),
@@ -424,7 +440,6 @@ fun HeroCarousel(
         }
     }
 }
-
 /** A horizontal row of posters. */
 @Composable
 fun PosterRow(

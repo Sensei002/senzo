@@ -1,4 +1,4 @@
-import { Theme } from "../theme.slint";
+﻿import { Theme } from "../theme.slint";
 import { PillButton } from "button.slint";
 
 // A cinematic, automatically advancing feature shelf. The artwork and title
@@ -74,6 +74,7 @@ export component HeroCarousel inherits Rectangle {
 
     background: transparent;
     clip: true;
+    border-radius: Theme.radius-sheet;
     border-width: root.console-focused ? 2px : 0px;
     border-color: Theme.primary-foreground;
     drop-shadow-blur: root.console-focused ? 1.2 * root.unit : 0px;
@@ -136,33 +137,81 @@ export component HeroCarousel inherits Rectangle {
         animate opacity { duration: 280ms; easing: ease-in-out; enabled: Theme.motion-enabled; }
     }
 
-    // Two scrims keep the artwork readable without flattening it into an
-    // opaque card: a left-to-right wash for the copy and a bottom fade that
-    // blends the hero into the first poster shelf.
+    // Layered cinematic scrims: left wash for copy legibility, bottom fade into
+    // the board, and a subtle top vignette for depth.
     Rectangle {
         width: 100%;
         height: 100%;
-        background: @linear-gradient(90deg, #080D11F7 0%, #080D11C7 38%, #080D1110 78%, #080D1100 100%);
+        background: @linear-gradient(90deg, #04070CF7 0%, #04070CD8 34%, #04070C66 62%, #04070C10 100%);
     }
     Rectangle {
         width: 100%;
         height: 100%;
-        background: @linear-gradient(0deg, Theme.background 0%, #080D1100 42%);
+        background: @linear-gradient(0deg, Theme.background 0%, #05070B88 18%, #05070B00 46%);
+    }
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: @linear-gradient(180deg, #05070B66 0%, #05070B00 28%);
+    }
+
+    // Subtle accent glow gives the featured area a signature SENZO atmosphere
+    // without competing with the artwork.
+    Rectangle {
+        x: -4 * root.unit;
+        y: parent.height - 10 * root.unit;
+        width: 24 * root.unit;
+        height: 14 * root.unit;
+        border-radius: self.height / 2;
+        background: Theme.primary-accent;
+        opacity: 0.06;
     }
 
     VerticalLayout {
         x: 4 * root.unit;
         y: (parent.height - self.height) / 2;
-        width: min(46 * root.unit, parent.width * 0.56);
-        height: min(30 * root.unit, parent.height - 5 * root.unit);
-        alignment: center;
-        spacing: 1.15 * root.unit;
+        width: min(48 * root.unit, parent.width * 0.58);
+        height: min(32 * root.unit, parent.height - 5 * root.unit);
+        alignment: end;
+        spacing: 1.0 * root.unit;
         opacity: root.fading ? 0.0 : 1.0;
         animate opacity { duration: 240ms; easing: ease-out; enabled: Theme.motion-enabled; }
 
+        Rectangle {
+            width: 8.8 * root.unit;
+            height: 1.8 * root.unit;
+            border-radius: self.height / 2;
+            background: #FFFFFF10;
+            border-width: 1px;
+            border-color: #FFFFFF1F;
+
+            HorizontalLayout {
+                padding-left: 0.7 * root.unit;
+                padding-right: 0.8 * root.unit;
+                spacing: 0.45 * root.unit;
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 0.4 * root.unit;
+                    height: 0.4 * root.unit;
+                    border-radius: self.height / 2;
+                    background: Theme.primary-accent;
+                }
+
+                Text {
+                    text: "FEATURED";
+                    color: Theme.text-primary;
+                    font-size: 0.68 * root.unit;
+                    font-weight: 700;
+                    letter-spacing: 0.12 * root.unit;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
         if (root.current.logo.width > 0) : Image {
             width: min(30 * root.unit, parent.width);
-            height: min(9 * root.unit, parent.height * 0.36);
+            height: min(9 * root.unit, parent.height * 0.34);
             source: root.current.logo;
             image-fit: contain;
             horizontal-alignment: left;
@@ -170,10 +219,10 @@ export component HeroCarousel inherits Rectangle {
 
         if (root.current.logo.width == 0) : Text {
             width: 100%;
-            height: min(11 * root.unit, parent.height * 0.4);
+            height: min(11 * root.unit, parent.height * 0.38);
             text: root.current.title;
             color: Theme.text-primary;
-            font-size: 3.1 * root.unit;
+            font-size: 3.3 * root.unit;
             font-weight: 800;
             vertical-alignment: center;
             overflow: elide;
@@ -181,39 +230,60 @@ export component HeroCarousel inherits Rectangle {
         }
 
         HorizontalLayout {
-            height: 1.6 * root.unit;
-            spacing: 0.8 * root.unit;
+            height: 1.8 * root.unit;
+            spacing: 0.7 * root.unit;
             alignment: start;
 
-            if (root.current.release-info != "") : Text {
-                text: root.current.release-info;
-                color: Theme.text-secondary;
-                font-size: 0.95 * root.unit;
-                font-weight: 600;
-                vertical-alignment: center;
+            if (root.current.release-info != "") : Rectangle {
+                width: release-text.preferred-width + 1.2 * root.unit;
+                height: 1.7 * root.unit;
+                border-radius: self.height / 2;
+                background: #FFFFFF12;
+                release-text := Text {
+                    x: 0.6 * root.unit;
+                    text: root.current.release-info;
+                    color: Theme.text-primary;
+                    font-size: 0.82 * root.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
-            if (root.current.imdb-rating != "") : Text {
-                text: "IMDb " + root.current.imdb-rating;
-                color: Theme.warning;
-                font-size: 0.95 * root.unit;
-                font-weight: 700;
-                vertical-alignment: center;
+            if (root.current.imdb-rating != "") : Rectangle {
+                width: imdb-text.preferred-width + 1.2 * root.unit;
+                height: 1.7 * root.unit;
+                border-radius: self.height / 2;
+                background: Theme.warning.with-alpha(0.16);
+                imdb-text := Text {
+                    x: 0.6 * root.unit;
+                    text: "IMDb " + root.current.imdb-rating;
+                    color: Theme.warning;
+                    font-size: 0.82 * root.unit;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
             }
-            Text {
-                text: root.current.media-type == "series" ? "Series" : "Film";
-                color: Theme.primary-accent;
-                font-size: 0.8 * root.unit;
-                font-weight: 700;
-                letter-spacing: 0.08 * root.unit;
-                vertical-alignment: center;
+            Rectangle {
+                width: type-text.preferred-width + 1.2 * root.unit;
+                height: 1.7 * root.unit;
+                border-radius: self.height / 2;
+                background: Theme.primary-accent.with-alpha(0.14);
+                type-text := Text {
+                    x: 0.6 * root.unit;
+                    text: root.current.media-type == "series" ? "Series" : "Film";
+                    color: Theme.primary-accent;
+                    font-size: 0.78 * root.unit;
+                    font-weight: 700;
+                    letter-spacing: 0.06 * root.unit;
+                    vertical-alignment: center;
+                }
             }
         }
 
         Text {
-            width: 100%;
-            height: min(6.4 * root.unit, parent.height * 0.28);
+            width: min(40 * root.unit, 100%);
+            height: min(6.4 * root.unit, parent.height * 0.24);
             text: root.current.description;
-            color: Theme.text-secondary;
+            color: #D6DEEA;
             font-size: 1.0 * root.unit;
             wrap: word-wrap;
             overflow: elide;
@@ -226,22 +296,22 @@ export component HeroCarousel inherits Rectangle {
             alignment: start;
 
             PillButton {
-                width: 10 * root.unit;
+                width: 10.5 * root.unit;
                 height: 3.5 * root.unit;
                 unit: root.unit;
-                label: "Play";
+                label: "Watch now";
                 show-icon: true;
                 icon-source: @image-url("../assets/images/icons/play.svg");
                 primary: true;
                 clicked => { root.play-requested(root.current.id, root.current.media-type); }
             }
             PillButton {
-                width: 12 * root.unit;
+                width: 11.5 * root.unit;
                 height: 3.5 * root.unit;
                 unit: root.unit;
                 label: "More info";
                 outlined: true;
-                surface-color: transparent;
+                surface-color: #FFFFFF0D;
                 hover-color: Theme.overlay-hover;
                 foreground-color: Theme.text-primary;
                 hover-foreground-color: Theme.text-primary;

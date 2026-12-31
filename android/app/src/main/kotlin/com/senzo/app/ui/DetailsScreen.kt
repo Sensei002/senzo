@@ -212,14 +212,14 @@ private fun Backdrop(state: DetailsState, onBack: () -> Unit) {
                 meta?.releaseInfo?.let { info ->
                     val year = Regex("\\b(19|20)\\d{2}\\b").find(info)?.value
                     if (year != null) {
-                        LabelPill(year, color = Color.White.copy(alpha = 0.16f))
+                        LabelPill(year, color = Color.White.copy(alpha = 0.14f), contentColor = TextPrimary)
                     }
                 }
                 meta?.imdbRating?.takeIf { it.isNotBlank() }?.let {
                     LabelPill("â˜… $it", color = Color.White.copy(alpha = 0.16f))
                 }
                 meta?.runtime?.takeIf { it.isNotBlank() }?.let {
-                    LabelPill(it, color = Color.White.copy(alpha = 0.16f))
+                    LabelPill(it, color = Color.White.copy(alpha = 0.14f), contentColor = TextPrimary)
                 }
                 LabelPill(
                     text = if (state.type == "series") "Series" else "Movie",
@@ -245,8 +245,8 @@ private fun ActionsRow(
                 enabled = state.streams.isNotEmpty() || state.streamsLoading || state.streamError != null,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black,
+                    containerColor = Accent,
+                    contentColor = OnAccent,
                     disabledContainerColor = SurfaceHigh,
                     disabledContentColor = TextDim,
                 ),
