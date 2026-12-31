@@ -133,6 +133,8 @@ private fun SenzoApp(viewModel: MainViewModel = viewModel()) {
                     onReload = viewModel::reloadStreams,
                     onRanking = viewModel::setStreamRanking,
                     onShowFiltered = viewModel::setShowFilteredStreams,
+                    torrentProgress = viewModel::torrentProgressForMagnet,
+                    isTorrentCached = viewModel::isTorrentCached,
                 )
                 else -> DetailsScreen(
                     state = details,

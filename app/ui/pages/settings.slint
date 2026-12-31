@@ -296,6 +296,7 @@ export component SettingsPage inherits Rectangle {
     callback change-interface-language(string);
     callback change-subtitles-language(string);
     callback change-torrent-profile(string);
+    callback clear-torrent-cache();
     callback change-hardware-acceleration(bool);
     callback change-thumbnail-previews(bool);
     callback clear-search-history;
@@ -1546,6 +1547,18 @@ export component SettingsPage inherits Rectangle {
                         label: @tr("Enable torrent seeding");
                         description: @tr("Upload downloaded pieces while streaming.");
                         ToggleSwitch { unit: root.unit; checked: root.streaming-seeding; toggled => { root.change-seeding-enabled(self.checked); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Clear cached torrent" => "Clear cached torrent");
+                        description: @tr("Remove the last saved torrent data. Watch progress is kept.");
+                        PillButton {
+                            width: 12 * root.unit;
+                            height: 2.6 * root.unit;
+                            unit: root.unit;
+                            label: @tr("Clear cache" => "Clear cache");
+                            clicked => { root.clear-torrent-cache(); }
+                        }
                     }
                 }
 

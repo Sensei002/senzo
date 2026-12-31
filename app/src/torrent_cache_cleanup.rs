@@ -1,39 +1,115 @@
-//! Startup rotation and background cleanup for the embedded stream server's
-//! non-persistent torrent payloads.
-//!
-//! The disk-backed EngineFS is recreated with an empty engine registry on each
-//! application launch. Files left in "torrent-cache" therefore cannot be resumed.
-//! User-managed downloads are stored separately and are deliberately untouched.
-//!
-//! Rotation is a same-volume directory rename: the stream server gets a fresh,
-//! empty torrent-cache immediately, while a detached worker removes the old tree.
-//! This keeps large cache deletion and NTFS directory traversal off the startup path.
-
-use std::path::{Path, PathBuf};
+﻿use std::path::{Path, PathBuf};
 use std::{
     fs, io, thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, anyhow};
+use serde::{Deserialize, Serialize};
 
 const STALE_CACHE_PREFIX: &str = "torrent-cache.stale-";
+const ACTIVE_SLOT_FILE: &str = ".senzo-active-torrent.json";
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct ActiveTorrentSlot {
+    pub info_hash: String,
+    #[serde(default)]
+    pub file_idx: Option<u16>,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub updated_at_unix_ms: u64,
+}
+
+impl ActiveTorrentSlot {
+    pub fn identity_key(&self) -> String {
+        let hash = self.info_hash.trim().to_ascii_lowercase();
+        let file = self
+            .file_idx
+            .map(|idx| idx.to_string())
+            .or_else(|| self.file_path.as_ref().map(|p| p.trim().to_owned()))
+            .unwrap_or_default();
+        format!("{hash}|{file}")
+    }
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn active_slot_path(cache_root: &Path) -> PathBuf {
+    cache_root.join("torrent-cache").join(ACTIVE_SLOT_FILE)
+}
+
+pub(crate) fn read_active_slot() -> Option<ActiveTorrentSlot> {
+    let path = active_slot_path(crate::paths::get().streaming_server_cache());
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+pub(crate) fn write_active_slot(slot: ActiveTorrentSlot) -> anyhow::Result<()> {
+    write_active_slot_under(crate::paths::get().streaming_server_cache(), slot)
+}
+
+fn write_active_slot_under(cache_root: &Path, mut slot: ActiveTorrentSlot) -> anyhow::Result<()> {
+    let cache_root = ensure_cache_root(cache_root)?;
+    let torrent_cache = cache_root.join("torrent-cache");
+    fs::create_dir_all(&torrent_cache)
+        .with_context(|| format!("could not create torrent cache: {}", torrent_cache.display()))?;
+    if slot.updated_at_unix_ms == 0 {
+        slot.updated_at_unix_ms = now_unix_ms();
+    }
+    slot.info_hash = slot.info_hash.trim().to_ascii_lowercase();
+    let path = torrent_cache.join(ACTIVE_SLOT_FILE);
+    let tmp = torrent_cache.join(format!("{ACTIVE_SLOT_FILE}.tmp"));
+    let bytes = serde_json::to_vec_pretty(&slot)?;
+    fs::write(&tmp, bytes)
+        .with_context(|| format!("could not write active torrent slot: {}", tmp.display()))?;
+    fs::rename(&tmp, &path).with_context(|| {
+        format!(
+            "could not atomically persist active torrent slot: {}",
+            path.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// Preserve the active torrent cache across restarts.
+///
+/// Older versions rotated the entire `torrent-cache` directory away on startup,
+/// which discarded downloaded pieces before the embedded engine could reuse
+/// them. The persistent single-slot cache keeps the active torrent data and only
+/// retries cleanup for stale directories left behind by older versions or failed
+/// background removals.
 pub(crate) fn prepare_stale_torrent_cache() -> anyhow::Result<Vec<PathBuf>> {
     prepare_torrent_cache_under(crate::paths::get().streaming_server_cache())
 }
 
-fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let canonical_cache_root = fs::canonicalize(cache_root).with_context(|| {
+fn ensure_cache_root(cache_root: &Path) -> anyhow::Result<PathBuf> {
+    fs::create_dir_all(cache_root).with_context(|| {
+        format!(
+            "could not create stream-server cache root: {}",
+            cache_root.display()
+        )
+    })?;
+    fs::canonicalize(cache_root).with_context(|| {
         format!(
             "could not resolve stream-server cache root: {}",
             cache_root.display()
         )
-    })?;
+    })
+}
+
+fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let canonical_cache_root = ensure_cache_root(cache_root)?;
     let torrent_cache = canonical_cache_root.join("torrent-cache");
 
-    // Retry cleanup trees left behind if the application was terminated while a
-    // previous background cleanup was running.
+    // Retry cleanup trees left behind by older versions or interrupted cleanup.
     let mut stale_paths = Vec::new();
     for entry in fs::read_dir(&canonical_cache_root).with_context(|| {
         format!(
@@ -57,9 +133,26 @@ fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>
         }
     }
 
-    let metadata = match fs::symlink_metadata(&torrent_cache) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(stale_paths),
+    match fs::symlink_metadata(&torrent_cache) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(anyhow!(
+                    "refusing to use torrent cache because {} is a symbolic link",
+                    torrent_cache.display()
+                ));
+            }
+            if !metadata.is_dir() {
+                return Err(anyhow!(
+                    "refusing to use torrent cache because {} is not a directory",
+                    torrent_cache.display()
+                ));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::create_dir_all(&torrent_cache).with_context(|| {
+                format!("could not create torrent cache: {}", torrent_cache.display())
+            })?;
+        }
         Err(error) => {
             return Err(error).with_context(|| {
                 format!(
@@ -68,63 +161,38 @@ fn prepare_torrent_cache_under(cache_root: &Path) -> anyhow::Result<Vec<PathBuf>
                 )
             });
         }
+    }
+
+    Ok(stale_paths)
+}
+
+pub(crate) fn clear_active_torrent_cache() -> anyhow::Result<()> {
+    clear_active_torrent_cache_under(crate::paths::get().streaming_server_cache())
+}
+
+fn clear_active_torrent_cache_under(cache_root: &Path) -> anyhow::Result<()> {
+    let canonical_cache_root = ensure_cache_root(cache_root)?;
+    let torrent_cache = canonical_cache_root.join("torrent-cache");
+    let metadata = match fs::symlink_metadata(&torrent_cache) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).context("could not inspect torrent cache"),
     };
-
-    // Never follow a redirected cache root or replace an unexpected filesystem entry.
-    if metadata.file_type().is_symlink() {
-        return Err(anyhow!(
-            "refusing to rotate torrent cache because {} is a symbolic link",
-            torrent_cache.display()
-        ));
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(anyhow!("refusing to clear unexpected torrent cache path"));
     }
-    if !metadata.is_dir() {
-        return Err(anyhow!(
-            "refusing to rotate torrent cache because {} is not a directory",
-            torrent_cache.display()
-        ));
-    }
-
-    let canonical_torrent_cache = fs::canonicalize(&torrent_cache).with_context(|| {
-        format!(
-            "could not resolve torrent cache: {}",
-            torrent_cache.display()
-        )
-    })?;
-    if canonical_torrent_cache.parent() != Some(canonical_cache_root.as_path()) {
-        return Err(anyhow!(
-            "refusing to rotate torrent cache outside the expected directory: {}",
-            canonical_torrent_cache.display()
-        ));
-    }
-
     let stale_cache = unique_stale_cache_path(&canonical_cache_root)?;
-    // This rename is a same-volume metadata operation. If Windows reports that a
-    // file is still open, leave the original cache intact and let startup continue.
     fs::rename(&torrent_cache, &stale_cache).with_context(|| {
         format!(
-            "could not detach stale torrent cache: {}",
+            "could not detach torrent cache for clearing: {}",
             torrent_cache.display()
         )
     })?;
-
-    if let Err(error) = fs::create_dir(&torrent_cache) {
-        let restore_result = fs::rename(&stale_cache, &torrent_cache);
-        return match restore_result {
-            Ok(()) => Err(error).with_context(|| {
-                format!(
-                    "could not recreate torrent cache: {}",
-                    torrent_cache.display()
-                )
-            }),
-            Err(restore_error) => Err(anyhow!(
-                "could not recreate torrent cache {} ({error}); restoring previous cache also failed ({restore_error})",
-                torrent_cache.display()
-            )),
-        };
-    }
-
-    stale_paths.push(stale_cache);
-    Ok(stale_paths)
+    fs::create_dir_all(&torrent_cache).with_context(|| {
+        format!("could not recreate torrent cache: {}", torrent_cache.display())
+    })?;
+    remove_stale_cache_in_background(vec![stale_cache]);
+    Ok(())
 }
 
 fn unique_stale_cache_path(cache_root: &Path) -> anyhow::Result<PathBuf> {
@@ -202,57 +270,22 @@ pub(crate) fn remove_stale_cache_in_background(paths: Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{prepare_torrent_cache_under, remove_stale_path};
+    use super::{clear_active_torrent_cache_under, prepare_torrent_cache_under, remove_stale_path, write_active_slot_under, ActiveTorrentSlot};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn rotates_cache_before_removal_and_preserves_neighboring_data() -> anyhow::Result<()> {
+    fn preserves_active_cache_and_retries_leftover_stale_dirs() -> anyhow::Result<()> {
         let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let temp_root = std::env::temp_dir().join(format!(
-            "senzo-torrent-cache-rotation-{}-{unique}",
+            "senzo-torrent-cache-preserve-{}-{unique}",
             std::process::id()
         ));
         let cache_root = temp_root.join("streaming-server");
         let torrent_cache = cache_root.join("torrent-cache");
-        let movie_dir = torrent_cache.join("abandoned-movie");
+        let movie_dir = torrent_cache.join("active-movie");
         fs::create_dir_all(&movie_dir)?;
-        fs::write(movie_dir.join("episode.mkv"), b"temporary episode data")?;
-        fs::create_dir_all(torrent_cache.join(".metadata"))?;
-        fs::write(
-            torrent_cache.join(".metadata").join("old.torrent"),
-            b"metadata",
-        )?;
-        let keep_file = cache_root.join("keep-settings.json");
-        fs::write(&keep_file, b"preserve")?;
-
-        let stale_paths = prepare_torrent_cache_under(&cache_root)?;
-
-        assert_eq!(stale_paths.len(), 1);
-        assert!(torrent_cache.is_dir());
-        assert_eq!(fs::read_dir(&torrent_cache)?.count(), 0);
-        let stale_cache = &stale_paths[0];
-        assert_eq!(
-            fs::read(stale_cache.join("abandoned-movie").join("episode.mkv"))?,
-            b"temporary episode data"
-        );
-
-        remove_stale_path(stale_cache)?;
-        assert!(!stale_cache.exists());
-        assert_eq!(fs::read(&keep_file)?, b"preserve");
-
-        fs::remove_dir_all(temp_root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn retries_leftover_stale_cache_directories() -> anyhow::Result<()> {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let temp_root = std::env::temp_dir().join(format!(
-            "senzo-stale-cache-retry-{}-{unique}",
-            std::process::id()
-        ));
-        let cache_root = temp_root.join("streaming-server");
+        fs::write(movie_dir.join("episode.mkv"), b"resume me")?;
         let leftover = cache_root.join("torrent-cache.stale-previous-run");
         fs::create_dir_all(&leftover)?;
         fs::write(leftover.join("leftover.bin"), b"stale")?;
@@ -260,7 +293,30 @@ mod tests {
         let stale_paths = prepare_torrent_cache_under(&cache_root)?;
 
         assert_eq!(stale_paths, vec![leftover.clone()]);
+        assert!(torrent_cache.is_dir());
+        assert_eq!(fs::read(torrent_cache.join("active-movie").join("episode.mkv"))?, b"resume me");
         remove_stale_path(&leftover)?;
+        assert!(!leftover.exists());
+        fs::remove_dir_all(temp_root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn clear_active_cache_replaces_directory_and_removes_old_data() -> anyhow::Result<()> {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let temp_root = std::env::temp_dir().join(format!(
+            "senzo-torrent-cache-clear-{}-{unique}",
+            std::process::id()
+        ));
+        let cache_root = temp_root.join("streaming-server");
+        let torrent_cache = cache_root.join("torrent-cache");
+        fs::create_dir_all(&torrent_cache)?;
+        fs::write(torrent_cache.join("old.bin"), b"old")?;
+        write_active_slot_under(&cache_root, ActiveTorrentSlot { info_hash: "abc".into(), file_idx: Some(1), file_path: None, display_name: Some("x".into()), updated_at_unix_ms: 1 })?;
+        clear_active_torrent_cache_under(&cache_root)?;
+        assert!(torrent_cache.is_dir());
+        assert!(!torrent_cache.join("old.bin").exists());
+        assert!(!torrent_cache.join(".senzo-active-torrent.json").exists());
         fs::remove_dir_all(temp_root)?;
         Ok(())
     }

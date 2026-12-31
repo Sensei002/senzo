@@ -305,6 +305,80 @@ fn split_key(value: &str) -> Option<(&str, &str, &str)> {
         .then_some((profile, meta, video))
 }
 
+fn torrent_key(profile_id: &str, info_hash: &str, file_identity: &str) -> String {
+    format!(
+        "torrent{profile_id}{}{}",
+        info_hash.trim().to_ascii_lowercase(),
+        file_identity.trim()
+    )
+}
+
+pub(crate) fn record_torrent(
+    info_hash: &str,
+    file_identity: &str,
+    position: i64,
+    duration: i64,
+) {
+    if info_hash.trim().is_empty() || position <= 0 || duration <= 0 {
+        return;
+    }
+    let Some(store) = STORE.get() else {
+        return;
+    };
+    let Ok(mut store) = store.lock() else {
+        return;
+    };
+    let key = torrent_key(&store.profile_id, info_hash, file_identity);
+    if position >= duration - COMPLETED_GUARD_SECONDS {
+        if store.entries.remove(&key).is_some() {
+            store.dirty = true;
+        }
+    } else {
+        let entry = Entry {
+            position,
+            duration,
+            updated_at: now_seconds(),
+        };
+        let unchanged = store.entries.get(&key).is_some_and(|previous| {
+            previous.position == entry.position && previous.duration == entry.duration
+        });
+        if !unchanged {
+            store.entries.insert(key, entry);
+            store.dirty = true;
+        }
+    }
+    if store.dirty && store.last_flush.elapsed() >= FLUSH_INTERVAL {
+        flush_locked(&mut store);
+    }
+}
+
+pub(crate) fn torrent_resume_position(info_hash: &str, file_identity: &str) -> Option<f64> {
+    let store = STORE.get()?.lock().ok()?;
+    let entry = store
+        .entries
+        .get(&torrent_key(&store.profile_id, info_hash, file_identity))?;
+    if entry.duration <= 0
+        || entry.position < RESUME_MIN_SECONDS
+        || entry.position >= entry.duration - COMPLETED_GUARD_SECONDS
+    {
+        return None;
+    }
+    Some(entry.position.saturating_sub(2) as f64)
+}
+
+pub(crate) fn torrent_progress(info_hash: &str, file_identity: &str) -> Option<(i64, i64, f32)> {
+    let store = STORE.get()?.lock().ok()?;
+    let entry = store
+        .entries
+        .get(&torrent_key(&store.profile_id, info_hash, file_identity))?;
+    if entry.duration <= 0 {
+        return None;
+    }
+    let percent = ((entry.position as f64 / entry.duration as f64) * 100.0)
+        .clamp(0.0, 100.0) as f32;
+    Some((entry.position, entry.duration, percent))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{COMPLETED_GUARD_SECONDS, RESUME_MIN_SECONDS};

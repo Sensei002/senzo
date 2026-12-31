@@ -30,6 +30,10 @@ pub struct StreamSelectionView {
     pub score_reasons: Vec<String>,
     pub filtered: bool,
     pub seeders: u32,
+    pub watched_progress: f32,
+    pub watched_label: String,
+    pub cache_label: String,
+    pub is_cached: bool,
 }
 
 /// A Direct Sources result retained in the native playback selection table.
@@ -80,6 +84,56 @@ struct RegisteredSelection {
 
 fn stream_selection_id(resource_index: usize, stream_index: usize) -> String {
     format!("stream:{resource_index}:{stream_index}")
+}
+
+fn torrent_watch_progress(source: &stremio_core::types::resource::StreamSource) -> (f32, String, String, bool) {
+    let stremio_core::types::resource::StreamSource::Torrent {
+        info_hash,
+        file_idx,
+        ..
+    } = source
+    else {
+        return (0.0, String::new(), String::new(), false);
+    };
+    let hash = hex::encode(info_hash).to_ascii_lowercase();
+    let file_identity = file_idx
+        .map(|idx| idx.to_string())
+        .unwrap_or_default();
+    let (watched_progress, watched_label) =
+        if let Some((position, duration, percent)) = crate::watch_progress::torrent_progress(&hash, &file_identity) {
+            let pct = percent.round().clamp(0.0, 100.0) as i32;
+            let pos = format_seconds(position);
+            let dur = format_seconds(duration);
+            (
+                (percent / 100.0).clamp(0.0, 1.0),
+                format!("Watched {pct}% · Resume from {pos} / {dur}"),
+            )
+        } else {
+            (0.0, String::new())
+        };
+    let active = crate::torrent_cache_cleanup::read_active_slot();
+    let is_cached = active
+        .as_ref()
+        .map(|slot| slot.info_hash == hash)
+        .unwrap_or(false);
+    let cache_label = if is_cached {
+        "Cached on this device".to_owned()
+    } else {
+        String::new()
+    };
+    (watched_progress, watched_label, cache_label, is_cached)
+}
+
+fn format_seconds(total_seconds: i64) -> String {
+    let total = total_seconds.max(0);
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
 }
 
 /// Keeps full core stream selections out of the Slint presentation model.
@@ -250,6 +304,8 @@ impl PlaybackSelections {
                         },
                     },
                 );
+                let (watched_progress, watched_label, cache_label, is_cached) =
+                    torrent_watch_progress(&stream.source);
                 views.push(StreamSelectionView {
                     id: id.clone(),
                     name: name.clone(),
@@ -278,7 +334,10 @@ impl PlaybackSelections {
                     score_reasons: Vec::new(),
                     filtered: false,
                     seeders: seeders.unwrap_or_default(),
-                });
+                    watched_progress,
+                    watched_label,
+                    cache_label,
+                    is_cached,});
                 rank_inputs.push(stream_ranking::RankInput {
                     id,
                     name: name.clone(),
@@ -416,6 +475,10 @@ impl PlaybackSelections {
                 score_reasons: Vec::new(),
                 filtered: false,
                 seeders: 0,
+                watched_progress: 0.0,
+                watched_label: String::new(),
+                cache_label: String::new(),
+                is_cached: false,
             });
         }
 
@@ -518,6 +581,8 @@ impl PlaybackSelections {
                     stream_name: selection.title.clone(),
                 },
             );
+            let (watched_progress, watched_label, cache_label, is_cached) =
+                torrent_watch_progress(&source);
             views.push(StreamSelectionView {
                 id: selection.id,
                 name: selection.title,
@@ -530,7 +595,10 @@ impl PlaybackSelections {
                 score_reasons: Vec::new(),
                 filtered: false,
                 seeders: selection.seeders,
-            });
+                watched_progress,
+                    watched_label,
+                    cache_label,
+                    is_cached,});
         }
 
         match self.entries.write() {

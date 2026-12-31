@@ -80,6 +80,7 @@ fun SourcesScreen(
     onReload: () -> Unit,
     onRanking: (String) -> Unit,
     onShowFiltered: (Boolean) -> Unit,
+    torrentProgress: (String?) -> com.senzo.app.WatchProgress? = { null },
 ) {
     BackHandler(onBack = onBack)
     val mode = RankingMode.of(ranking)
@@ -376,6 +377,7 @@ private fun SourceList(
                 SourceRow(
                     ranked = ranked,
                     showScore = ranking == RankingMode.Smart,
+                    watched = torrentProgress(ranked.item.torrent),
                     onPlay = { onPlay(ranked.item) },
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Outline.copy(alpha = 0.5f)))
@@ -492,6 +494,41 @@ private fun SourceRow(
                 if (ranked.filtered) {
                     Text("  ·  ", fontSize = 11.sp, color = TextDim)
                     Text("Filtered", fontSize = 11.sp, color = Gold)
+                }
+            }
+
+            val watchedProgress = watched?.takeIf { !it.finished && it.durationMs > 0 && it.positionMs > 0 }
+            if (watchedProgress != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Watched ${(watchedProgress.fraction * 100).toInt()}% · Resume from ${formatMs(watchedProgress.positionMs)}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Accent,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Saved for this source",
+                        fontSize = 10.sp,
+                        color = TextDim,
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Outline.copy(alpha = 0.7f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(watchedProgress.fraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Accent)
+                    )
                 }
             }
         }

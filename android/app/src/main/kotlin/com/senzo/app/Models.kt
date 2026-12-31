@@ -313,6 +313,10 @@ data class WatchProgress(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val updatedAt: Long = 0,
+    val torrentInfoHash: String? = null,
+    val torrentFileIndex: Int? = null,
+    val torrentFilePath: String? = null,
+    val torrentDisplayName: String? = null,
 ) {
     val fraction: Float
         get() = if (durationMs <= 0) 0f else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)

@@ -1094,6 +1094,7 @@ export component MainWindow inherits Window {
     callback settings-change-hardware-acceleration(bool);
     callback settings-change-thumbnail-previews(bool);
     callback settings-clear-search-history();
+    callback settings-clear-torrent-cache();
     callback shutdown-server();
     callback tab-changed(int);
     tab-changed(tab) => {
@@ -2219,6 +2220,7 @@ export component MainWindow inherits Window {
                         change-hardware-acceleration(val) => { settings-change-hardware-acceleration(val); }
                         change-thumbnail-previews(val) => { settings-change-thumbnail-previews(val); }
                         clear-search-history => { settings-clear-search-history(); }
+                    clear-torrent-cache => { settings-clear-torrent-cache(); }
                         shutdown-server => { shutdown-server(); }
 
                         change-seeding-enabled(val) => { settings-change-seeding-enabled(val); }

@@ -1,5 +1,6 @@
-package com.senzo.app.torrent
+﻿package com.senzo.app.torrent
 
+import android.content.Context
 import org.libtorrent4j.FileStorage
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
@@ -20,13 +21,12 @@ import java.util.Locale
  * Plays torrents by downloading them on the device and serving the chosen file
  * over a loopback HTTP address, which is what the player already knows.
  *
- * The desktop client runs a torrent server too. The behaviour is the same: only
- * the file the viewer asked for is prioritised, pieces are requested in order,
- * and the player can seek because the loopback server answers range requests.
+ * The active torrent is kept in a persistent single-slot cache so the same
+ * source can resume after the app restarts. The previous slot is removed only
+ * after a different torrent has started successfully.
  */
-class TorrentStreamer(private val cacheDir: File) {
+class TorrentStreamer(private val context: Context) {
 
-    /** What the viewer sees while the torrent connects. */
     data class Status(
         val name: String = "",
         val percent: Int = 0,
@@ -35,6 +35,12 @@ class TorrentStreamer(private val cacheDir: File) {
         val rate: Long = 0,
         val state: String = "starting",
         val error: String? = null,
+        val infoHash: String? = null,
+        val fileIndex: Int = -1,
+        val filePath: String? = null,
+        val bytesDownloaded: Long = 0L,
+        val fileSize: Long = 0L,
+        val reusable: Boolean = false,
     ) {
         val label: String
             get() = when {
@@ -46,14 +52,13 @@ class TorrentStreamer(private val cacheDir: File) {
                 }
                 state == "finished" -> "Ready"
                 percent > 0 -> buildString {
-                    append("$percent% of the file · $peers peers")
+                    append("$percent% of the file • $peers peers")
                     val speed = speedLabel()
-                    if (speed != null) append(" · ").append(speed)
+                    if (speed != null) append(" • ").append(speed)
                 }
                 else -> "Connecting…"
             }
 
-        /** The download rate, as the player shows it under a stall. */
         private fun speedLabel(): String? = when {
             rate <= 0 -> null
             rate >= 1_048_576 -> "${"%.1f".format(Locale.US, rate / 1_048_576.0)} MB/s"
@@ -72,8 +77,8 @@ class TorrentStreamer(private val cacheDir: File) {
     @Volatile private var fileOffset = 0L
     @Volatile private var videoName = ""
     private var videoIndex = -1
-    /** Where this torrent's pieces live, so they can be dropped afterwards. */
     private var activeDir: File? = null
+    private var stagedPrevious: File? = null
     @Volatile private var current = Status()
     @Volatile private var stopped = true
 
@@ -85,21 +90,32 @@ class TorrentStreamer(private val cacheDir: File) {
      * main thread.
      */
     fun start(magnet: String): String {
-        // Let a previous run leave its waits before taking the lock, otherwise
-        // it would sit in a 90 s wait while this call blocks behind it.
         stopped = true
         synchronized(lock) {
-            stopLocked()
+            stopLocked(preserveCache = true)
             stopped = false
-            val dir = File(cacheDir, dirName(magnet)).apply { mkdirs() }
+            val requestedHash = hashOf(magnet)?.toHex()?.lowercase(Locale.US)
+            val existing = TorrentCache.readActiveSlot(context)
+            val sameSlot = requestedHash != null && existing?.infoHash == requestedHash
+            val dir = if (sameSlot) {
+                TorrentCache.activeDir(context)
+            } else {
+                val (fresh, previous) = TorrentCache.stageReplacement(context)
+                stagedPrevious = previous
+                fresh
+            }
             activeDir = dir
-            current = Status(state = "metadata")
+            current = Status(state = "metadata", infoHash = requestedHash, reusable = sameSlot)
             val session = try {
                 SessionManager().also { it.start() }
             } catch (error: Throwable) {
                 stopped = true
-                TorrentCache.discard(dir)
-                activeDir = null
+                // Do not delete a reused active slot on engine startup failure.
+                if (!sameSlot) {
+                    runCatching { dir.deleteRecursively() }
+                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
+                }
+                stagedPrevious = null
                 throw IllegalStateException("The torrent engine is not available on this device.", error)
             }
             this.session = session
@@ -109,8 +125,11 @@ class TorrentStreamer(private val cacheDir: File) {
                 safeSessionStop(session)
                 this.session = null
                 stopped = true
-                TorrentCache.discard(dir)
-                activeDir = null
+                if (!sameSlot) {
+                    runCatching { dir.deleteRecursively() }
+                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
+                }
+                stagedPrevious = null
                 current = current.copy(error = error.message ?: "The torrent could not be resolved.")
                 throw error
             }
@@ -121,8 +140,11 @@ class TorrentStreamer(private val cacheDir: File) {
                 this.session = null
                 stopped = true
                 val message = "This torrent has no playable video file."
-                TorrentCache.discard(dir)
-                activeDir = null
+                if (!sameSlot) {
+                    runCatching { dir.deleteRecursively() }
+                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
+                }
+                stagedPrevious = null
                 current = current.copy(error = message)
                 throw IllegalStateException(message)
             }
@@ -137,41 +159,54 @@ class TorrentStreamer(private val cacheDir: File) {
                     safeSessionStop(session)
                     this.session = null
                     stopped = true
-                    TorrentCache.discard(dir)
-                    activeDir = null
+                    if (!sameSlot) {
+                        runCatching { dir.deleteRecursively() }
+                        stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
+                    }
+                    stagedPrevious = null
                     throw IllegalStateException("The torrent could not be added.")
                 }
             handle = added
             prioritize(added, storage)
-            // Wait for the opening pieces here, so the player connects to a
-            // server that can answer at once instead of timing out.
+
+            val resolvedHash = torrent.infoHash().toHex().lowercase(Locale.US)
+            val manifest = TorrentCache.ActiveSlot(
+                infoHash = resolvedHash,
+                fileIndex = index,
+                filePath = videoName,
+                displayName = File(videoName).name.ifBlank { torrent.name() ?: "Torrent" },
+                magnet = magnet,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            TorrentCache.writeActiveSlot(context, manifest)
+            stagedPrevious?.let { TorrentCache.discard(it) }
+            stagedPrevious = null
+
             val first = (fileOffset / pieceLength).toInt()
             waitForPieces(added, first, PREBUFFER_SECONDS)
-            // Where libtorrent put the file depends on how the torrent is
-            // laid out, so ask the disk rather than guessing.
             val path = locate(dir, storage.filePath(index), torrent.name())
             path.parentFile?.mkdirs()
             file = RandomAccessFile(path, "rw")
             val socket = try {
                 ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
             } catch (error: Throwable) {
-                stopLocked()
+                stopLocked(preserveCache = true)
                 throw IllegalStateException("The local stream server could not start.", error)
             }
             server = socket
             Thread({ acceptLoop(socket) }, "senzo-torrent-http").apply { isDaemon = true }.start()
-            Thread({ watch(added) }, "senzo-torrent-progress").apply { isDaemon = true }.start()
+            Thread({ watch(added, manifest) }, "senzo-torrent-progress").apply { isDaemon = true }.start()
             return "http://127.0.0.1:${socket.localPort}/stream"
         }
     }
 
-    /** Stops the stream and releases the torrent. Safe to call twice. */
+    /** Stops the stream but preserves downloaded data for resume. */
     fun stop() {
         stopped = true
-        synchronized(lock) { stopLocked() }
+        synchronized(lock) { stopLocked(preserveCache = true) }
     }
 
-    private fun stopLocked() {
+    private fun stopLocked(preserveCache: Boolean) {
         stopped = true
         runCatching { server?.close() }
         server = null
@@ -185,10 +220,15 @@ class TorrentStreamer(private val cacheDir: File) {
         videoName = ""
         fileSize = 0
         fileOffset = 0
-        activeDir?.let { dir ->
+        if (!preserveCache) {
+            activeDir?.let { dir ->
+                activeDir = null
+                TorrentCache.discard(dir)
+            }
+        } else {
             activeDir = null
-            TorrentCache.discard(dir)
         }
+        stagedPrevious = null
         if (current.error == null) current = Status()
     }
 
@@ -206,11 +246,6 @@ class TorrentStreamer(private val cacheDir: File) {
         return null
     }
 
-    /**
-     * A magnet without trackers relies on DHT alone, which can take a while on
-     * mobile networks. The public trackers below give it an immediate swarm to
-     * ask, and are only added when the magnet carries none of its own.
-     */
     private fun withTrackers(magnet: String): String {
         if (magnet.contains("tr=")) return magnet
         val separator = if (magnet.contains('?')) '&' else '?'
@@ -220,7 +255,6 @@ class TorrentStreamer(private val cacheDir: File) {
         return magnet + extras
     }
 
-    /** Finds the file libtorrent wrote, whether or not it nested it. */
     private fun locate(saveDir: File, relative: String, torrentName: String): File {
         val direct = File(saveDir, relative)
         if (direct.exists()) return direct
@@ -229,7 +263,6 @@ class TorrentStreamer(private val cacheDir: File) {
         return direct
     }
 
-    /** Blocks until [count] pieces starting at [first] are on disk. */
     private fun waitForPieces(torrent: TorrentHandle, first: Int, timeoutSeconds: Int) {
         val deadline = System.currentTimeMillis() + timeoutSeconds * 1_000L
         while (!stopped && System.currentTimeMillis() < deadline) {
@@ -243,6 +276,8 @@ class TorrentStreamer(private val cacheDir: File) {
                     peers = status.numPeers(),
                     rate = status.downloadRate().toLong(),
                     state = "downloading",
+                    bytesDownloaded = status.totalDone(),
+                    fileSize = fileSize,
                 )
             }
             runCatching { torrent.setPieceDeadline(first, 900) }
@@ -258,14 +293,6 @@ class TorrentStreamer(private val cacheDir: File) {
         throw IllegalStateException(message)
     }
 
-    /**
-     * Resolves a magnet to torrent metadata.
-     *
-     * Adding the magnet as a normal download is the standard flow: the engine
-     * connects, trades metadata, and starts on the opening pieces at once.
-     * `fetchMagnet` runs in upload mode and drops the torrent when it gives up,
-     * so it is only the fallback for swarms that answer the second way.
-     */
     private fun resolveTorrent(session: SessionManager, magnet: String, dir: File): TorrentInfo {
         val uri = withTrackers(magnet)
         val hash = hashOf(magnet)
@@ -296,16 +323,6 @@ class TorrentStreamer(private val cacheDir: File) {
         return TorrentInfo(raw)
     }
 
-    /**
-     * One directory per stream, so a finished one can be dropped by itself
-     * without racing the next download that would reuse the same name.
-     */
-    private fun dirName(magnet: String): String {
-        val base = hashOf(magnet)?.toString()?.takeIf { it.isNotBlank() } ?: "session"
-        return "$base-${System.currentTimeMillis()}"
-    }
-
-    /** Reads the info hash out of a magnet so the added torrent can be found. */
     private fun hashOf(magnet: String): org.libtorrent4j.Sha1Hash? {
         val raw = Regex("urn:btih:([a-zA-Z0-9]+)").find(magnet)?.groupValues?.getOrNull(1)
             ?: return null
@@ -321,10 +338,6 @@ class TorrentStreamer(private val cacheDir: File) {
         val first = (fileOffset / pieceLength).toInt()
         val last = ((fileOffset + fileSize - 1) / pieceLength).toInt()
         runCatching { torrent.setSequentialRange(first, last) }
-        // MP4 and MOV files often keep the index that unlocks the file at the
-        // end. Pull that tail in parallel with the opening pieces so the
-        // player can read the index immediately instead of waiting for a
-        // sequential download to reach the last megabyte.
         val tailStart = (((fileOffset + fileSize - TAIL_READAHEAD_BYTES).coerceAtLeast(fileOffset)) / pieceLength).toInt()
         val tailEnd = ((fileOffset + fileSize - 1) / pieceLength).toInt()
         for (piece in tailStart..tailEnd) {
@@ -332,16 +345,20 @@ class TorrentStreamer(private val cacheDir: File) {
         }
     }
 
-    /** Updates the label the catalog shows while the torrent is open. */
-    private fun watch(torrent: TorrentHandle) {
+    private fun watch(torrent: TorrentHandle, manifest: TorrentCache.ActiveSlot) {
         while (!stopped) {
             val status = runCatching { torrent.status() }.getOrNull() ?: return
             current = Status(
-                name = status.name() ?: "",
+                name = status.name() ?: manifest.displayName,
                 percent = (status.progress() * 100).toInt(),
                 seeds = status.numSeeds(),
                 peers = status.numPeers(),
                 rate = status.downloadRate().toLong(),
+                bytesDownloaded = status.totalDone(),
+                fileSize = fileSize,
+                infoHash = manifest.infoHash,
+                fileIndex = manifest.fileIndex,
+                filePath = manifest.filePath,
                 state = when {
                     status.isFinished() -> "finished"
                     !status.hasMetadata() -> "metadata"
@@ -440,17 +457,8 @@ class TorrentStreamer(private val cacheDir: File) {
         }
     }
 
-    /**
-     * Blocks until every piece covering the byte range has arrived. The pieces
-     * just ahead of the viewer are given deadlines, which is what turns a
-     * sequential download into a stream that starts in seconds.
-     */
     private fun awaitRange(start: Long, end: Long): Boolean {
         val torrent = handle ?: return false
-        // Byte offsets are relative to this file, but pieces are counted from
-        // the start of the torrent. Ignoring the offset made every wait target
-        // the wrong pieces in multi-file torrents, which is why playback only
-        // began after the download had already run for a while.
         val absoluteStart = fileOffset + start
         val absoluteEnd = fileOffset + end
         val first = (absoluteStart / pieceLength).toInt()
@@ -548,7 +556,6 @@ class TorrentStreamer(private val cacheDir: File) {
     private companion object {
         const val METADATA_SECONDS = 60
         const val PREBUFFER_SECONDS = 90
-        // End of file read-ahead for containers whose index sits at the tail.
         const val TAIL_READAHEAD_BYTES = 2L * 1024 * 1024
         const val RANGE_SECONDS = 90
         val TRACKERS = listOf(

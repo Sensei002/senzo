@@ -126,6 +126,93 @@ pub fn setup_ui_callbacks(
                 // Debrid unrestriction only happens after this explicit click.
                 // Any provider failure leaves the original source untouched.
                 let selected = crate::integrations::resolve_explicit_selection(selected).await;
+                if let stremio_core::types::resource::StreamSource::Torrent {
+                    info_hash,
+                    file_idx,
+                    ..
+                } = &selected.stream.source
+                {
+                    let new_hash = hex::encode(info_hash).to_ascii_lowercase();
+                    let previous = tokio::task::spawn_blocking(crate::torrent_cache_cleanup::read_active_slot)
+                        .await
+                        .ok()
+                        .flatten();
+                    let slot = crate::torrent_cache_cleanup::ActiveTorrentSlot {
+                        info_hash: new_hash.clone(),
+                        file_idx: file_idx.map(|v| v as u16),
+                        file_path: selected
+                            .stream
+                            .behavior_hints
+                            .filename
+                            .clone(),
+                        display_name: Some(stream_name.clone()),
+                        updated_at_unix_ms: 0,
+                    };
+                    let slot_for_write = slot.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        if let Err(error) =
+                            crate::torrent_cache_cleanup::write_active_slot(slot_for_write)
+                        {
+                            tracing::warn!(%error, "could not persist active torrent cache slot");
+                        }
+                    })
+                    .await;
+                    if let Some(prev) = previous {
+                        let prev_hash = prev.info_hash.trim().to_ascii_lowercase();
+                        if !prev_hash.is_empty() && prev_hash != new_hash {
+                            let handle = tokio::runtime::Handle::current();
+                            let new_hash_for_cleanup = new_hash.clone();
+                            tokio::spawn(async move {
+                                // Give the new torrent time to initialize before
+                                // removing the previous single-slot cache.
+                                tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+                                let still_active =
+                                    tokio::task::spawn_blocking(crate::torrent_cache_cleanup::read_active_slot)
+                                        .await
+                                        .ok()
+                                        .flatten()
+                                        .map(|s| s.info_hash == new_hash_for_cleanup)
+                                        .unwrap_or(false);
+                                if !still_active {
+                                    return;
+                                }
+                                let new_hash_ready = match stream_server::GLOBAL_STATE.read() {
+                                    Ok(state) => {
+                                        if let Some(state) = state.as_ref() {
+                                            state.stream_engine().get_engine(&new_hash_for_cleanup).await.is_some()
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    Err(_) => false,
+                                };
+                                if new_hash_ready {
+                                    crate::mpv_integration::cleanup_torrent_cache_for_hash(handle, prev_hash.clone());
+                                } else {
+                                    tracing::warn!(
+                                        previous = %prev_hash,
+                                        next = %new_hash_for_cleanup,
+                                        "new torrent was not confirmed active; preserving previous cached torrent data"
+                                    );
+                                    let restore_hash = prev_hash.clone();
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        let _ = crate::torrent_cache_cleanup::write_active_slot(
+                                            crate::torrent_cache_cleanup::ActiveTorrentSlot {
+                                                info_hash: restore_hash,
+                                                file_idx: None,
+                                                file_path: None,
+                                                display_name: None,
+                                                updated_at_unix_ms: 0,
+                                            },
+                                        );
+                                    })
+                                    .await;
+                                }
+                            });                            });
+                        }
+                    }
+                    let _ = slot;
+                }
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = ui_weak.upgrade() {
                         let detail_title = ui.get_detail_title().to_string();

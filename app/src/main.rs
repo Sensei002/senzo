@@ -130,29 +130,27 @@ async fn run_application() -> anyhow::Result<()> {
     let _guards = logger::init_logger(&profile, app_paths)?;
     tracing::info!(data_root = %app_paths.root().display(), "Starting SENZO desktop client...");
 
-    // Only the primary instance reaches this point. The embedded stream server
-    // creates a fresh disk-backed engine each launch and does not restore old
-    // torrent handles, so previous playback data cannot be resumed. Rotate the
-    // old directory with a same-volume rename, then delete it on a detached worker
-    // so a large torrent cache cannot stall the native window or core startup.
+    // Only the primary instance reaches this point. Preserve the embedded
+    // torrent cache across restarts so the last played torrent can resume from
+    // already-downloaded pieces. Only stale cleanup directories left by older
+    // versions are removed in the background.
     match tokio::task::spawn_blocking(torrent_cache_cleanup::prepare_stale_torrent_cache).await {
         Ok(Ok(stale_paths)) if !stale_paths.is_empty() => {
             let stale_directories = stale_paths.len();
             tracing::info!(
                 stale_directories,
-                "detached stale torrent playback cache; removing it in the background"
+                "found stale torrent cache cleanup leftovers; removing them in the background"
             );
             torrent_cache_cleanup::remove_stale_cache_in_background(stale_paths);
         }
-        Ok(Ok(_)) => tracing::debug!("torrent playback cache is already clean"),
+        Ok(Ok(_)) => tracing::debug!("torrent playback cache is ready"),
         Ok(Err(error)) => {
-            tracing::warn!(%error, "could not rotate stale torrent playback cache; continuing startup");
+            tracing::warn!(%error, "could not prepare persistent torrent playback cache; continuing startup");
         }
         Err(error) => {
-            tracing::warn!(%error, "torrent playback cache rotation task failed; continuing startup");
+            tracing::warn!(%error, "torrent playback cache preparation task failed; continuing startup");
         }
     }
-
     let res = run_app(&profile, primary_instance, startup_started).await;
     if let Err(ref e) = res {
         tracing::error!(error = ?e, "SENZO startup failed");

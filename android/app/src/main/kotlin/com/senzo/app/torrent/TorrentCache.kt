@@ -1,40 +1,148 @@
-package com.senzo.app.torrent
+﻿package com.senzo.app.torrent
 
+import android.content.Context
+import org.json.JSONObject
 import java.io.File
 
 /**
- * What happens to the pieces the engine wrote for a previous run.
+ * Persistent single-slot torrent cache.
  *
- * The desktop client rotates its torrent cache at launch: a new engine cannot
- * resume what an old one wrote, so the directory is renamed out of the way in
- * one metadata call and a worker deletes it afterwards, which keeps a
- * multi-gigabyte delete off the startup path. The same rule applies here, and a
- * finished torrent's payload is dropped as soon as the engine releases it.
+ * The active torrent's downloaded pieces live under app-private filesDir so
+ * they survive process restarts and ordinary cache cleanup. Only one slot is
+ * retained; stale slots are removed in the background after a different torrent
+ * has been successfully started.
  */
 object TorrentCache {
-    private const val STALE_PREFIX = "torrents.stale-"
+    private const val ROOT = "torrents"
+    private const val ACTIVE_DIR = "active"
+    private const val STALE_PREFIX = "stale-"
+    private const val MANIFEST = "active-slot.json"
 
-    /** Rotates [root] and deletes what it held, off the caller's thread. */
-    fun rotate(root: File) {
+    data class ActiveSlot(
+        val infoHash: String,
+        val fileIndex: Int,
+        val filePath: String,
+        val displayName: String,
+        val magnet: String,
+        val updatedAtMs: Long,
+    ) {
+        fun identityKey(): String = "${infoHash.trim().lowercase()}|$fileIndex|${filePath.trim()}"
+    }
+
+    fun root(context: Context): File = File(context.filesDir, ROOT)
+
+    fun activeDir(context: Context): File = File(root(context), ACTIVE_DIR).apply { mkdirs() }
+
+    fun manifestFile(context: Context): File = File(root(context), MANIFEST)
+
+    fun readActiveSlot(context: Context): ActiveSlot? {
+        val file = manifestFile(context)
+        if (!file.isFile) return null
+        return runCatching {
+            val obj = JSONObject(file.readText())
+            val hash = obj.optString("infoHash", "").trim().lowercase()
+            if (hash.isBlank()) return null
+            ActiveSlot(
+                infoHash = hash,
+                fileIndex = obj.optInt("fileIndex", -1),
+                filePath = obj.optString("filePath", ""),
+                displayName = obj.optString("displayName", ""),
+                magnet = obj.optString("magnet", ""),
+                updatedAtMs = obj.optLong("updatedAtMs", 0L),
+            )
+        }.getOrNull()
+    }
+
+    fun writeActiveSlot(context: Context, slot: ActiveSlot) {
+        val root = root(context).apply { mkdirs() }
+        val file = manifestFile(context)
+        val tmp = File(root, "$MANIFEST.tmp")
+        val json = JSONObject()
+            .put("infoHash", slot.infoHash.trim().lowercase())
+            .put("fileIndex", slot.fileIndex)
+            .put("filePath", slot.filePath)
+            .put("displayName", slot.displayName)
+            .put("magnet", slot.magnet)
+            .put("updatedAtMs", slot.updatedAtMs)
+        tmp.writeText(json.toString())
+        if (!tmp.renameTo(file)) {
+            file.writeText(json.toString())
+            runCatching { tmp.delete() }
+        }
+    }
+
+    fun clearManifest(context: Context) {
+        runCatching { manifestFile(context).delete() }
+    }
+
+    /** Keep active slot data; only remove leftover stale directories. */
+    fun cleanupStale(context: Context) {
+        val root = root(context)
         val parent = root.parentFile ?: return
         parent.mkdirs()
-        val stale = ArrayList<File>()
-        parent.listFiles()?.forEach { entry ->
-            if (entry.isDirectory && entry.name.startsWith(STALE_PREFIX)) stale += entry
-        }
-        // A stream that is still open keeps its directory rather than failing
-        // the launch; the next launch rotates it.
-        if (root.isDirectory) {
-            val moved = File(parent, STALE_PREFIX + System.currentTimeMillis())
-            if (root.renameTo(moved)) stale += moved
-        }
         root.mkdirs()
+        val stale = root.listFiles()?.filter { it.isDirectory && it.name.startsWith(STALE_PREFIX) }.orEmpty()
+        // Migrate legacy cacheDir/torrents data by leaving it alone here; callers use filesDir now.
         removeInBackground(stale)
     }
 
-    /** Deletes one torrent's payload once the engine let go of it. */
-    fun discard(dir: File) {
-        removeInBackground(listOf(dir))
+    /**
+     * Prepare a fresh directory for a new active slot. The previous active dir,
+     * if any, is moved aside and deleted in the background only after the caller
+     * confirms the new slot is ready.
+     */
+    fun stageReplacement(context: Context): Pair<File, File?> {
+        val root = root(context).apply { mkdirs() }
+        val active = File(root, ACTIVE_DIR)
+        var previous: File? = null
+        if (active.exists()) {
+            val stale = uniqueStale(root)
+            if (active.renameTo(stale)) {
+                previous = stale
+            } else {
+                // Fall back to deleting in place only if we couldn't move it.
+                previous = active
+            }
+        }
+        val fresh = File(root, ACTIVE_DIR).apply { mkdirs() }
+        return fresh to previous
+    }
+
+    fun discard(paths: List<File>) {
+        removeInBackground(paths.filter { it.exists() })
+    }
+
+    fun discard(file: File) {
+        removeInBackground(listOf(file))
+    }
+
+    fun clearAll(context: Context) {
+        val root = root(context)
+        clearManifest(context)
+        if (root.exists()) {
+            val stale = uniqueStale(root.parentFile ?: context.filesDir)
+            if (root.renameTo(stale)) {
+                removeInBackground(listOf(stale))
+            } else {
+                removeInBackground(listOf(root))
+            }
+        }
+    }
+
+    fun activeSizeBytes(context: Context): Long {
+        val dir = File(root(context), ACTIVE_DIR)
+        if (!dir.exists()) return 0L
+        return runCatching { dir.walkTopDown().filter { it.isFile }.map { it.length() }.sum() }.getOrDefault(0L)
+    }
+
+    private fun uniqueStale(parent: File): File {
+        var candidate = File(parent, "$STALE_PREFIX${System.currentTimeMillis()}")
+        var i = 0
+        while (candidate.exists() && i < 100) {
+            i++
+            candidate = File(parent, "$STALE_PREFIX${System.currentTimeMillis()}-$i")
+        }
+        return candidate
     }
 
     private fun removeInBackground(paths: List<File>) {

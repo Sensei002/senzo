@@ -24,6 +24,16 @@ class PrefsStore(context: Context) {
 
     fun progressFor(key: String): WatchProgress? = progress().firstOrNull { it.key == key }
 
+    fun progressForTorrent(infoHash: String, fileIndex: Int?, filePath: String?): WatchProgress? {
+        val hash = infoHash.trim().lowercase()
+        if (hash.isBlank()) return null
+        return progress().firstOrNull { p ->
+            p.torrentInfoHash?.trim()?.lowercase() == hash &&
+                (fileIndex == null || p.torrentFileIndex == null || p.torrentFileIndex == fileIndex) &&
+                (filePath.isNullOrBlank() || p.torrentFilePath.isNullOrBlank() || p.torrentFilePath == filePath)
+        }
+    }
+
     /** Stores a resume point, replacing the older one for the same video. */
     fun saveProgress(entry: WatchProgress) {
         val existing = progress()

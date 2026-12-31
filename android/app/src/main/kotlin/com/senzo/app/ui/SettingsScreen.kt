@@ -160,8 +160,8 @@ fun SettingsScreen(
 
         SectionTitle("On this device")
         ActionRow(
-            title = "Clear torrent cache",
-            subtitle = "Removes the pieces downloaded for torrents. They cannot be resumed after a restart anyway.",
+            title = "Clear cached torrent",
+            subtitle = "Removes the last saved torrent data. Your watch progress stays.",
             onClick = onClearTorrents,
         )
         ActionRow(

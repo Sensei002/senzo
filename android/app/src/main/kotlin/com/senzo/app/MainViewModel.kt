@@ -130,7 +130,7 @@ data class UiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = PrefsStore(application)
     private val addonClient = AddonClient()
-    private val torrents = TorrentStreamer(java.io.File(application.cacheDir, "torrents"))
+    private val torrents = TorrentStreamer(application)
 
     /** The most recent engine shutdown, awaited before a new torrent starts. */
     private var torrentStop: Job? = null
@@ -177,10 +177,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 plugins = PluginUiState(config = pluginRuntime.config()),
             )
         }
-        // The engine starts empty every launch, so nothing an earlier run wrote
-        // can be resumed; rotate the cache now and let a worker delete it.
+        // Keep the single active torrent cache across restarts so the last
+        // played torrent can resume from already-downloaded pieces. Only stale
+        // leftover directories from older versions are cleaned up.
         viewModelScope.launch(Dispatchers.IO) {
-            TorrentCache.rotate(java.io.File(application.cacheDir, "torrents"))
+            TorrentCache.cleanupStale(getApplication<Application>())
         }
 
         // Refresh every installed repository quietly. Besides filling the
@@ -383,13 +384,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Drops the pieces the torrent engine wrote. Nothing can resume them after a
-     * restart, so this only frees space; watch history is untouched.
+     * Clears the single persistent torrent cache slot. Watch history is kept;
+     * only downloaded torrent data is removed.
      */
     fun clearTorrentCache() {
         if (_state.value.playback?.torrent != null) return
-        val root = java.io.File(getApplication<Application>().cacheDir, "torrents")
-        viewModelScope.launch(Dispatchers.IO) { TorrentCache.rotate(root) }
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { TorrentCache.clearAll(app) }
+    }
+
+    fun torrentProgressForMagnet(magnet: String?): WatchProgress? {
+        val hash = magnet
+            ?.let {
+                Regex("btih:([A-Fa-f0-9]{40})", RegexOption.IGNORE_CASE)
+                    .find(it)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.lowercase()
+            }
+            ?: return null
+        return prefs.progress().firstOrNull {
+            it.torrentInfoHash?.trim()?.lowercase() == hash &&
+                !it.finished &&
+                it.durationMs > 0 &&
+                it.positionMs > 0
+        }
+    }
+
+    fun isTorrentCached(magnet: String?): Boolean {
+        val hash = magnet
+            ?.let {
+                Regex("btih:([A-Fa-f0-9]{40})", RegexOption.IGNORE_CASE)
+                    .find(it)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.lowercase()
+            }
+            ?: return false
+        val slot = TorrentCache.readActiveSlot(getApplication<Application>()) ?: return false
+        return slot.infoHash == hash && TorrentCache.activeSizeBytes(getApplication<Application>()) > 0L
     }
 
     fun clearRecentSearches() {
@@ -998,9 +1031,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val result = runCatching { withContext(Dispatchers.IO) { torrents.start(magnet) } }
             result.onSuccess { address ->
+                val s = torrents.status
                 _state.update { current ->
+                    val pb = current.playback
+                    val updatedProgress = pb?.progress?.let { progress ->
+                        progress.copy(
+                            torrentInfoHash = s.infoHash ?: progress.torrentInfoHash,
+                            torrentFileIndex = if (s.fileIndex >= 0) s.fileIndex else progress.torrentFileIndex,
+                            torrentFilePath = s.filePath ?: progress.torrentFilePath,
+                            torrentDisplayName = s.name.ifBlank { progress.torrentDisplayName },
+                        )
+                    }
                     current.copy(
-                        playback = current.playback?.copy(url = address, status = null, failure = null),
+                        playback = pb?.copy(
+                            url = address,
+                            status = null,
+                            failure = null,
+                            progress = updatedProgress ?: pb?.progress,
+                        ),
                     )
                 }
             }.onFailure { error ->

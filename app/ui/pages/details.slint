@@ -29,6 +29,12 @@ export struct StreamLink {
     seeders: int,
     // Resolution tag ("4K", "1080p", …) used when the source has no artwork.
     quality: string,
+    // Watched playback progress for this exact source (0..1). Distinct from
+    // torrent download/cache availability.
+    watched-progress: float,
+    watched-label: string,
+    cache-label: string,
+    is-cached: bool,
 }
 
 export struct EpisodeItem {
@@ -60,10 +66,14 @@ component SourceRow inherits Rectangle {
     in property <bool> filtered;
     in property <string> score-label: "";
     in property <string> score-details: "";
+    in property <float> watched-progress: 0;
+    in property <string> watched-label: "";
+    in property <string> cache-label: "";
+    in property <bool> is-cached: false;
     callback play;
     callback download;
 
-    height: 6.3 * root.unit;
+    height: (root.watched-label != "" || root.cache-label != "") ? 7.8 * root.unit : 6.3 * root.unit;
     background: area.has-hover ? Theme.overlay-hover : transparent;
     animate background { duration: Theme.motion-fast; enabled: Theme.motion-enabled; }
 
@@ -170,6 +180,47 @@ component SourceRow inherits Rectangle {
                     font-size: 0.7 * root.unit;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+            }
+
+            if (root.watched-label != "" || root.cache-label != "") : VerticalLayout {
+                spacing: 0.18 * root.unit;
+                height: 1.45 * root.unit;
+
+                HorizontalLayout {
+                    spacing: 0.5 * root.unit;
+                    height: 0.8 * root.unit;
+                    Text {
+                        text: root.watched-label;
+                        color: Theme.primary-accent;
+                        font-size: 0.66 * root.unit;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if (root.cache-label != "") : Text {
+                        text: root.cache-label;
+                        color: root.is-cached ? Theme.success : Theme.text-muted;
+                        font-size: 0.64 * root.unit;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                if (root.watched-progress > 0) : Rectangle {
+                    height: 0.24 * root.unit;
+                    border-radius: self.height / 2;
+                    background: Theme.overlay-subtle;
+
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        height: parent.height;
+                        width: parent.width * Math.clamp(root.watched-progress, 0, 1);
+                        border-radius: self.height / 2;
+                        background: Theme.primary-accent;
+                    }
                 }
             }
         }
@@ -480,15 +531,16 @@ component SourcesPage inherits Rectangle {
         for stream in root.streams : stream-delegate := Rectangle {
             private property <bool> matches-provider:
                 root.provider == "All" || stream.provider == root.provider;
+            private property <length> row-h: (stream.watched-label != "" || stream.cache-label != "") ? 7.8 * root.unit : 6.3 * root.unit;
             width: root.content-width;
-            height: self.matches-provider ? 6.3 * root.unit : 0px;
+            height: self.matches-provider ? self.row-h : 0px;
             clip: true;
             background: transparent;
 
             SourceRow {
                 visible: stream-delegate.matches-provider;
                 width: parent.width;
-                height: 6.3 * root.unit;
+                height: stream-delegate.row-h;
                 unit: root.unit;
                 name: stream.name;
                 description: stream.description;
@@ -497,6 +549,10 @@ component SourcesPage inherits Rectangle {
                 quality: stream.quality;
                 seeders: stream.seeders;
                 filtered: stream.filtered;
+                watched-progress: stream.watched-progress;
+                watched-label: stream.watched-label;
+                cache-label: stream.cache-label;
+                is-cached: stream.is-cached;
                 score-label: root.ranking-mode == "Original" || stream.score == 0
                     ? ""
                     : (stream.score > 0 ? "+" + stream.score : "" + stream.score);

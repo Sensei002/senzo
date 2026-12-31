@@ -104,8 +104,11 @@ pub(crate) fn project_stream_selection_views(
                 group_start: false,
                 provider_count: 0,
                 seeders: link.seeders.min(i32::MAX as u32) as i32,
-            }
-        })
+                watched_progress: link.watched_progress,
+                watched_label: link.watched_label.into(),
+                cache_label: link.cache_label.into(),
+                is_cached: link.is_cached,
+            }        })
         .collect();
     // Keep every provider in one contiguous block so the drawer can render a
     // heading per source group. Ranking still decides the order inside a group.

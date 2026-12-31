@@ -1113,6 +1113,24 @@ pub fn setup(
         }
     });
 
+    // Clear cached torrent data (keeps watch progress and user settings)
+    ui.on_settings_clear_torrent_cache(move || {
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(crate::torrent_cache_cleanup::clear_active_torrent_cache).await;
+            match result {
+                Ok(Ok(())) => {
+                    let _ = crate::db::insert_log("INFO", "Cached torrent data cleared.").await;
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "failed to clear cached torrent data");
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "clear cached torrent task failed");
+                }
+            }
+        });
+    });
+
     // Shutdown streaming server callback
     ui.on_shutdown_server(move || {
         tracing::info!("Closing the app and streaming server...");

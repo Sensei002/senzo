@@ -2678,8 +2678,11 @@ impl NativePlaybackBridge {
                 }
                 let torrent_hash = core.model().ok().and_then(|model| {
                     model.player.selected.as_ref().and_then(|selected| {
-                        if let StreamSource::Torrent { info_hash, .. } = &selected.stream.source {
-                            Some(hex::encode(info_hash))
+                        if let StreamSource::Torrent {
+                            info_hash, file_idx, ..
+                        } = &selected.stream.source
+                        {
+                            Some((hex::encode(info_hash), *file_idx))
                         } else {
                             None
                         }
@@ -2693,12 +2696,22 @@ impl NativePlaybackBridge {
                     &discord_rpc,
                     &thumbnails,
                 );
-                if let Some(hash) = torrent_hash {
-                    cleanup_torrent_cache_after_close(runtime_handle.clone(), hash);
+                if let Some((hash, file_idx)) = torrent_hash {
+                    let slot = crate::torrent_cache_cleanup::ActiveTorrentSlot {
+                        info_hash: hash,
+                        file_idx: file_idx.map(|v| v as u16),
+                        file_path: None,
+                        display_name: None,
+                        updated_at_unix_ms: 0,
+                    };
+                    runtime_handle.spawn_blocking(move || {
+                        if let Err(error) = crate::torrent_cache_cleanup::write_active_slot(slot) {
+                            tracing::warn!(%error, "could not persist active torrent cache slot");
+                        }
+                    });
                 }
             }
         });
-
         ui.on_player_skip_segment({
             let controller = self.controller.clone();
             let state = self.state.clone();
@@ -3507,6 +3520,24 @@ fn dispatch_state_to_core(
         && let Some((meta_id, video_id)) = player_progress_key(&model.player)
     {
         watch_progress::record(&meta_id, &video_id, current_time_secs, duration_secs);
+        if let Some(selected) = model.player.selected.as_ref() {
+            if let stremio_core::types::resource::StreamSource::Torrent {
+                info_hash,
+                file_idx,
+                ..
+            } = &selected.stream.source
+            {
+                let hash = hex::encode(info_hash);
+                let file_identity = file_idx
+                    .map(|idx| idx.to_string())
+                    .or_else(|| selected.stream.behavior_hints.filename.clone())
+                    .unwrap_or_default();
+                watch_progress::record_torrent(&hash, &file_identity, current_time_secs, duration_secs);
+                // Also record against the meta/video key is already done above; this keeps
+                // torrent-source-specific resume for the same exact file.
+                let _ = (&meta_id, &video_id);
+            }
+        }
     }
     let (needs_tidb_request, needs_discord_media, needs_media_meta, needs_video_hash) = {
         let current = lock_session(session);
@@ -4972,7 +5003,7 @@ fn cancel_statistics_poll(poll: &Mutex<Option<StatisticsPoll>>) {
     }
 }
 
-fn cleanup_torrent_cache_after_close(runtime_handle: tokio::runtime::Handle, info_hash: String) {
+pub(crate) fn cleanup_torrent_cache_for_hash(runtime_handle: tokio::runtime::Handle, info_hash: String) {
     if info_hash.len() != 40 || !info_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         tracing::warn!(%info_hash, "refused torrent cleanup for an invalid info hash");
         return;
@@ -4980,6 +5011,14 @@ fn cleanup_torrent_cache_after_close(runtime_handle: tokio::runtime::Handle, inf
 
     let info_hash = info_hash.to_ascii_lowercase();
     runtime_handle.spawn(async move {
+        let active = tokio::task::spawn_blocking(crate::torrent_cache_cleanup::read_active_slot)
+            .await
+            .ok()
+            .flatten();
+        if active.as_ref().is_some_and(|slot| slot.info_hash == info_hash) {
+            tracing::debug!(%info_hash, "skipping torrent cache cleanup for active slot");
+            return;
+        }
         let state = match stream_server::GLOBAL_STATE.read() {
             Ok(state) => state.clone(),
             Err(error) => {
