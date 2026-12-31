@@ -3533,9 +3533,6 @@ fn dispatch_state_to_core(
                     .or_else(|| selected.stream.behavior_hints.filename.clone())
                     .unwrap_or_default();
                 watch_progress::record_torrent(&hash, &file_identity, current_time_secs, duration_secs);
-                // Also record against the meta/video key is already done above; this keeps
-                // torrent-source-specific resume for the same exact file.
-                let _ = (&meta_id, &video_id);
             }
         }
     }

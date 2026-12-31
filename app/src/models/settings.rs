@@ -1116,6 +1116,31 @@ pub fn setup(
     // Clear cached torrent data (keeps watch progress and user settings)
     ui.on_settings_clear_torrent_cache(move || {
         tokio::spawn(async move {
+            let active = tokio::task::spawn_blocking(crate::torrent_cache_cleanup::read_active_slot)
+                .await
+                .ok()
+                .flatten();
+            if let Some(slot) = active.as_ref() {
+                let hash = slot.info_hash.clone();
+                let in_use = {
+                    let state = match stream_server::GLOBAL_STATE.read() {
+                        Ok(state) => state.clone(),
+                        Err(_) => None,
+                    };
+                    match state {
+                        Some(state) => state.stream_engine().get_engine(&hash).await.is_some(),
+                        None => false,
+                    }
+                };
+                if in_use {
+                    let _ = crate::db::insert_log(
+                        "WARN",
+                        "Cached torrent is still active; stop playback before clearing it.",
+                    )
+                    .await;
+                    return;
+                }
+            }
             let result = tokio::task::spawn_blocking(crate::torrent_cache_cleanup::clear_active_torrent_cache).await;
             match result {
                 Ok(Ok(())) => {

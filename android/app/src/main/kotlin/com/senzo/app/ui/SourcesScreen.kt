@@ -157,6 +157,8 @@ fun SourcesScreen(
                 ranking = mode,
                 busy = busy,
                 onPlay = onPlay,
+                torrentProgress = torrentProgress,
+                isTorrentCached = isTorrentCached,
             )
         }
     }
@@ -355,6 +357,8 @@ private fun SourceList(
     ranking: RankingMode,
     busy: Boolean,
     onPlay: (StreamItem) -> Unit,
+    torrentProgress: (String?) -> com.senzo.app.WatchProgress? = { null },
+    isTorrentCached: (String?) -> Boolean = { false },
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

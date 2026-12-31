@@ -176,15 +176,19 @@ pub fn setup_ui_callbacks(
                                 if !still_active {
                                     return;
                                 }
-                                let new_hash_ready = match stream_server::GLOBAL_STATE.read() {
-                                    Ok(state) => {
-                                        if let Some(state) = state.as_ref() {
-                                            state.stream_engine().get_engine(&new_hash_for_cleanup).await.is_some()
-                                        } else {
-                                            false
-                                        }
+                                let new_hash_ready = {
+                                    let state = match stream_server::GLOBAL_STATE.read() {
+                                        Ok(state) => state.clone(),
+                                        Err(_) => None,
+                                    };
+                                    match state {
+                                        Some(state) => state
+                                            .stream_engine()
+                                            .get_engine(&new_hash_for_cleanup)
+                                            .await
+                                            .is_some(),
+                                        None => false,
                                     }
-                                    Err(_) => false,
                                 };
                                 if new_hash_ready {
                                     crate::mpv_integration::cleanup_torrent_cache_for_hash(handle, prev_hash.clone());
@@ -208,7 +212,7 @@ pub fn setup_ui_callbacks(
                                     })
                                     .await;
                                 }
-                            });                            });
+                            });
                         }
                     }
                     let _ = slot;

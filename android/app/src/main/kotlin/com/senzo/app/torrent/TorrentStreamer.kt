@@ -106,97 +106,80 @@ class TorrentStreamer(private val context: Context) {
             }
             activeDir = dir
             current = Status(state = "metadata", infoHash = requestedHash, reusable = sameSlot)
-            val session = try {
-                SessionManager().also { it.start() }
-            } catch (error: Throwable) {
-                stopped = true
-                // Do not delete a reused active slot on engine startup failure.
-                if (!sameSlot) {
-                    runCatching { dir.deleteRecursively() }
-                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
-                }
-                stagedPrevious = null
-                throw IllegalStateException("The torrent engine is not available on this device.", error)
-            }
-            this.session = session
-            val torrent = try {
-                resolveTorrent(session, magnet, dir)
-            } catch (error: Throwable) {
-                safeSessionStop(session)
-                this.session = null
-                stopped = true
-                if (!sameSlot) {
-                    runCatching { dir.deleteRecursively() }
-                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
-                }
-                stagedPrevious = null
-                current = current.copy(error = error.message ?: "The torrent could not be resolved.")
-                throw error
-            }
-            val storage = torrent.files()
-            val index = pickVideoFile(storage)
-            if (index < 0) {
-                safeSessionStop(session)
-                this.session = null
-                stopped = true
-                val message = "This torrent has no playable video file."
-                if (!sameSlot) {
-                    runCatching { dir.deleteRecursively() }
-                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
-                }
-                stagedPrevious = null
-                current = current.copy(error = message)
-                throw IllegalStateException(message)
-            }
-            videoIndex = index
-            pieceLength = torrent.pieceLength().coerceAtLeast(1)
-            fileOffset = storage.fileOffset(index)
-            fileSize = storage.fileSize(index)
-            videoName = storage.filePath(index)
-            session.download(torrent, dir)
-            val added = waitForHandle(session, torrent)
-                ?: run {
-                    safeSessionStop(session)
-                    this.session = null
-                    stopped = true
-                    if (!sameSlot) {
-                        runCatching { dir.deleteRecursively() }
-                        stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
-                    }
-                    stagedPrevious = null
-                    throw IllegalStateException("The torrent could not be added.")
-                }
-            handle = added
-            prioritize(added, storage)
 
-            val resolvedHash = torrent.infoHash().toHex().lowercase(Locale.US)
-            val manifest = TorrentCache.ActiveSlot(
-                infoHash = resolvedHash,
-                fileIndex = index,
-                filePath = videoName,
-                displayName = File(videoName).name.ifBlank { torrent.name() ?: "Torrent" },
-                magnet = magnet,
-                updatedAtMs = System.currentTimeMillis(),
-            )
-            TorrentCache.writeActiveSlot(context, manifest)
-            stagedPrevious?.let { TorrentCache.discard(it) }
-            stagedPrevious = null
+            var session: SessionManager? = null
+            try {
+                session = SessionManager().also { it.start() }
+                this.session = session
 
-            val first = (fileOffset / pieceLength).toInt()
-            waitForPieces(added, first, PREBUFFER_SECONDS)
-            val path = locate(dir, storage.filePath(index), torrent.name())
-            path.parentFile?.mkdirs()
-            file = RandomAccessFile(path, "rw")
-            val socket = try {
-                ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+                val torrent = resolveTorrent(session, magnet, dir)
+                val storage = torrent.files()
+                val index = pickVideoFile(storage)
+                if (index < 0) {
+                    throw IllegalStateException("This torrent has no playable video file.")
+                }
+                videoIndex = index
+                pieceLength = torrent.pieceLength().coerceAtLeast(1)
+                fileOffset = storage.fileOffset(index)
+                fileSize = storage.fileSize(index)
+                videoName = storage.filePath(index)
+                session.download(torrent, dir)
+                val added = waitForHandle(session, torrent)
+                    ?: throw IllegalStateException("The torrent could not be added.")
+                handle = added
+                prioritize(added, storage)
+
+                val resolvedHash = torrent.infoHash().toHex().lowercase(Locale.US)
+                val manifest = TorrentCache.ActiveSlot(
+                    infoHash = resolvedHash,
+                    fileIndex = index,
+                    filePath = videoName,
+                    displayName = File(videoName).name.ifBlank { torrent.name() ?: "Torrent" },
+                    magnet = magnet,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+
+                val first = (fileOffset / pieceLength).toInt()
+                waitForPieces(added, first, PREBUFFER_SECONDS)
+                val path = locate(dir, storage.filePath(index), torrent.name())
+                path.parentFile?.mkdirs()
+                file = RandomAccessFile(path, "rw")
+                val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+                server = socket
+                Thread({ acceptLoop(socket) }, "senzo-torrent-http").apply { isDaemon = true }.start()
+                Thread({ watch(added, manifest) }, "senzo-torrent-progress").apply { isDaemon = true }.start()
+
+                // Commit the new active slot only after the stream is actually ready.
+                TorrentCache.writeActiveSlot(context, manifest)
+                stagedPrevious?.let { TorrentCache.discard(it) }
+                stagedPrevious = null
+
+                return "http://127.0.0.1:${socket.localPort}/stream"
             } catch (error: Throwable) {
-                stopLocked(preserveCache = true)
-                throw IllegalStateException("The local stream server could not start.", error)
+                runCatching { server?.close() }
+                server = null
+                runCatching { file?.close() }
+                file = null
+                runCatching { handle?.let { currentHandle -> session?.remove(currentHandle) } }
+                handle = null
+                session?.let { safeSessionStop(it) }
+                this.session = null
+                activeDir = null
+                stopped = true
+                if (!sameSlot) {
+                    runCatching { dir.deleteRecursively() }
+                    stagedPrevious?.let { prev -> runCatching { prev.renameTo(dir) } }
+                    // Manifest still points at the previous slot; leave it intact.
+                }
+                stagedPrevious = null
+                val message = when (error) {
+                    is IllegalStateException -> error.message ?: "The torrent could not be started."
+                    else -> "The torrent engine is not available on this device."
+                }
+                current = current.copy(error = message, state = "error")
+                if (error is IllegalStateException) throw error
+                throw IllegalStateException(message, error)
             }
-            server = socket
-            Thread({ acceptLoop(socket) }, "senzo-torrent-http").apply { isDaemon = true }.start()
-            Thread({ watch(added, manifest) }, "senzo-torrent-progress").apply { isDaemon = true }.start()
-            return "http://127.0.0.1:${socket.localPort}/stream"
         }
     }
 
